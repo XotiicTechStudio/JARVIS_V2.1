@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# Secrets and local config
+.env
+*.local.json
+.claude/settings.local.json
+
+# Runtime data (backed up separately, never committed)
+data/
+logs/
+reports/
+models/
+
+# OS / editors
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,64 @@
+# JARVIS_V2.1: Roadmap
+
+Status: **APPROVED** (2026-12-08).
+Small steps, each one testable. Tick them off only when done **and tested**. You OK each milestone (M) before the next starts.
+
+## M0. Focused research (docs only, nothing installed)
+- [x] 0.1 Read the old `D:\CODE\JARVIS_PRO_REAL` tools. List what to port, rewrite or drop.
+- [x] 0.2 Try the 6 Instagram reels. Report honestly what was and wasn't accessible.
+- [x] 0.3 Check the GitHub starting points (awesome-jarvis, PersonalJarvis, jarvis-desktop, crewAI, LangGraph + a few agent frameworks): features, maintenance, licence, security.
+- [x] 0.4 Confirm the library picks in PLAN.md (openWakeWord, faster-whisper, Piper, sqlite-vec, backtest engine, toast lib).
+- [x] 0.5 Write `research/RESEARCH.md`, `PROJECT_COMPARISON.md`, `FEATURE_ROADMAP.md` and update PLAN/DECISIONS.
+
+## M1. Install + scaffold (needs your installs)
+- [x] 1.1 **You:** install Python 3.11 (python.org, "Add to PATH") and Ollama. Then run `ollama pull qwen2.5:7b`.
+- [x] 1.2 `git init`, `.gitignore`, `.env.example`, `pyproject.toml`, venv, minimal deps, README, `install.bat` and `run.bat`.
+- [~] 1.3 Empty PySide6 window opens. pytest, ruff and mypy run green. ✅ Private GitHub repo for backup (with your OK): **waiting for the user**.
+- [x] 1.4 Update `CLAUDE.md` "This kind of project" for Python/PySide6 (pytest, ruff, run.bat).
+
+## M2. Foundation
+- [ ] 2.1 Config, logging, event bus (tests).
+- [ ] 2.2 SQLite + SQLAlchemy + Alembic, first migration, write queue (tests incl. concurrent writers).
+- [ ] 2.3 Permission manager, audit log, approval queue (tests: an agent can't self-grant, JARVIS can't self-approve).
+
+## M3. HUD + Home (real data)
+- [ ] 3.1 Theme (palette, fonts, glass panels) + main window + navigation.
+- [ ] 3.2 QML reactor with 8 states, driven by events, low idle CPU.
+- [ ] 3.3 Metrics service (psutil + NVML) → Home tiles and charts. System Monitor page.
+- [ ] 3.4 Notifications center + tray, Activity Log page, Approvals page.
+
+## M4. JARVIS chat + memory
+- [ ] 4.1 Model router + Ollama adapter + inference queue + model list/switch/test.
+- [ ] 4.2 Chat page with streaming, JARVIS persona prompt, persistent conversations.
+- [ ] 4.3 Memory: short/long-term, namespaces, sqlite-vec search, dedupe, export/import, Memory page.
+- [ ] 4.4 Tool registry + first safe tools (system info, time, file search read-only, app launch with approval). Port the best of the old tools.
+
+## M5. Voice
+- [ ] 5.1 Audio manager + Piper TTS (pyttsx3 fallback), interruptible.
+- [ ] 5.2 faster-whisper STT + push-to-talk.
+- [ ] 5.3 openWakeWord "Jarvis" + VAD + conversation mode. Reactor reacts to the mic level.
+- [ ] 5.4 Voice settings (voice, speed, wake word, threshold). Optional ElevenLabs.
+
+## M6. Agents + J-COINS
+- [ ] 6.1 Task manager, structured messages, base agent, registry, supervisor limits.
+- [ ] 6.2 Wallets + hash-chained append-only ledger + rewards/spend rules (tests: no negative balances, chain verifies).
+- [ ] 6.3 Agents JARVIS, ATLAS (web/GitHub research with real citations), CRITIC, ARCHIVE. Research Center flow end-to-end.
+- [ ] 6.4 Agent HQ + Task Manager + Economy dashboard (live ledger feed, charts).
+- [ ] 6.5 Remaining agents (NOVA, ORACLE, SENTINEL, FORGE, SCOUT, OVERSEER) + create-agent form.
+
+## M7. Bot Lab
+- [ ] 7.1 Bot protocol, runner, process manager (Job Objects, timeouts), registry.
+- [ ] 7.2 Bot Lab page (start/stop/restart/edit, logs, errors, performance) + scheduler + Automations page.
+- [ ] 7.3 First bots: system/CPU-GPU/disk/process/network monitors, uptime, backup, folder watcher, file organizer (dry-run + approval), RSS, GitHub watcher, website change, weather, task reminder, daily report.
+
+## M8. Stock Lab (paper only)
+- [ ] 8.1 Data adapter (yfinance → parquet cache, gap flags) + watchlists.
+- [ ] 8.2 Backtest engine (fees, slippage, no look-ahead, train/test + walk-forward, overfit warnings) with tests on known data.
+- [ ] 8.3 Strategies: MA crossover, RSI, MACD, Bollinger, mean reversion, breakout, momentum, volatility.
+- [ ] 8.4 Paper portfolio + Stock Lab page (charts, metrics, comparison), all labelled SIMULATED.
+
+## Release 1.0
+- [ ] Full test pass, `install.bat` checked on a clean venv, README, backup verified.
+
+## After 1.0 (from BRIEF "Later")
+Marketplace and contracts, virtual office (QML), computer control (pywinauto/Playwright/OCR), more cloud adapters, AI market bots, remaining bots, `update.bat`/`diagnostics.bat`, packaged .exe.

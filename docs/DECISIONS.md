@@ -1,0 +1,18 @@
+# JARVIS_V2.1: Decisions
+
+| Date | Decision | Why | Alternatives |
+|---|---|---|---|
+| 2026-12-08 | Project created with XVault Code Builder (desktop app) | | |
+| 2026-12-08 | Stack: Python 3.11 + PySide6 (Widgets shell) + QML for the animated HUD (user chose PySide6 + QML hybrid) | Matches the brief. One language for UI, agents, bots and finance. QML is GPU-drawn and light next to local inference. | Tauri + React with a Python sidecar (template default; two runtimes); embedded web view (heavier) |
+| 2026-12-08 | v1 includes Core/HUD, chat, voice, agents + J-COINS, Bot Lab, Stock Lab, built as sequential thin slices | User picked all four areas | Smaller v1 |
+| 2026-12-08 | Focused research (M0) before scaffold | User choice: verify key libraries and repos without a days-long survey | Full research pass; skip |
+| 2026-12-08 | User installs Python 3.11 + Ollama themself; Claude gives exact steps | Neither is installed now (old venv points to a deleted profile) | winget by Claude |
+| 2026-12-08 | (proposed) Own lightweight agent orchestrator, not CrewAI/LangGraph | Economy, permissions and supervisor must sit in the core; fewer deps | CrewAI, LangGraph; to confirm in M0 |
+| 2026-12-08 | User approved the plan ("keep going") | — | — |
+| 2026-12-08 | Own orchestrator confirmed (M0); borrow patterns only | AutoGen archived; smolagents not sandboxed; CrewAI telemetry on by default; none has an economy or our approval rules | CrewAI, LangGraph, Agent Framework |
+| 2026-12-08 | Wake word "hey jarvis" (pretrained openWakeWord, ONNX); custom "Jarvis" model later | Plain "Jarvis" needs training; the pretrained model is CC BY-NC-SA (personal use OK) | Porcupine (key + licence limits) |
+| 2026-12-08 | No standalone silero-vad; use the VAD built into faster-whisper and openWakeWord | silero-vad pulls in PyTorch (~2 GB) | silero-vad |
+| 2026-12-08 | Piper TTS kept despite its GPL-3.0 move, behind a TTS interface; Kokoro as an alternative | Personal use only, not distributed | Kokoro (stale repo, needs espeak-ng) |
+| 2026-12-08 | Own backtest engine; no backtesting.py/vectorbt | AGPL-3 / Commons Clause | backtesting.py, vectorbt |
+| 2026-12-08 | Pins: APScheduler 3.11.x, sqlite-vec 0.1.9 | 4.0 and 0.1.10 are alphas | — |
+| 2026-12-08 | Old project: port/rewrite list in research/RESEARCH.md §1; drop LAN scanners, Discord streaming, eval/shell=True code | Security and scope | Copy it as-is |
