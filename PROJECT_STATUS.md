@@ -17,10 +17,11 @@ Updated: 2026-12-08. Full history: `docs/PROGRESS.md`. Plan: `docs/ROADMAP.md`.
 | Approvals page | requests with details and countdown; Approve/Reject act as you (agents/JARVIS cannot); decided history; nav badge | 2 tests + screenshots |
 | Activity Log page | full audit trail, search + outcome filter, chain verified each time the page opens | 2 tests + screenshots |
 | Models | live Ollama status in header/Home; Settings > Models: installed models, GPU memory, switch (remembered, audited), live speed test; one generation at a time | 8 tests (1 live) |
+| Chat | JARVIS Chat page: conversations saved on this PC, streaming replies (~55 tok/s), stop button, JARVIS persona that admits what it can't do yet | 9 tests (1 live) |
 | Holographic JARVIS | original procedural male bust of light strands (glow, flowing light, breathing, particles), same states; transformation animation reactor <-> human (spin-up, shockwave, scan-line materialise / dissolve) | geometry + transformation tests + frame captures |
 
 ## Not built yet (by milestone)
-- M4 Ollama chat, model manager, memory, tool registry (incl. "switch to human form" command)
+- M4.3 memory, M4.4 tool registry (incl. "switch to human form" command)
 - M5 voice (wake word "hey jarvis", push-to-talk, STT, TTS, barge-in)
 - M6 agents + J-COINS economy; M7 Bot Lab; M8 Stock Lab (paper only)
 - After v1: marketplace, virtual office, computer control, more cloud providers

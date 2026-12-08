@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     max_concurrent_inference: int = Field(
         1, ge=1, le=4, validation_alias="JARVIS_MAX_CONCURRENT_INFERENCE"
     )
+    num_ctx: int = Field(8192, ge=2048, le=131072, validation_alias="JARVIS_NUM_CTX")
     toast_level: Literal["info", "warning", "critical", "off"] = Field(
         "warning", validation_alias="JARVIS_TOAST_LEVEL"
     )

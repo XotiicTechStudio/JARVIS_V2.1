@@ -98,6 +98,13 @@ def stylesheet() -> str:
     QHeaderView, QTableCornerButton::section {{ background: transparent; border: none; }}
     QHeaderView::section {{ background: transparent; color: {MUTED}; border: none;
         border-bottom: 1px solid {BORDER}; padding: 6px; font-family: "{h}"; letter-spacing: 1px; }}
+    QFrame#bubbleUser {{ background: rgba(58,216,255,0.07); border: 1px solid {BORDER};
+        border-radius: 10px; margin-left: 120px; }}
+    QFrame#bubbleJarvis {{ background: rgba(3,10,20,0.55); border: 1px solid {BORDER_STRONG};
+        border-left: 3px solid {ACCENT}; border-radius: 10px; margin-right: 60px; }}
+    QPlainTextEdit {{ background: rgba(3,8,16,0.8); border: 1px solid {BORDER}; border-radius: 8px;
+        padding: 6px 8px; selection-background-color: {ACCENT_2}; }}
+    QPlainTextEdit:focus {{ border-color: {BORDER_STRONG}; }}
     QLineEdit, QComboBox, QSpinBox {{ background: rgba(3,8,16,0.8); border: 1px solid {BORDER};
         border-radius: 6px; padding: 5px 8px; selection-background-color: {ACCENT_2}; }}
     QLineEdit:focus, QComboBox:focus {{ border-color: {BORDER_STRONG}; }}

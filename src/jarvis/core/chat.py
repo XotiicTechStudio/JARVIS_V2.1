@@ -1,0 +1,170 @@
+"""Chat: saved conversations and streaming replies from the active model.
+
+The user's message is saved before the model is asked. The reply is saved when it finishes; if
+the user stops it or the model fails, what arrived so far is saved with status "stopped" or
+"error" so the history never shows a reply that was not really produced.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import delete, select, update
+from sqlalchemy.orm import Session
+
+from jarvis.core.actors import USER
+from jarvis.core.clock import utcnow
+from jarvis.core.persona import system_prompt
+from jarvis.db.database import Database
+from jarvis.db.models import Conversation, Message
+from jarvis.models.ollama import ChatChunk, OllamaError
+from jarvis.models.router import ModelRouter
+from jarvis.security.audit import AuditLog
+
+log = logging.getLogger(__name__)
+
+MAX_INPUT = 8000
+TITLE_LEN = 60
+
+
+@dataclass(frozen=True)
+class ConversationView:
+    id: int
+    title: str
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class MessageView:
+    id: int
+    role: str
+    content: str
+    ts: datetime
+    model: str | None
+    status: str
+    tokens_per_s: float | None
+
+
+def _msg(m: Message) -> MessageView:
+    return MessageView(m.id, m.role, m.content, m.ts, m.model, m.status, m.tokens_per_s)
+
+
+def make_title(text: str) -> str:
+    line = " ".join(text.split())
+    return line if len(line) <= TITLE_LEN else line[: TITLE_LEN - 1].rstrip() + "…"
+
+
+def fit_history(history: list[MessageView], budget_chars: int) -> list[MessageView]:
+    """Newest messages that fit the budget (always keeps the latest one)."""
+    kept: list[MessageView] = []
+    used = 0
+    for m in reversed(history):
+        if m.role not in ("user", "assistant") or m.status == "error" or not m.content:
+            continue
+        if kept and used + len(m.content) > budget_chars:
+            break
+        kept.append(m)
+        used += len(m.content)
+    return list(reversed(kept))
+
+
+class ChatService:
+    def __init__(self, db: Database, router: ModelRouter, audit: AuditLog,
+                 num_ctx: int = 8192) -> None:
+        self.db, self.router, self.audit = db, router, audit
+        self.num_ctx = num_ctx
+        # Rough budget: ~3 characters per token, keeping room for the system prompt and reply.
+        self.history_chars = max(2000, (num_ctx - 1500) * 3)
+
+    async def conversations(self, limit: int = 200) -> list[ConversationView]:
+        return await self.db.read(lambda s: [
+            ConversationView(c.id, c.title, c.updated_at) for c in s.scalars(
+                select(Conversation).order_by(Conversation.updated_at.desc()).limit(limit))])
+
+    async def messages(self, conversation_id: int) -> list[MessageView]:
+        return await self.db.read(lambda s: [_msg(m) for m in s.scalars(
+            select(Message).where(Message.conversation_id == conversation_id)
+            .order_by(Message.id))])
+
+    async def new_conversation(self, title: str = "New conversation") -> int:
+        def tx(s: Session) -> int:
+            now = utcnow()
+            c = Conversation(title=make_title(title) or "New conversation",
+                             created_at=now, updated_at=now)
+            s.add(c)
+            s.flush()
+            return c.id
+
+        return await self.db.write(tx)
+
+    async def rename(self, conversation_id: int, title: str) -> None:
+        title = make_title(title)
+        if not title:
+            raise ValueError("title cannot be empty")
+        await self.db.write(lambda s: s.execute(
+            update(Conversation).where(Conversation.id == conversation_id).values(title=title)))
+
+    async def delete(self, conversation_id: int) -> None:
+        """Deletes a conversation and its messages (the UI asks the user first)."""
+        await self.db.write(lambda s: s.execute(
+            delete(Conversation).where(Conversation.id == conversation_id)))
+        await self.audit.record(USER, "chat.delete_conversation", "ok",
+                                {"conversation_id": conversation_id})
+
+    async def _add(self, conversation_id: int, role: str, content: str, *,
+                   model: str | None = None, status: str = "ok", tokens: int | None = None,
+                   tps: float | None = None, retitle: bool = False) -> int:
+        def tx(s: Session) -> int:
+            conv = s.get(Conversation, conversation_id)
+            if conv is None:
+                raise KeyError(f"unknown conversation {conversation_id}")
+            m = Message(conversation_id=conversation_id, role=role, content=content,
+                        ts=utcnow(), model=model, status=status, tokens=tokens,
+                        tokens_per_s=tps)
+            s.add(m)
+            conv.updated_at = m.ts
+            if retitle:
+                conv.title = make_title(content)
+            s.flush()
+            return m.id
+
+        return await self.db.write(tx)
+
+    async def build_messages(self, conversation_id: int) -> list[dict[str, Any]]:
+        history = fit_history(await self.messages(conversation_id), self.history_chars)
+        msgs: list[dict[str, Any]] = [
+            {"role": "system", "content": system_prompt(self.router.model)}]
+        msgs += [{"role": m.role, "content": m.content} for m in history]
+        return msgs
+
+    async def send(self, conversation_id: int, text: str) -> AsyncIterator[ChatChunk]:
+        """Save the user's message, then stream JARVIS's reply. Closing the iterator early
+        (the Stop button) saves the partial reply as 'stopped'."""
+        text = text.strip()
+        if not text:
+            raise ValueError("message is empty")
+        if len(text) > MAX_INPUT:
+            raise ValueError(f"message is too long (max {MAX_INPUT} characters)")
+        first = not await self.messages(conversation_id)
+        await self._add(conversation_id, "user", text, retitle=first)
+        messages = await self.build_messages(conversation_id)
+        parts: list[str] = []
+        status, tokens, tps = "stopped", None, None
+        try:
+            async for chunk in self.router.chat(messages,
+                                                options={"num_ctx": self.num_ctx}):
+                parts.append(chunk.content)
+                if chunk.done:
+                    status, tokens, tps = "ok", chunk.eval_tokens, chunk.tokens_per_second
+                yield chunk
+        except OllamaError as e:
+            status = "error"
+            parts.append(f"\n\n[{e}]" if parts else f"[{e}]")
+            raise
+        finally:
+            await self._add(conversation_id, "assistant", "".join(parts),
+                            model=self.router.model, status=status, tokens=tokens, tps=tps)

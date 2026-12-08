@@ -1,0 +1,171 @@
+import asyncio
+from datetime import datetime
+
+import pytest
+
+from fakes import fake_ollama
+from jarvis.core.chat import ChatService, MessageView, fit_history, make_title
+from jarvis.core.event_bus import EventBus
+from jarvis.core.persona import system_prompt
+from jarvis.core.prefs import Prefs
+from jarvis.db.database import Database
+from jarvis.models.ollama import OllamaClient, OllamaError
+from jarvis.models.router import ModelRouter
+from jarvis.security.audit import AuditLog
+from jarvis.ui.pages.chat import ChatPage
+
+
+@pytest.fixture
+async def chat(tmp_path):
+    db = Database(tmp_path / "c.db")
+    db.migrate()
+    bus = EventBus()
+    audit = AuditLog(db, bus)
+    transport, seen = fake_ollama()
+    router = ModelRouter(OllamaClient("http://x", transport=transport), bus, Prefs(db), audit,
+                         "qwen2.5:7b")
+    await router.load()
+    yield ChatService(db, router, audit, num_ctx=4096), seen, audit
+    await router.stop()
+    db.close()
+
+
+def mv(role, content, status="ok"):
+    return MessageView(0, role, content, datetime(2026, 1, 1), None, status, None)
+
+
+def test_titles_and_history_budget():
+    assert make_title("  hello \n there ") == "hello there"
+    assert len(make_title("x" * 200)) == 60 and make_title("x" * 200).endswith("…")
+    hist = [mv("user", "a" * 50), mv("assistant", "b" * 50), mv("user", "c" * 50),
+            mv("assistant", "failed", "error"), mv("user", "d" * 50)]
+    kept = fit_history(hist, 120)
+    assert [m.content[0] for m in kept] == ["c", "d"]  # newest that fit; errors never re-sent
+    assert fit_history([mv("user", "z" * 999)], 10)[0].content == "z" * 999  # latest always
+
+
+def test_persona_is_honest_and_dated():
+    p = system_prompt("qwen2.5:7b", datetime(2026, 12, 8, 15, 30))
+    assert "Tuesday 08 December 2026, 15:30" in p and "qwen2.5:7b" in p
+    assert "Never claim to have done something you did not do" in p
+    assert "paper-only" in p
+    assert "You have NO tools yet" in p  # until M4.4 JARVIS must not claim abilities
+
+
+async def test_send_saves_and_streams(chat):
+    svc, seen, _ = chat
+    cid = await svc.new_conversation()
+    chunks = [c async for c in svc.send(cid, "  Status report, please  ")]
+    assert "".join(c.content for c in chunks) == "JARVIS online."
+    msgs = await svc.messages(cid)
+    assert [(m.role, m.content, m.status) for m in msgs] == [
+        ("user", "Status report, please", "ok"), ("assistant", "JARVIS online.", "ok")]
+    assert msgs[1].model == "qwen2.5:7b" and msgs[1].tokens_per_s == 40.0
+    convs = await svc.conversations()
+    assert convs[0].title == "Status report, please"
+
+    [c async for c in svc.send(cid, "And the weather?")]
+    body = seen[-1][1]
+    assert body["messages"][0]["role"] == "system"
+    assert [m["content"] for m in body["messages"][1:]] == [
+        "Status report, please", "JARVIS online.", "And the weather?"]
+    assert body["options"]["num_ctx"] == 4096
+    assert (await svc.conversations())[0].title == "Status report, please"  # title kept
+
+
+async def test_stop_saves_partial_as_stopped(chat):
+    svc, _, _ = chat
+    cid = await svc.new_conversation()
+    gen = svc.send(cid, "Tell me a long story")
+    first = await gen.__anext__()
+    await gen.aclose()  # the Stop button
+    msgs = await svc.messages(cid)
+    assert msgs[-1].role == "assistant" and msgs[-1].status == "stopped"
+    assert msgs[-1].content == first.content
+
+
+async def test_model_error_saved_and_not_resent(chat):
+    svc, seen, _ = chat
+    cid = await svc.new_conversation()
+    svc.router.model = "missing"  # fake Ollama answers 404 for this model
+    with pytest.raises(OllamaError):
+        [c async for c in svc.send(cid, "hello")]
+    msgs = await svc.messages(cid)
+    assert msgs[-1].status == "error" and "not found" in msgs[-1].content
+    svc.router.model = "qwen2.5:7b"
+    [c async for c in svc.send(cid, "again")]
+    sent = [m["content"] for m in seen[-1][1]["messages"][1:]]
+    assert sent == ["hello", "again"]  # the error text is not shown to the model
+
+
+async def test_validation_and_delete(chat):
+    svc, _, audit = chat
+    cid = await svc.new_conversation()
+    for bad in ("", "   ", "x" * 8001):
+        with pytest.raises(ValueError):
+            [c async for c in svc.send(cid, bad)]
+    with pytest.raises(KeyError):
+        [c async for c in svc.send(999, "hi")]
+    [c async for c in svc.send(cid, "hi")]
+    await svc.rename(cid, "Renamed")
+    assert (await svc.conversations())[0].title == "Renamed"
+    await svc.delete(cid)
+    assert await svc.conversations() == [] and await svc.messages(cid) == []
+    assert (await audit.recent(1))[0].action == "chat.delete_conversation"
+
+
+async def test_chat_page_streams_and_stops(services, qtbot):
+    transport, _ = fake_ollama()
+    services.models.client = OllamaClient("http://x", transport=transport)
+    await services.models.refresh()
+    page = ChatPage(services)
+    qtbot.addWidget(page)
+    await page.reload_list()
+    assert page.send_btn.isEnabled()
+    page.input.setPlainText("Status?")
+    await page.send()
+    assert [b.role for b in page.bubbles] == ["user", "assistant"]
+    assert page.bubbles[1].text() == "JARVIS online."
+    assert "tok/s" in page.bubbles[1].meta.text()
+    assert page.conv_list.count() == 1 and "Status?" in page.conv_list.item(0).text()
+    assert page.input.toPlainText() == ""
+
+    # reopening shows the saved conversation
+    await page.open(page.conversation_id)
+    assert [b.text() for b in page.bubbles] == ["Status?", "JARVIS online."]
+
+    # too long: refused before anything is sent
+    page.input.setPlainText("x" * 9000)
+    await page.send()
+    assert "too long" in page.error.text() and len(page.bubbles) == 2
+
+    # stop while streaming
+    page.input.setPlainText("Another one")
+    task = asyncio.ensure_future(page.send())
+    await asyncio.sleep(0)
+    page.stop()
+    await task
+    msgs = await services.chat.messages(page.conversation_id)
+    assert msgs[-1].status in ("stopped", "ok")
+    assert not page.busy and not page.stop_btn.isVisibleTo(page) and page.send_btn.isVisibleTo(page)
+
+
+async def test_chat_page_offline(services, qtbot):
+    transport, _ = fake_ollama(fail=True)
+    services.models.client = OllamaClient("http://x", transport=transport)
+    await services.models.refresh()
+    page = ChatPage(services)
+    qtbot.addWidget(page)
+    assert not page.send_btn.isEnabled()
+    assert page.model_label.text() == "Ollama is not running"
+
+
+async def test_live_chat_with_persona(services):
+    """Real qwen2.5:7b on this PC, if it is up."""
+    if not services.models.status.ready:
+        pytest.skip("Ollama or the default model is not available here")
+    cid = await services.chat.new_conversation()
+    reply = "".join([c.content async for c in services.chat.send(
+        cid, "In one short sentence: who are you?")])
+    assert reply.strip()
+    assert (await services.chat.messages(cid))[-1].status == "ok"
