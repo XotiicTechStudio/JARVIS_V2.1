@@ -44,15 +44,22 @@ def main() -> int:
             QMessageBox.critical(None, "JARVIS could not start", f"{type(exc).__name__}: {exc}")
             return 1
 
-        window = MainWindow(services, page_factories())
-        window.show()
-        tray = Tray(window, services.bus, services.settings.toast_level, window.show_section)
-        tray.show()
-        closed = asyncio.Event()
-        app.aboutToQuit.connect(closed.set)
-        loop.run_until_complete(closed.wait())
+        loop.run_until_complete(run_ui(app, services))
         loop.run_until_complete(stop_services(services))
     return 0
+
+
+async def run_ui(app: QApplication, services: Services) -> None:
+    """Build and show the window inside the running loop (so every page's first data load
+    starts as a normal task), then wait until the app quits."""
+    window = MainWindow(services, page_factories())
+    window.show()
+    tray = Tray(window, services.bus, services.settings.toast_level, window.show_section)
+    tray.show()
+    closed = asyncio.Event()
+    app.aboutToQuit.connect(closed.set)
+    await closed.wait()
+    tray.hide()
 
 
 if __name__ == "__main__":

@@ -51,3 +51,22 @@ def test_stylesheet_builds(qtbot):
     css = stylesheet()
     assert "#navButton" in css and "#glass" in css
     assert BY_KEY["stocks"].blurb.endswith("never real money.")
+
+
+
+async def test_window_built_in_loop_loads_page_data(services, qtbot):
+    """As in app.run_ui: pages built inside the running loop load their data by themselves."""
+    import asyncio
+
+    from jarvis.ui.pages.registry import page_factories
+
+    window = MainWindow(services, page_factories())
+    qtbot.addWidget(window)
+    settings = window.pages["settings"]
+    activity = window.pages["activity"]
+    for _ in range(100):
+        await asyncio.sleep(0.02)
+        if settings.status.text() != "checking…" and activity.table.rowCount() > 0:
+            break
+    assert settings.status.text() != "checking…"
+    assert activity.table.rowCount() > 0

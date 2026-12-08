@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -39,12 +41,17 @@ class SettingsPage(QWidget):
         grid.setContentsMargins(24, 20, 24, 20)
         grid.setSpacing(16)
         grid.addWidget(self._models_panel(), 0, 0)
-        grid.addWidget(self._later_panel(), 0, 1)
+        side = QVBoxLayout()
+        side.setSpacing(16)
+        side.addWidget(self._chat_panel())
+        side.addWidget(self._later_panel(), 1)
+        grid.addLayout(side, 0, 1)
         grid.setColumnStretch(0, 3)
         grid.setColumnStretch(1, 1)
         if services is not None:
             services.bus.subscribe(ModelStatusChanged, self._on_status)
             schedule(self.reload())
+            schedule(self.load_chat_prefs())
 
     def _models_panel(self) -> GlassPanel:
         p = GlassPanel("Models (Ollama)", self)
@@ -86,6 +93,46 @@ class SettingsPage(QWidget):
         p.body.addWidget(note)
         self.use_btn.setEnabled(False)
         return p
+
+    def _chat_panel(self) -> GlassPanel:
+        p = GlassPanel("Chat style", self)
+        self.unfiltered = QCheckBox("Unfiltered mode", p)
+        self.unfiltered.setToolTip("Only changes how JARVIS talks. Permissions and approvals "
+                                   "are not affected.")
+        self.unfiltered.toggled.connect(lambda on: schedule(self.set_style("unfiltered", on)))
+        p.body.addWidget(self.unfiltered)
+        note = QLabel("Frank talk, cussing, mature and dark topics without lectures or "
+                      "disclaimers.", p)
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        p.body.addWidget(note)
+        self.funny = QCheckBox("Funny mode", p)
+        self.funny.toggled.connect(lambda on: schedule(self.set_style("funny", on)))
+        p.body.addWidget(self.funny)
+        note2 = QLabel("Sarcasm, roasts and jokes with every answer. Combine with Unfiltered "
+                       "for a foul-mouthed comedian.", p)
+        note2.setObjectName("muted")
+        note2.setWordWrap(True)
+        p.body.addWidget(note2)
+        note3 = QLabel("Both only change how JARVIS talks, not what he may do. He still never "
+                       "lies about what he did. The model may still refuse some things; an "
+                       "uncensored Ollama model refuses less.", p)
+        note3.setObjectName("muted")
+        note3.setWordWrap(True)
+        p.body.addWidget(note3)
+        return p
+
+    async def load_chat_prefs(self) -> None:
+        if self.services is not None:
+            styles = await self.services.chat.styles()
+            for name, box in (("unfiltered", self.unfiltered), ("funny", self.funny)):
+                box.blockSignals(True)
+                box.setChecked(styles[name])
+                box.blockSignals(False)
+
+    async def set_style(self, name: str, on: bool) -> None:
+        if self.services is not None:
+            await self.services.chat.set_style(USER, name, on)
 
     def _later_panel(self) -> GlassPanel:
         p = GlassPanel("Coming with their features", self)

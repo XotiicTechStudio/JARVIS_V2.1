@@ -105,6 +105,10 @@ def stylesheet() -> str:
     QPlainTextEdit {{ background: rgba(3,8,16,0.8); border: 1px solid {BORDER}; border-radius: 8px;
         padding: 6px 8px; selection-background-color: {ACCENT_2}; }}
     QPlainTextEdit:focus {{ border-color: {BORDER_STRONG}; }}
+    QCheckBox {{ spacing: 8px; font-family: "{h}"; letter-spacing: 1px; }}
+    QCheckBox::indicator {{ width: 16px; height: 16px; border: 1px solid {BORDER_STRONG};
+        border-radius: 4px; background: rgba(3,8,16,0.8); }}
+    QCheckBox::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; }}
     QLineEdit, QComboBox, QSpinBox {{ background: rgba(3,8,16,0.8); border: 1px solid {BORDER};
         border-radius: 6px; padding: 5px 8px; selection-background-color: {ACCENT_2}; }}
     QLineEdit:focus, QComboBox:focus {{ border-color: {BORDER_STRONG}; }}

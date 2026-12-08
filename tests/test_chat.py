@@ -169,3 +169,42 @@ async def test_live_chat_with_persona(services):
         cid, "In one short sentence: who are you?")])
     assert reply.strip()
     assert (await services.chat.messages(cid))[-1].status == "ok"
+
+
+async def test_unfiltered_mode_user_only(chat):
+    from jarvis.core.actors import USER, agent
+    from jarvis.core.approvals import NotAllowed
+
+    svc, seen, audit = chat
+    cid = await svc.new_conversation()
+    [c async for c in svc.send(cid, "hi")]
+    assert "Unfiltered mode is ON" not in seen[-1][1]["messages"][0]["content"]
+    with pytest.raises(NotAllowed):
+        await svc.set_unfiltered(agent("jarvis"), True)  # JARVIS can't loosen himself
+    assert not await svc.unfiltered()
+    await svc.set_unfiltered(USER, True)
+    [c async for c in svc.send(cid, "hi again")]
+    system = seen[-1][1]["messages"][0]["content"]
+    assert "Unfiltered mode is ON" in system
+    assert "Never claim to have done something you did not do" in system  # honesty stays
+    assert (await audit.recent(1))[0].action == "chat.set_unfiltered"
+    assert "Funny mode is ON" not in system
+    await svc.set_style(USER, "funny", True)
+    [c async for c in svc.send(cid, "joke")]
+    assert "Funny mode is ON" in seen[-1][1]["messages"][0]["content"]
+    with pytest.raises(ValueError):
+        await svc.set_style(USER, "god_mode", True)
+
+
+async def test_settings_unfiltered_toggle(services, qtbot):
+    from jarvis.ui.pages.settings import SettingsPage
+
+    page = SettingsPage(services)
+    qtbot.addWidget(page)
+    await page.load_chat_prefs()
+    assert not page.unfiltered.isChecked()
+    await page.set_style("unfiltered", True)
+    await page.set_style("funny", True)
+    await page.load_chat_prefs()
+    assert page.unfiltered.isChecked() and page.funny.isChecked()
+    assert await services.chat.styles() == {"unfiltered": True, "funny": True}

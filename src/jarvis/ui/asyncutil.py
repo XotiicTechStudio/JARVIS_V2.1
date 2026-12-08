@@ -12,8 +12,10 @@ _tasks: set[asyncio.Task[Any]] = set()
 
 
 def schedule(coro: Coroutine[Any, Any, Any]) -> asyncio.Task[Any] | None:
-    """Start `coro` as a task (kept referenced until done, errors logged). Without a running
-    loop (plain widget tests) the coroutine is closed and nothing runs."""
+    """Start `coro` as a task on the running loop (kept referenced until done, errors
+    logged). The app builds its UI inside the running loop (app.run_ui), so pages can start
+    loading in their constructors. Without a running loop (plain widget tests) the
+    coroutine is closed and nothing runs."""
     try:
         task = asyncio.get_running_loop().create_task(coro)
     except RuntimeError:

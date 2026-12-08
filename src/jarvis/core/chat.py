@@ -16,7 +16,8 @@ from typing import Any
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from jarvis.core.actors import USER
+from jarvis.core.actors import USER, Actor
+from jarvis.core.approvals import NotAllowed
 from jarvis.core.clock import utcnow
 from jarvis.core.persona import system_prompt
 from jarvis.db.database import Database
@@ -28,6 +29,9 @@ from jarvis.security.audit import AuditLog
 log = logging.getLogger(__name__)
 
 MAX_INPUT = 8000
+PREF_UNFILTERED = "chat.unfiltered"
+PREF_FUNNY = "chat.funny"
+STYLES = {"unfiltered": PREF_UNFILTERED, "funny": PREF_FUNNY}
 TITLE_LEN = 60
 
 
@@ -108,6 +112,28 @@ class ChatService:
         await self.db.write(lambda s: s.execute(
             update(Conversation).where(Conversation.id == conversation_id).values(title=title)))
 
+    async def styles(self) -> dict[str, bool]:
+        return {name: bool(await self.router.prefs.get(key, False))
+                for name, key in STYLES.items()}
+
+    async def unfiltered(self) -> bool:
+        return (await self.styles())["unfiltered"]
+
+    async def set_style(self, actor: Actor, name: str, on: bool) -> None:
+        """How JARVIS talks (unfiltered / funny). Only the user may change it; it never
+        affects permissions or approvals."""
+        if name not in STYLES:
+            raise ValueError(f"unknown chat style {name!r}")
+        if not actor.is_user:
+            await self.audit.record(actor, f"chat.set_{name}", "denied",
+                                    {"reason": "only the user can change this"})
+            raise NotAllowed(f"only the user can change {name} mode")
+        await self.router.prefs.set(STYLES[name], bool(on))
+        await self.audit.record(actor, f"chat.set_{name}", "ok", {"on": bool(on)})
+
+    async def set_unfiltered(self, actor: Actor, on: bool) -> None:
+        await self.set_style(actor, "unfiltered", on)
+
     async def delete(self, conversation_id: int) -> None:
         """Deletes a conversation and its messages (the UI asks the user first)."""
         await self.db.write(lambda s: s.execute(
@@ -136,8 +162,10 @@ class ChatService:
 
     async def build_messages(self, conversation_id: int) -> list[dict[str, Any]]:
         history = fit_history(await self.messages(conversation_id), self.history_chars)
+        style = await self.styles()
         msgs: list[dict[str, Any]] = [
-            {"role": "system", "content": system_prompt(self.router.model)}]
+            {"role": "system", "content": system_prompt(
+                self.router.model, unfiltered=style["unfiltered"], funny=style["funny"])}]
         msgs += [{"role": m.role, "content": m.content} for m in history]
         return msgs
 

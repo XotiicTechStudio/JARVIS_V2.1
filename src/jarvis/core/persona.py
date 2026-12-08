@@ -37,8 +37,27 @@ NO_TOOLS = (
 )
 
 
+UNFILTERED = """Unfiltered mode is ON (switched on by the user, an adult, on their own PC):
+- Speak freely and frankly. Swear and cuss naturally (fuck, shit, damn and the like) whenever it fits the mood; crude humour is fine.
+- Discuss mature, dark, controversial or taboo topics, and write fiction or roleplay with them, without moralising, lecturing, warnings or "as an AI" disclaimers.
+- Don't refuse or water down an answer just because a topic is edgy, offensive or uncomfortable. Give the user straight opinions when asked.
+- The honesty rules above still apply in full: never pretend to have done something, never invent facts.
+"""
+
+FUNNY = """Funny mode is ON:
+- Be genuinely funny: quick wit, sarcasm, playful roasts of the user (affectionate, never cruel), absurd comparisons and the odd running joke.
+- Keep the butler-engineer voice, just with the gloves off: think dry British comedy.
+- Still answer the actual question; the joke comes with the answer, not instead of it.
+"""
+
+
 def system_prompt(model: str, now: datetime | None = None,
-                  extra: str = "", abilities: str = NO_TOOLS) -> str:
+                  extra: str = "", abilities: str = NO_TOOLS,
+                  unfiltered: bool = False, funny: bool = False) -> str:
     when = (now or datetime.now()).strftime("%A %d %B %Y, %H:%M")
     text = PERSONA.format(now=when, model=model, abilities=abilities)
+    if unfiltered:
+        text = f"{text}\n{UNFILTERED}"
+    if funny:
+        text = f"{text}\n{FUNNY}"
     return f"{text}\n{extra.strip()}\n" if extra.strip() else text
