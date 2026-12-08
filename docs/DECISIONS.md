@@ -16,3 +16,5 @@
 | 2026-12-08 | Own backtest engine; no backtesting.py/vectorbt | AGPL-3 / Commons Clause | backtesting.py, vectorbt |
 | 2026-12-08 | Pins: APScheduler 3.11.x, sqlite-vec 0.1.9 | 4.0 and 0.1.10 are alphas | — |
 | 2026-12-08 | Old project: port/rewrite list in research/RESEARCH.md §1; drop LAN scanners, Discord streaming, eval/shell=True code | Security and scope | Copy it as-is |
+| 2026-12-08 | Add a holographic male JARVIS avatar (presence view) next to the reactor | User request with the MIRA reel (reznikov_engineer) as reference; made original (own vector strands, no copied art) | Pre-rendered video loop; Qt Quick 3D model (needs a licensed asset); a Blender render later if the QML look isn't enough |
+| 2026-12-08 | Fonts: Windows' built-in Bahnschrift (headings) + Segoe UI (body) | No download needed; DIN-style techy look | Bundled OFL fonts (Orbitron/Rajdhani) later if wanted |
