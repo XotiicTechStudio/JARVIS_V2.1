@@ -17,6 +17,7 @@ from jarvis.core.presence import Presence, PresenceState
 from jarvis.db.database import Database
 from jarvis.logging_setup import setup_logging
 from jarvis.security.audit import AuditLog, VerifyResult
+from jarvis.system.monitor import SystemMonitor
 
 log = logging.getLogger(__name__)
 
@@ -31,6 +32,7 @@ class Services:
     permissions: PermissionManager
     presence: Presence
     audit_check: VerifyResult
+    monitor: SystemMonitor
 
 
 async def start_services(settings: Settings) -> Services:
@@ -64,11 +66,15 @@ async def start_services(settings: Settings) -> Services:
     await audit.record(SYSTEM, "app.start", "info",
                        {"version": __version__, "expired_approvals": expired,
                         "audit_ok": check.ok})
-    return Services(settings, bus, db, audit, approvals, permissions, presence, check)
+    monitor = SystemMonitor(bus, presence, interval=settings.metrics_interval)
+    await monitor.tick()  # first real reading before the window opens
+    monitor.start()
+    return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor)
 
 
 async def stop_services(services: Services) -> None:
     try:
+        await services.monitor.stop()
         await services.audit.record(SYSTEM, "app.stop", "info")
     finally:
         services.db.close()

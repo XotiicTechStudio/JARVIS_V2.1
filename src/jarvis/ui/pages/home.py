@@ -20,8 +20,11 @@ from PySide6.QtWidgets import (
 )
 
 from jarvis.core.events import AuditRecorded
+from jarvis.system.metrics import Snapshot, human_bytes
+from jarvis.system.monitor import MetricsUpdated
 from jarvis.ui.presence_bridge import PresenceBridge
 from jarvis.ui.widgets.glass import GlassPanel
+from jarvis.ui.widgets.meter import Meter
 from jarvis.ui.widgets.presence_view import PresenceView
 
 if TYPE_CHECKING:
@@ -54,6 +57,9 @@ class HomePage(QWidget):
         self._refresh_state()
         if services is not None:
             services.bus.subscribe(AuditRecorded, self._on_audit)
+            services.bus.subscribe(MetricsUpdated, self._on_metrics)
+            if services.monitor.latest is not None:
+                self.apply_metrics(services.monitor.latest)
             self._schedule(self.reload_activity())
 
     # --- layout ---------------------------------------------------------------------
@@ -106,6 +112,16 @@ class HomePage(QWidget):
             line.addWidget(k)
             line.addWidget(v, 1)
             panel.body.addLayout(line)
+        panel.body.addSpacing(10)
+        sys_title = QLabel("SYSTEM", panel)
+        sys_title.setObjectName("panelTitle")
+        panel.body.addWidget(sys_title)
+        self.meters = {
+            "cpu": Meter("CPU", panel), "ram": Meter("Memory", panel, warn=85, bad=95),
+            "gpu": Meter("GPU", panel), "vram": Meter("VRAM", panel, warn=85, bad=95),
+        }
+        for m in self.meters.values():
+            panel.body.addWidget(m)
         panel.body.addStretch(1)
         return panel
 
@@ -132,6 +148,28 @@ class HomePage(QWidget):
             asyncio.get_running_loop().create_task(coro)  # type: ignore[arg-type]
         except RuntimeError:  # no loop (tests without qasync): run nothing
             coro.close()  # type: ignore[attr-defined]
+
+    async def _on_metrics(self, event: MetricsUpdated) -> None:
+        self.apply_metrics(event.snapshot)
+
+    def apply_metrics(self, s: Snapshot) -> None:
+        self.meters["cpu"].set_value(s.cpu_percent)
+        self.meters["ram"].set_value(
+            s.ram_percent, f"{human_bytes(s.ram_used)} / {human_bytes(s.ram_total)}")
+        g = s.gpus[0] if s.gpus else None
+        if g is None:
+            self.meters["gpu"].set_value(None)
+            self.meters["vram"].set_value(None)
+            return
+        temp = f" · {g.temp_c:.0f} °C" if g.temp_c is not None else ""
+        load = None if g.util_percent is None else f"{g.util_percent:.0f}%{temp}"
+        self.meters["gpu"].set_value(g.util_percent, load)
+        if g.mem_used is not None and g.mem_total:
+            self.meters["vram"].set_value(
+                100 * g.mem_used / g.mem_total,
+                f"{human_bytes(g.mem_used)} / {human_bytes(g.mem_total)}")
+        else:
+            self.meters["vram"].set_value(None)
 
     async def _on_audit(self, _event: AuditRecorded) -> None:
         await self.reload_activity()

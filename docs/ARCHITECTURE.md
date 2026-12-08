@@ -28,6 +28,7 @@ JARVIS_V2.1/
 │   ├── bots/                  # base_bot, registry, runner protocol; builtin/ bot scripts
 │   ├── stock_lab/             # data/, strategies/, backtest/, paper/, analytics/
 │   ├── db/                    # engine, models, write queue, migrations/ (Alembic)
+│   ├── system/                # metrics.py (psutil + NVML sampler), monitor.py (history, events, pressure warnings)
 │   ├── security/              # audit, secrets (keyring), path policy, command allowlist
 │   └── ui/
 │       ├── main_window.py, theme.py (palette, fonts, QSS)

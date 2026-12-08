@@ -92,6 +92,11 @@ def stylesheet() -> str:
     QLineEdit, QComboBox, QSpinBox {{ background: rgba(3,8,16,0.8); border: 1px solid {BORDER};
         border-radius: 6px; padding: 5px 8px; selection-background-color: {ACCENT_2}; }}
     QLineEdit:focus, QComboBox:focus {{ border-color: {BORDER_STRONG}; }}
+    QProgressBar {{ background: rgba(58,216,255,0.07); border: 1px solid {BORDER};
+        border-radius: 3px; max-height: 6px; min-height: 6px; text-align: right; }}
+    QProgressBar::chunk {{ background: {ACCENT}; border-radius: 2px; }}
+    QProgressBar[state="warn"]::chunk {{ background: {WARN}; }}
+    QProgressBar[state="bad"]::chunk {{ background: {DANGER}; }}
     QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
     QScrollBar::handle:vertical {{ background: rgba(58,216,255,0.25); border-radius: 4px;
         min-height: 30px; }}
