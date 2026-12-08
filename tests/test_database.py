@@ -33,7 +33,9 @@ def test_migrate_creates_tables_and_is_repeatable(db):
 
 def test_models_match_migrations(db):
     with db.engine.connect() as conn:
-        diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+        ctx = MigrationContext.configure(conn, opts={"include_name": lambda name, kind, _: not (
+            kind == "table" and name and name.startswith("memories_fts"))})  # FTS5 shadow tables
+        diff = compare_metadata(ctx, Base.metadata)
     assert diff == [], f"models and migrations differ: {diff}"
 
 

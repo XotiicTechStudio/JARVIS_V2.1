@@ -13,6 +13,7 @@ from jarvis.core.approvals import ApprovalQueue
 from jarvis.core.chat import ChatService
 from jarvis.core.event_bus import EventBus
 from jarvis.core.events import ApprovalDecided, ApprovalRequested
+from jarvis.core.memory import MemoryService
 from jarvis.core.notifications import Level, NotificationService
 from jarvis.core.permissions import PermissionManager
 from jarvis.core.prefs import Prefs
@@ -42,6 +43,7 @@ class Services:
     prefs: Prefs
     models: ModelRouter
     chat: ChatService
+    memory: MemoryService
 
 
 async def start_services(settings: Settings) -> Services:
@@ -100,12 +102,13 @@ async def start_services(settings: Settings) -> Services:
                          max_concurrent=settings.max_concurrent_inference)
     await models.load()  # never fails start-up: an offline Ollama is shown as a status
     models.start()
-    chat = ChatService(db, models, audit, num_ctx=settings.num_ctx)
+    memory = MemoryService(db, audit)
+    chat = ChatService(db, models, audit, num_ctx=settings.num_ctx, memory=memory)
     monitor = SystemMonitor(bus, presence, interval=settings.metrics_interval)
     await monitor.tick()  # first real reading before the window opens
     monitor.start()
     return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor,
-                    notifications, prefs, models, chat)
+                    notifications, prefs, models, chat, memory)
 
 
 async def stop_services(services: Services) -> None:

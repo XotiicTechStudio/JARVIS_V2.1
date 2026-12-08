@@ -33,7 +33,10 @@ NO_TOOLS = (
     "open or install apps, browse the web, check the weather, set reminders or timers, see the screen or change any "
     "setting.\n"
     "- When asked to do any of those, say plainly that you cannot do it yet, and briefly explain "
-    "how the user can do it themselves. Never say \"certainly\" to a task you cannot perform."
+    "how the user can do it themselves. Never say \"certainly\" to a task you cannot perform.\n"
+    "- Long-term memory: the user saves notes by saying \"remember that ...\" or on the Memory "
+    "page; the relevant ones are listed at the end of these instructions. You cannot save, change "
+    "or delete memories yourself."
 )
 
 

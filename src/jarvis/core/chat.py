@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from jarvis.core.actors import USER, Actor
 from jarvis.core.approvals import NotAllowed
 from jarvis.core.clock import utcnow
+from jarvis.core.memory import MemoryService, parse_remember, prompt_block
 from jarvis.core.persona import system_prompt
 from jarvis.db.database import Database
 from jarvis.db.models import Conversation, Message
@@ -78,8 +79,9 @@ def fit_history(history: list[MessageView], budget_chars: int) -> list[MessageVi
 
 class ChatService:
     def __init__(self, db: Database, router: ModelRouter, audit: AuditLog,
-                 num_ctx: int = 8192) -> None:
+                 num_ctx: int = 8192, memory: MemoryService | None = None) -> None:
         self.db, self.router, self.audit = db, router, audit
+        self.memory = memory
         self.num_ctx = num_ctx
         # Rough budget: ~3 characters per token, keeping room for the system prompt and reply.
         self.history_chars = max(2000, (num_ctx - 1500) * 3)
@@ -169,13 +171,15 @@ class ChatService:
             return fun
         return self.router.model
 
-    async def build_messages(self, conversation_id: int,
-                             model: str | None = None) -> list[dict[str, Any]]:
+    async def build_messages(self, conversation_id: int, model: str | None = None,
+                             query: str = "", note: str = "") -> list[dict[str, Any]]:
         history = fit_history(await self.messages(conversation_id), self.history_chars)
         style = await self.styles()
+        remembered = await self.memory.relevant(query) if self.memory else []
+        extra = "\n\n".join(p for p in (prompt_block(remembered), note) if p)
         msgs: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt(
-                model or self.router.model, unfiltered=style["unfiltered"],
+                model or self.router.model, extra=extra, unfiltered=style["unfiltered"],
                 funny=style["funny"])}]
         msgs += [{"role": m.role, "content": m.content} for m in history]
         return msgs
@@ -190,8 +194,17 @@ class ChatService:
             raise ValueError(f"message is too long (max {MAX_INPUT} characters)")
         first = not await self.messages(conversation_id)
         await self._add(conversation_id, "user", text, retitle=first)
+        note = ""
+        fact = parse_remember(text)
+        if fact and self.memory is not None:
+            try:
+                await self.memory.add(USER, fact, source="chat")
+                note = (f'You just saved this to long-term memory because the user asked: '
+                        f'"{fact}". Confirm it in one short line.')
+            except ValueError as e:
+                note = f"Saving that to memory failed ({e}). Tell the user briefly."
         model = await self.brain()
-        messages = await self.build_messages(conversation_id, model)
+        messages = await self.build_messages(conversation_id, model, query=text, note=note)
         parts: list[str] = []
         status, tokens, tps = "stopped", None, None
         try:

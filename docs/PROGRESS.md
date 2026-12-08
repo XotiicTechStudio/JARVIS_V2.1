@@ -19,3 +19,9 @@
 - Settings > Setup & Scan: Ollama installed/running check (GET OLLAMA opens ollama.com, START OLLAMA), PC scan (GPU VRAM, RAM, free disk in the models folder), 26 models sorted smartest first with fit (GPU / GPU+CPU / too big / disk), smartest main + uncensored picks, low-disk tip (OLLAMA_MODELS). Downloads only after a confirm dialog showing size; cancel works; user-only, audited.
 - Fixed: UI tasks are cancelled on quit (one launch exited 1 from an HTTP call after shutdown). 6/6 launches clean.
 - 105 tests, ruff, mypy green. Commits 9616b0c, db17455.
+
+## 2026-12-08: M4.3 memory
+- `memories` table + FTS5 index (migration 0005, kept in step by triggers). MemoryService: add/update/delete are user-only and audited; search is stemmed keyword search, safe query building.
+- Chat: "remember that …" saves a note (source "chat"); every reply gets pinned notes + the best matches for the message. Persona says JARVIS can't change memory himself.
+- Memory page: add (kind, pin), search, edit, pin/unpin, forget (confirm).
+- Live test with qwen2.5:7b: recalled "Rex, a beagle" in a fresh conversation; honest that he can't delete memories. 110 tests, ruff, mypy green; 3/3 real launches clean.

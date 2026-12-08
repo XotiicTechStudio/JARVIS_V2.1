@@ -119,3 +119,18 @@ class Message(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="ok")
     tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     tokens_per_s: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class Memory(Base):
+    """Something JARVIS remembers long-term. Searched through the memories_fts FTS5 table,
+    kept in step by triggers (migration 0005)."""
+
+    __tablename__ = "memories"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    source: Mapped[str] = mapped_column(String(20), nullable=False)
+    pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

@@ -31,7 +31,7 @@ Small steps, each one testable. Tick them off only when done **and tested**. You
 ## M4. JARVIS chat + memory
 - [x] 4.1 Model router + Ollama adapter + inference queue + model list/switch/test.
 - [x] 4.2 Chat page with streaming, JARVIS persona prompt, persistent conversations.
-- [ ] 4.3 Memory: short/long-term, namespaces, sqlite-vec search, dedupe, export/import, Memory page.
+- [x] 4.3 Memory: long-term notes (fact/preference/person/note), FTS5 keyword search, pinning, "remember that …" in chat, Memory page. Later: meaning search (sqlite-vec + embedding model, needs disk space), export/import, agent namespaces (M6).
 - [ ] 4.4 Tool registry + first safe tools, incl. `ui.presence_mode` (SAFE) so "Jarvis, switch to human form" / "back to reactor" plays the transformation (system info, time, file search read-only, app launch with approval). Port the best of the old tools.
 
 ## M5. Voice

@@ -1,0 +1,84 @@
+import pytest
+
+from fakes import fake_ollama
+from jarvis.core.actors import USER, agent
+from jarvis.core.approvals import NotAllowed
+from jarvis.core.memory import fts_query, parse_remember, prompt_block
+from jarvis.models.ollama import OllamaClient
+from jarvis.ui.pages.memory import MemoryPage
+
+
+def test_parse_remember():
+    assert parse_remember("remember that my sister is Amy.") == "my sister is Amy"
+    assert parse_remember("Jarvis, remember: I hate cilantro") == "I hate cilantro"
+    assert parse_remember("please remember I wake at 7") == "I wake at 7"
+    assert parse_remember("do you remember my sister?") is None
+    assert parse_remember("remember") is None
+
+
+def test_fts_query_is_safe():
+    assert fts_query("") == ""
+    assert fts_query("What is my sister's name?") == '"sisters"* OR "name"*'
+    q = fts_query('x" OR 1=1; DROP TABLE memories -- NEAR(')
+    assert '"drop"*' in q and ";" not in q and "(" not in q
+
+
+async def test_memory_crud_search_and_user_only(services):
+    mem = services.memory
+    a = await mem.add(USER, "My sister is called Amy", "person")
+    b = await mem.add(USER, "I prefer short answers", "preference", pinned=True)
+    await mem.add(USER, "My car is a blue Civic")
+    with pytest.raises(NotAllowed):
+        await mem.add(agent("forge"), "agents can't write memory")
+    with pytest.raises(ValueError):
+        await mem.add(USER, "   ")
+    with pytest.raises(ValueError):
+        await mem.add(USER, "x" * 501)
+    found = await mem.search("sisters")  # stemmed match
+    assert [m.id for m in found] == [a]
+    rel = await mem.relevant("what's my sister's name?")
+    assert {m.id for m in rel} == {a, b}  # match + pinned
+    await mem.update(USER, a, text_="My sister is called Amelia")
+    assert (await mem.search("Amelia"))[0].id == a and not await mem.search("Amy")
+    await mem.delete(USER, a)
+    assert not await mem.search("sister")
+    assert (await mem.search())[0].id == b  # pinned first
+    actions = [e.action for e in await services.audit.recent(10)]
+    assert "memory.delete" in actions and "memory.update" in actions
+    assert prompt_block(await mem.search()).startswith("What you remember")
+
+
+async def test_chat_remember_and_recall(services):
+    transport, seen = fake_ollama()
+    services.models.client = OllamaClient("http://x", transport=transport)
+    await services.models.refresh()
+    chat = services.chat
+    cid = await chat.new_conversation()
+    [c async for c in chat.send(cid, "remember that my dog is called Rex")]
+    assert (await services.memory.search("dog"))[0].source == "chat"
+    assert "just saved this" in seen[-1][1]["messages"][0]["content"]
+    [c async for c in chat.send(cid, "what is my dog called?")]
+    system = seen[-1][1]["messages"][0]["content"]
+    assert "my dog is called Rex" in system and "just saved" not in system
+
+
+async def test_memory_page(services, qtbot, monkeypatch):
+    page = MemoryPage(services)
+    qtbot.addWidget(page)
+    page.input.setText("I live in Leeds")
+    await page.save()
+    assert page.table.rowCount() == 1 and page.table.item(0, 1).text() == "I live in Leeds"
+    page.table.selectRow(0)
+    page.start_edit()
+    page.input.setText("I live in York")
+    await page.save()
+    assert page.table.item(0, 1).text() == "I live in York"
+    page.table.selectRow(0)
+    await page.toggle_pin()
+    assert page.table.item(0, 0).text() == "★"
+    page.input.setText("")
+    await page.save()
+    assert page.error.isVisibleTo(page)
+    page.table.selectRow(0)
+    await page.forget(confirm=False)
+    assert page.table.rowCount() == 0
