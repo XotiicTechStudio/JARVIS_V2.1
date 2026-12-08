@@ -22,6 +22,7 @@ class NavRail(QWidget):
         self._group = QButtonGroup(self)
         self._group.setExclusive(True)
         self.buttons: dict[str, QPushButton] = {}
+        self.titles: dict[str, str] = {}
         current_group = None
         for section in SECTIONS:
             if section.group != current_group:
@@ -37,8 +38,14 @@ class NavRail(QWidget):
             btn.clicked.connect(lambda _=False, k=section.key: self.section_selected.emit(k))
             self._group.addButton(btn)
             self.buttons[section.key] = btn
+            self.titles[section.key] = section.title
             layout.addWidget(btn)
         layout.addStretch(1)
 
     def select(self, key: str) -> None:
         self.buttons[key].setChecked(True)
+
+    def set_badge(self, key: str, count: int) -> None:
+        """Show a count next to a section title (0 hides it)."""
+        title = self.titles[key]
+        self.buttons[key].setText(f"{title}  ·  {count}" if count > 0 else title)

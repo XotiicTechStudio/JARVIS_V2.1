@@ -52,6 +52,12 @@ def stylesheet() -> str:
     QLabel#chip[state="ok"] {{ color: {OK}; border-color: rgba(61,255,176,0.35); }}
     QLabel#chip[state="warn"] {{ color: {WARN}; border-color: rgba(255,181,71,0.45); }}
     QLabel#chip[state="bad"] {{ color: {DANGER}; border-color: rgba(255,77,94,0.55); }}
+    QPushButton#alerts {{ font-family: "{h}"; font-size: 9pt; letter-spacing: 1px; color: {MUTED};
+        border: 1px solid {BORDER}; border-radius: 10px; padding: 3px 12px; background: transparent; }}
+    QPushButton#alerts:hover {{ color: {TEXT}; border-color: {BORDER_STRONG}; }}
+    QPushButton#alerts[state="warn"] {{ color: {WARN}; border-color: rgba(255,181,71,0.55); }}
+    QPushButton#alerts[state="bad"] {{ color: {DANGER}; border-color: rgba(255,77,94,0.65); }}
+    QFrame#popup {{ background: {BG_2}; border: 1px solid {BORDER_STRONG}; border-radius: 10px; }}
     QLabel#clock {{ font-family: "{h}"; font-size: 13pt; letter-spacing: 2px; color: {TEXT}; }}
 
     /* navigation rail */

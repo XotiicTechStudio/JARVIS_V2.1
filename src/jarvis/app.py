@@ -15,6 +15,7 @@ from jarvis.services import Services, start_services, stop_services
 from jarvis.ui.main_window import MainWindow
 from jarvis.ui.pages.registry import page_factories
 from jarvis.ui.theme import apply_theme
+from jarvis.ui.tray import Tray
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +45,8 @@ def main() -> int:
 
         window = MainWindow(services, page_factories())
         window.show()
+        tray = Tray(window, services.bus, services.settings.toast_level, window.show_section)
+        tray.show()
         closed = asyncio.Event()
         app.aboutToQuit.connect(closed.set)
         loop.run_until_complete(closed.wait())

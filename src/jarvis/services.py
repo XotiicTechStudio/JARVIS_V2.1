@@ -12,12 +12,13 @@ from jarvis.core.actors import SYSTEM
 from jarvis.core.approvals import ApprovalQueue
 from jarvis.core.event_bus import EventBus
 from jarvis.core.events import ApprovalDecided, ApprovalRequested
+from jarvis.core.notifications import Level, NotificationService
 from jarvis.core.permissions import PermissionManager
 from jarvis.core.presence import Presence, PresenceState
 from jarvis.db.database import Database
 from jarvis.logging_setup import setup_logging
 from jarvis.security.audit import AuditLog, VerifyResult
-from jarvis.system.monitor import SystemMonitor
+from jarvis.system.monitor import MetricsUpdated, SystemMonitor, pressure_reason
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ class Services:
     presence: Presence
     audit_check: VerifyResult
     monitor: SystemMonitor
+    notifications: NotificationService
 
 
 async def start_services(settings: Settings) -> Services:
@@ -51,7 +53,11 @@ async def start_services(settings: Settings) -> Services:
         log.error("AUDIT LOG CHAIN BROKEN at entry %s: the log was edited outside JARVIS",
                   check.first_bad_id)
     presence = Presence(bus)
+    notifications = NotificationService(db, bus)
     if not check.ok:
+        await notifications.notify(
+            Level.CRITICAL, "Audit log was edited outside JARVIS",
+            f"The hash chain breaks at entry {check.first_bad_id}. Check Activity Log.")
         await presence.report("audit", PresenceState.ERROR,
                               f"audit log edited outside JARVIS (entry {check.first_bad_id})")
 
@@ -61,6 +67,21 @@ async def start_services(settings: Settings) -> Services:
         await presence.report("approvals", PresenceState.WARNING if n else None,
                               f"{n} approval{plural} waiting for you")
 
+    async def _approval_alert(e: ApprovalRequested) -> None:
+        await notifications.notify(Level.WARNING, "Approval needed",
+                                   f"{e.requester} wants to: {e.summary}", "approvals")
+
+    last_pressure: list[str | None] = [None]
+
+    async def _pressure_alert(e: MetricsUpdated) -> None:
+        reason = pressure_reason(e.snapshot)
+        if reason and last_pressure[0] is None:  # only when pressure starts, not every tick
+            await notifications.notify(Level.WARNING, "System under pressure",
+                                       reason.capitalize(), "system:monitor")
+        last_pressure[0] = reason
+
+    bus.subscribe(ApprovalRequested, _approval_alert)
+    bus.subscribe(MetricsUpdated, _pressure_alert)
     bus.subscribe(ApprovalRequested, _approvals_changed)
     bus.subscribe(ApprovalDecided, _approvals_changed)
     await audit.record(SYSTEM, "app.start", "info",
@@ -69,7 +90,8 @@ async def start_services(settings: Settings) -> Services:
     monitor = SystemMonitor(bus, presence, interval=settings.metrics_interval)
     await monitor.tick()  # first real reading before the window opens
     monitor.start()
-    return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor)
+    return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor,
+                    notifications)
 
 
 async def stop_services(services: Services) -> None:

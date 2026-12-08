@@ -16,8 +16,11 @@ from PySide6.QtWidgets import (
 )
 
 from jarvis import __version__
+from jarvis.core.events import ApprovalDecided, ApprovalRequested
+from jarvis.ui.asyncutil import schedule
 from jarvis.ui.pages.planned import PlannedPage
 from jarvis.ui.sections import SECTIONS
+from jarvis.ui.widgets.alerts import AlertsButton
 from jarvis.ui.widgets.backdrop import Backdrop
 from jarvis.ui.widgets.nav import NavRail
 
@@ -78,6 +81,17 @@ class MainWindow(QMainWindow):
 
         self.nav.section_selected.connect(self.show_section)
         self.show_section("home")
+        if services is not None:
+            services.bus.subscribe(ApprovalRequested, self._approvals_changed)
+            services.bus.subscribe(ApprovalDecided, self._approvals_changed)
+            schedule(self.refresh_badges())
+
+    async def _approvals_changed(self, _e: object) -> None:
+        await self.refresh_badges()
+
+    async def refresh_badges(self) -> None:
+        if self.services is not None:
+            self.nav.set_badge("approvals", len(await self.services.approvals.pending()))
 
     def _build_header(self, parent: QWidget) -> QWidget:
         header = QWidget(parent)
@@ -99,6 +113,9 @@ class MainWindow(QMainWindow):
         self.model_chip.setToolTip("Model connection arrives in M4 (chat).")
         row.addWidget(self.model_chip)
         row.addStretch(1)
+        self.alerts = AlertsButton(self.services.notifications if self.services else None, header)
+        row.addWidget(self.alerts)
+        row.addSpacing(14)
 
         self.clock = QLabel(header)
         self.clock.setObjectName("clock")

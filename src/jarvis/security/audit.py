@@ -92,11 +92,20 @@ class AuditLog:
         await self.notify(entry)
         return entry.id
 
-    async def recent(self, limit: int = 100) -> list[AuditEntry]:
+    async def recent(self, limit: int = 100, text: str = "",
+                     outcome: str = "") -> list[AuditEntry]:
+        """Newest first. `text` matches actor, action or details; `outcome` must match exactly."""
         limit = max(1, min(limit, 1000))
-        return await self._db.read(lambda s: list(
-            s.scalars(select(AuditEntry).order_by(AuditEntry.id.desc()).limit(limit))
-        ))
+        q = select(AuditEntry)
+        text = text.strip()[:200]
+        if text:
+            like = f"%{text}%"
+            q = q.where(AuditEntry.actor.ilike(like) | AuditEntry.action.ilike(like)
+                        | AuditEntry.details.ilike(like))
+        if outcome:
+            q = q.where(AuditEntry.outcome == outcome[:30])
+        stmt = q.order_by(AuditEntry.id.desc()).limit(limit)
+        return await self._db.read(lambda s: list(s.scalars(stmt)))
 
     async def verify(self) -> VerifyResult:
         def check(session: Session) -> VerifyResult:

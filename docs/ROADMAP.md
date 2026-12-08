@@ -26,7 +26,7 @@ Small steps, each one testable. Tick them off only when done **and tested**. You
 - [x] 3.2 QML reactor with 8 states, driven by events, low idle CPU.
 - [x] 3.2b **Holographic JARVIS avatar** (user request 2026-12-08, inspired by the MIRA reel but male and original): glowing light-strand bust in QML (flowing light, breathing, particles), same 8 states as the reactor; switchable with the reactor on Home. Voice-reactive in M5 (audio level drives glow/"speech"), call-style transcript strip + controls in M5.
 - [x] 3.3 Metrics service (psutil + NVML) → Home tiles and charts. System Monitor page.
-- [ ] 3.4 Notifications center + tray, Activity Log page, Approvals page.
+- [x] 3.4 Notifications center + tray, Activity Log page, Approvals page.
 
 ## M4. JARVIS chat + memory
 - [ ] 4.1 Model router + Ollama adapter + inference queue + model list/switch/test.

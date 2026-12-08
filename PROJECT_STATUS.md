@@ -13,10 +13,12 @@ Updated: 2026-12-08. Full history: `docs/PROGRESS.md`. Plan: `docs/ROADMAP.md`.
 | Presence | 8 states (idle, listening, thinking, speaking, working, delegating, warning, error) derived from real events only (e.g. a pending approval -> WARNING) | unit + UI tests |
 | Reactor | QML arc reactor: tick ring, rotating arcs, coils, glowing core; colour/speed per state; voice waveform ring tied to the real audio level | QML load tests + screenshots |
 | System metrics | live CPU, RAM, GPU load/VRAM/temperature/power (NVIDIA), drives, network, uptime, top processes; Home tiles + System Monitor page with load history; presence WARNING on real pressure; unreadable sensors (CPU temp on Windows) say "unavailable" | 9 tests + screenshots |
+| Notifications | real alerts (approval needed, audit chain broken, system pressure) stored + shown in the header ALERTS popup; tray icon; Windows pop-ups for warning+ | 4 tests |
+| Approvals page | requests with details and countdown; Approve/Reject act as you (agents/JARVIS cannot); decided history; nav badge | 2 tests + screenshots |
+| Activity Log page | full audit trail, search + outcome filter, chain verified each time the page opens | 2 tests + screenshots |
 | Holographic JARVIS | original procedural male bust of light strands (glow, flowing light, breathing, particles), same states; transformation animation reactor <-> human (spin-up, shockwave, scan-line materialise / dissolve) | geometry + transformation tests + frame captures |
 
 ## Not built yet (by milestone)
-- M3.4 notifications (in-app + tray), Activity Log page, Approvals page
 - M4 Ollama chat, model manager, memory, tool registry (incl. "switch to human form" command)
 - M5 voice (wake word "hey jarvis", push-to-talk, STT, TTS, barge-in)
 - M6 agents + J-COINS economy; M7 Bot Lab; M8 Stock Lab (paper only)

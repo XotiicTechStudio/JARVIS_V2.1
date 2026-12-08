@@ -171,6 +171,15 @@ class ApprovalQueue:
             .order_by(Approval.created_at)
         )])
 
+    async def history(self, limit: int = 50) -> list[tuple[ApprovalView, datetime | None, str]]:
+        """Decided requests, newest first: (request, decided_at, decided_by)."""
+        limit = max(1, min(limit, 500))
+        return await self._db.read(lambda s: [
+            (_view(a), a.decided_at, a.decided_by or "") for a in s.scalars(
+                select(Approval).where(Approval.status != ApprovalStatus.PENDING)
+                .order_by(Approval.decided_at.desc()).limit(limit))
+        ])
+
     async def expire_orphans(self) -> int:
         """On start-up: requests from a previous run have nobody waiting, so they expire."""
         ids = await self._db.read(lambda s: list(s.scalars(

@@ -3,7 +3,7 @@ import pytest
 _ENV_VARS = [
     "JARVIS_HOME", "JARVIS_DATA_DIR", "JARVIS_LOG_DIR", "JARVIS_LOG_LEVEL", "OLLAMA_URL",
     "JARVIS_DEFAULT_MODEL", "JARVIS_MAX_CONCURRENT_AGENTS", "JARVIS_MAX_CONCURRENT_BOTS",
-    "JARVIS_BACKUP_DIR",
+    "JARVIS_BACKUP_DIR", "JARVIS_TOAST_LEVEL", "JARVIS_METRICS_INTERVAL",
 ]
 
 
@@ -12,3 +12,23 @@ def _clean_env(monkeypatch):
     """Tests never see the developer's real JARVIS environment variables."""
     for name in _ENV_VARS:
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+async def services(tmp_path):
+    """Real started services on a temp folder; stopped and log files released afterwards."""
+    import logging
+
+    from jarvis.config.settings import Settings
+    from jarvis.services import start_services, stop_services
+
+    s = await start_services(Settings(base_dir=tmp_path))
+    try:
+        yield s
+    finally:
+        await stop_services(s)
+        root = logging.getLogger()
+        for h in list(root.handlers):
+            if getattr(h, "_jarvis_handler", False):
+                root.removeHandler(h)
+                h.close()
