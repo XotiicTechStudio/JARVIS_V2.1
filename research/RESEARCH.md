@@ -95,3 +95,23 @@ Why not adopt one: AutoGen is **archived**. smolagents runs LLM-written Python a
 - Piper is GPL: no problem for personal use. Recorded in DECISIONS.
 - Prompt injection from web pages and agent output: confirmed as a real issue by OpenClaw's and smolagents' own security notes. Our permission checks live in code, never in prompts.
 - yfinance is unofficial and can break. Use a cache and adapter, and show a clear "data unavailable" state.
+
+## 6. GitHub + YouTube search: holographic avatars and JARVIS apps (2026-12-08)
+Unauthenticated GitHub search API. All star counts and licences are from the API on this date.
+
+**MIRA / Reznikov Engineering**
+- `RubenM1990/APEX-UI` (191★, MIT): the front interface of APEX by Reznikov Engineering. Its README says the "Apex Humanoid" particle figure is **not included** and lives in a separate repo, which we did not find. No public MIRA code was found. MIRA itself is sold commercially.
+
+**Avatar techniques found** (none morphs an orb into a human figure; our transformation is original)
+- `NadavRosenberg/3DAgent`: three.js GLB head with ARKit blendshapes. Lip-sync from TTS audio energy plus phoneme visemes. No licence, so ideas only.
+- `SLxnoat/JARVIS-Mark-LVII`: PyQt6 HUD with an 8,000-particle face drawn by QPainter and NumPy on the CPU. Viseme mouth sync. CC BY-NC 4.0, so ideas only.
+- `authrain-cloud-abdullahformuli/Mark-LVI`: QPainter 3D head from the MediaPipe face mesh, about 50 mouth shapes a second from audio formants. CC BY-NC 4.0, so ideas only.
+- `atulyaai/Atulya-Tantra` (MIT): particle-hologram web UI; the renderer isn't named.
+- Takeaway for M5: drive the avatar's mouth from TTS **visemes and audio energy**, not just volume. Our GPU QML pipeline already beats CPU QPainter for performance.
+
+**JARVIS desktop apps on a similar stack** (for later reference)
+- `bertrandmbanwi/Jarvis` (48★, MIT): Python + Next.js + Three.js, 109+ tools.
+- `vincenzo-afk/BASIC-JARVIS` (35★): Electron + FastAPI + Ollama.
+- PySide6 + Ollama: `putbullet/CatchAI` ("Hey Jarvis" wake word), `wissem-ben-khalifa/jarvis_local` (MIT), `Amanbig/friday` (GPL-3.0, PySide6 + QML).
+
+**YouTube:** all 6 search-results pages came back as an empty shell through the fetcher, so no videos were read and nothing was assumed about their contents. To use a video, the user must share its link.
