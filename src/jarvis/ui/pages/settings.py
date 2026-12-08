@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -26,6 +27,7 @@ from jarvis.system.metrics import human_bytes
 from jarvis.ui import theme
 from jarvis.ui.asyncutil import schedule
 from jarvis.ui.widgets.glass import GlassPanel
+from jarvis.ui.widgets.model_setup import ModelSetup
 
 if TYPE_CHECKING:
     from jarvis.services import Services
@@ -40,7 +42,13 @@ class SettingsPage(QWidget):
         grid = QGridLayout(self)
         grid.setContentsMargins(24, 20, 24, 20)
         grid.setSpacing(16)
-        grid.addWidget(self._models_panel(), 0, 0)
+        self.tabs = QTabWidget(self)
+        self.tabs.addTab(self._models_panel(), "INSTALLED MODELS")
+        setup = GlassPanel("Setup & recommendations", self)
+        self.setup = ModelSetup(services, setup)
+        setup.body.addWidget(self.setup, 1)
+        self.tabs.addTab(setup, "SETUP && SCAN")
+        grid.addWidget(self.tabs, 0, 0)
         side = QVBoxLayout()
         side.setSpacing(16)
         side.addWidget(self._chat_panel())

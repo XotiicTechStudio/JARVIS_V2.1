@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from jarvis import __version__
 from jarvis.config.settings import load_settings
 from jarvis.services import Services, start_services, stop_services
+from jarvis.ui.asyncutil import cancel_all
 from jarvis.ui.main_window import MainWindow
 from jarvis.ui.pages.registry import page_factories
 from jarvis.ui.theme import apply_theme
@@ -60,6 +61,7 @@ async def run_ui(app: QApplication, services: Services) -> None:
     app.aboutToQuit.connect(closed.set)
     await closed.wait()
     tray.hide()
+    await cancel_all()
 
 
 if __name__ == "__main__":

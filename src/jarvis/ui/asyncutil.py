@@ -30,3 +30,15 @@ def schedule(coro: Coroutine[Any, Any, Any]) -> asyncio.Task[Any] | None:
 
     task.add_done_callback(_done)
     return task
+
+
+async def cancel_all() -> None:
+    """Cancel UI tasks still running at shutdown and wait for them, so none touches the
+    HTTP client or database after services stop."""
+    pending = [t for t in _tasks if not t.done()]
+    for t in pending:
+        t.cancel()
+    if pending:
+        _, still = await asyncio.wait(pending, timeout=2.0)
+        if still:
+            log.warning("%d UI task(s) did not stop at shutdown", len(still))
