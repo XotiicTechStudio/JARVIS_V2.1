@@ -26,6 +26,7 @@ def create_app(argv: list[str] | None = None) -> QApplication:
     app.setApplicationName("JARVIS")
     app.setApplicationVersion(__version__)
     app.setOrganizationName("JARVIS")
+    app.setStyle("Fusion")  # neutral base so the HUD stylesheet looks the same everywhere
     apply_theme(app)
     return app
 

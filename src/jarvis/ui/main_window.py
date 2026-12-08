@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from jarvis import __version__
 from jarvis.core.events import ApprovalDecided, ApprovalRequested
+from jarvis.models.router import ModelStatusChanged
 from jarvis.ui.asyncutil import schedule
 from jarvis.ui.pages.planned import PlannedPage
 from jarvis.ui.sections import SECTIONS
@@ -38,6 +39,19 @@ def core_chip(services: Services | None) -> tuple[str, str]:
     if not services.audit_check.ok:
         return f"AUDIT CHAIN BROKEN @ {services.audit_check.first_bad_id}", "bad"
     return "CORE ONLINE · AUDIT VERIFIED", "ok"
+
+
+def model_chip(services: Services | None) -> tuple[str, str]:
+    """Text and state for the model chip, from the router's real status."""
+    if services is None:
+        return "MODEL · OFFLINE", "bad"
+    st = services.models.status
+    name = st.model.upper()
+    if st.ready:
+        return f"MODEL {name} · ONLINE", "ok"
+    if st.online:
+        return f"MODEL {name} · NOT INSTALLED", "warn"
+    return f"MODEL {name} · OLLAMA OFFLINE", "bad"
 
 
 def status_text(services: Services | None) -> str:
@@ -84,7 +98,18 @@ class MainWindow(QMainWindow):
         if services is not None:
             services.bus.subscribe(ApprovalRequested, self._approvals_changed)
             services.bus.subscribe(ApprovalDecided, self._approvals_changed)
+            services.bus.subscribe(ModelStatusChanged, self._model_changed)
             schedule(self.refresh_badges())
+
+    async def _model_changed(self, _e: object) -> None:
+        self.refresh_model_chip()
+
+    def refresh_model_chip(self) -> None:
+        text, state = model_chip(self.services)
+        self.model_chip.setText(text)
+        self.model_chip.setProperty("state", state)
+        self.model_chip.style().unpolish(self.model_chip)
+        self.model_chip.style().polish(self.model_chip)
 
     async def _approvals_changed(self, _e: object) -> None:
         await self.refresh_badges()
@@ -108,9 +133,8 @@ class MainWindow(QMainWindow):
         text, state = core_chip(self.services)
         self.core_chip = self._chip(header, text, state)
         row.addWidget(self.core_chip)
-        model = self.services.settings.default_model if self.services else "-"
-        self.model_chip = self._chip(header, f"MODEL {model.upper()} · NOT CONNECTED", "")
-        self.model_chip.setToolTip("Model connection arrives in M4 (chat).")
+        self.model_chip = self._chip(header, *model_chip(self.services))
+        self.model_chip.setToolTip("Local model status (Ollama). Change it in Settings.")
         row.addWidget(self.model_chip)
         row.addStretch(1)
         self.alerts = AlertsButton(self.services.notifications if self.services else None, header)

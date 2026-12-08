@@ -14,9 +14,12 @@ from jarvis.core.event_bus import EventBus
 from jarvis.core.events import ApprovalDecided, ApprovalRequested
 from jarvis.core.notifications import Level, NotificationService
 from jarvis.core.permissions import PermissionManager
+from jarvis.core.prefs import Prefs
 from jarvis.core.presence import Presence, PresenceState
 from jarvis.db.database import Database
 from jarvis.logging_setup import setup_logging
+from jarvis.models.ollama import OllamaClient
+from jarvis.models.router import ModelRouter
 from jarvis.security.audit import AuditLog, VerifyResult
 from jarvis.system.monitor import MetricsUpdated, SystemMonitor, pressure_reason
 
@@ -35,6 +38,8 @@ class Services:
     audit_check: VerifyResult
     monitor: SystemMonitor
     notifications: NotificationService
+    prefs: Prefs
+    models: ModelRouter
 
 
 async def start_services(settings: Settings) -> Services:
@@ -87,16 +92,23 @@ async def start_services(settings: Settings) -> Services:
     await audit.record(SYSTEM, "app.start", "info",
                        {"version": __version__, "expired_approvals": expired,
                         "audit_ok": check.ok})
+    prefs = Prefs(db)
+    models = ModelRouter(OllamaClient(settings.ollama_url), bus, prefs, audit,
+                         settings.default_model, presence,
+                         max_concurrent=settings.max_concurrent_inference)
+    await models.load()  # never fails start-up: an offline Ollama is shown as a status
+    models.start()
     monitor = SystemMonitor(bus, presence, interval=settings.metrics_interval)
     await monitor.tick()  # first real reading before the window opens
     monitor.start()
     return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor,
-                    notifications)
+                    notifications, prefs, models)
 
 
 async def stop_services(services: Services) -> None:
     try:
         await services.monitor.stop()
+        await services.models.stop()
         await services.audit.record(SYSTEM, "app.stop", "info")
     finally:
         services.db.close()

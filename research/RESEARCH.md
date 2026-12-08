@@ -115,3 +115,22 @@ Unauthenticated GitHub search API. All star counts and licences are from the API
 - PySide6 + Ollama: `putbullet/CatchAI` ("Hey Jarvis" wake word), `wissem-ben-khalifa/jarvis_local` (MIT), `Amanbig/friday` (GPL-3.0, PySide6 + QML).
 
 **YouTube:** all 6 search-results pages came back as an empty shell through the fetcher, so no videos were read and nothing was assumed about their contents. To use a video, the user must share its link.
+
+## 7. M4 prior art: Ollama chat and memory (GitHub + official docs, 2026-12-08)
+- **Ollama API (official docs):**
+  - Chat history is kept by the client: the app re-sends `messages` on every call.
+  - Streaming sends JSON objects. The final one has `done`, `done_reason`, `eval_count` and `eval_duration` (in ns, so tokens/s = count / duration × 1e9).
+  - Tool calls come back in `message.tool_calls[].function{name, arguments}`. Results go back as `{"role": "tool", "content", "tool_name"}`.
+  - `options.num_ctx` sets the context size. `keep_alive` defaults to 5m.
+  - Our client (`models/ollama.py`) follows all of this. Some models return `arguments` as a JSON string; we accept both.
+- **sqlite-vec** (Apache-2.0 OR MIT):
+  - It uses `vec0` virtual tables, with KNN search as `WHERE emb MATCH ? ORDER BY distance LIMIT k`.
+  - It is pre-v1, so we pin the version (decided in M0).
+- **Memory designs to borrow (ideas only):**
+  - `MakiDevelop/memory-hall` (Apache-2.0): hybrid BM25 + vector search, dedupe by content hash, SQLite WAL. Its README says it's "comfortable to ~100k" entries.
+  - `philadelfic/LLM-second-brain` (MIT): SQLite + sqlite-vec + FTS5 with Ollama embeddings, the same stack we planned for M4.3.
+- **PySide6 + Ollama chat apps:**
+  - `rillToMe/local-ai-assistant` keeps the last N messages in JSON files. It's unmaintained and no licence file is confirmed.
+  - `Xeakaes/NexaDesk` (MIT) supports several providers.
+  - No project found builds a permission-checked tool registry like ours.
+- No ready-made "JARVIS persona" prompt repos were found, so we write our own persona (M4.2).

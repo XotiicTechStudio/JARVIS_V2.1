@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from jarvis.core.events import AuditRecorded
+from jarvis.models.router import ModelStatusChanged
 from jarvis.system.metrics import Snapshot, human_bytes
 from jarvis.system.monitor import MetricsUpdated
 from jarvis.ui.presence_bridge import PresenceBridge
@@ -58,6 +59,7 @@ class HomePage(QWidget):
         if services is not None:
             services.bus.subscribe(AuditRecorded, self._on_audit)
             services.bus.subscribe(MetricsUpdated, self._on_metrics)
+            services.bus.subscribe(ModelStatusChanged, self._on_model)
             if services.monitor.latest is not None:
                 self.apply_metrics(services.monitor.latest)
             self._schedule(self.reload_activity())
@@ -97,9 +99,10 @@ class HomePage(QWidget):
         panel = GlassPanel("JARVIS", self)
         panel.setFixedWidth(300)
         s = self.services
+        self.rows: dict[str, QLabel] = {}
         rows = [
-            ("MODEL", s.settings.default_model if s else "-"),
-            ("MODEL LINK", "not connected (M4)"),
+            ("MODEL", s.models.model if s else "-"),
+            ("MODEL LINK", ""),
             ("AGENTS", "none yet (M6)"),
             ("BOTS", "none yet (M7)"),
         ]
@@ -109,9 +112,11 @@ class HomePage(QWidget):
             k.setObjectName("muted")
             v = QLabel(value, panel)
             v.setAlignment(Qt.AlignmentFlag.AlignRight)
+            self.rows[name] = v
             line.addWidget(k)
             line.addWidget(v, 1)
             panel.body.addLayout(line)
+        self.refresh_model()
         panel.body.addSpacing(10)
         sys_title = QLabel("SYSTEM", panel)
         sys_title.setObjectName("panelTitle")
@@ -148,6 +153,18 @@ class HomePage(QWidget):
             asyncio.get_running_loop().create_task(coro)  # type: ignore[arg-type]
         except RuntimeError:  # no loop (tests without qasync): run nothing
             coro.close()  # type: ignore[attr-defined]
+
+    def refresh_model(self) -> None:
+        if self.services is None:
+            self.rows["MODEL LINK"].setText("offline")
+            return
+        st = self.services.models.status
+        self.rows["MODEL"].setText(st.model)
+        self.rows["MODEL LINK"].setText(
+            f"online · Ollama {st.version}" if st.ready else (st.error or "offline"))
+
+    async def _on_model(self, _e: object) -> None:
+        self.refresh_model()
 
     async def _on_metrics(self, event: MetricsUpdated) -> None:
         self.apply_metrics(event.snapshot)

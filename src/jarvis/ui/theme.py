@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication
 
 BG = "#03060c"
@@ -93,6 +93,9 @@ def stylesheet() -> str:
     QTableView, QTreeView, QListView {{ background: transparent; border: none;
         gridline-color: rgba(58,216,255,0.08); selection-background-color: rgba(58,216,255,0.2);
         alternate-background-color: rgba(58,216,255,0.03); }}
+    QTableView::item {{ border: none; padding: 2px 4px; }}
+    QTableView::item:selected {{ background: rgba(58,216,255,0.18); color: {TEXT}; }}
+    QHeaderView, QTableCornerButton::section {{ background: transparent; border: none; }}
     QHeaderView::section {{ background: transparent; color: {MUTED}; border: none;
         border-bottom: 1px solid {BORDER}; padding: 6px; font-family: "{h}"; letter-spacing: 1px; }}
     QLineEdit, QComboBox, QSpinBox {{ background: rgba(3,8,16,0.8); border: 1px solid {BORDER};
@@ -113,4 +116,8 @@ def stylesheet() -> str:
 
 def apply_theme(app: QApplication) -> None:
     app.setFont(QFont(body_family(), 10))
+    pal = app.palette()
+    pal.setColor(QPalette.ColorRole.Highlight, QColor(58, 216, 255, 55))
+    pal.setColor(QPalette.ColorRole.HighlightedText, QColor(TEXT))
+    app.setPalette(pal)
     app.setStyleSheet(stylesheet())

@@ -6,6 +6,7 @@ from jarvis.ui.main_window import PageFactory
 from jarvis.ui.pages.activity import ActivityPage
 from jarvis.ui.pages.approvals import ApprovalsPage
 from jarvis.ui.pages.home import HomePage
+from jarvis.ui.pages.settings import SettingsPage
 from jarvis.ui.pages.system import SystemPage
 
 
@@ -15,4 +16,5 @@ def page_factories() -> dict[str, PageFactory]:
         "system": lambda services: SystemPage(services),
         "approvals": lambda services: ApprovalsPage(services),
         "activity": lambda services: ActivityPage(services),
+        "settings": lambda services: SettingsPage(services),
     }

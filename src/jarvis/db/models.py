@@ -72,3 +72,14 @@ class Notification(Base):
     body: Mapped[str] = mapped_column(Text, nullable=False, default="")
     source: Mapped[str] = mapped_column(String(100), nullable=False)
     read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class Pref(Base):
+    """User preferences chosen in the app (e.g. the active model). Settings from .env still win
+    for anything security-related; prefs only hold choices the UI lets the user make."""
+
+    __tablename__ = "prefs"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

@@ -29,7 +29,7 @@ Small steps, each one testable. Tick them off only when done **and tested**. You
 - [x] 3.4 Notifications center + tray, Activity Log page, Approvals page.
 
 ## M4. JARVIS chat + memory
-- [ ] 4.1 Model router + Ollama adapter + inference queue + model list/switch/test.
+- [x] 4.1 Model router + Ollama adapter + inference queue + model list/switch/test.
 - [ ] 4.2 Chat page with streaming, JARVIS persona prompt, persistent conversations.
 - [ ] 4.3 Memory: short/long-term, namespaces, sqlite-vec search, dedupe, export/import, Memory page.
 - [ ] 4.4 Tool registry + first safe tools, incl. `ui.presence_mode` (SAFE) so "Jarvis, switch to human form" / "back to reactor" plays the transformation (system info, time, file search read-only, app launch with approval). Port the best of the old tools.
