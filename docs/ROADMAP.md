@@ -19,7 +19,7 @@ Small steps, each one testable. Tick them off only when done **and tested**. You
 ## M2. Foundation
 - [x] 2.1 Config, logging, event bus (tests).
 - [x] 2.2 SQLite + SQLAlchemy + Alembic, first migration, write queue (tests incl. concurrent writers).
-- [ ] 2.3 Permission manager, audit log, approval queue (tests: an agent can't self-grant, JARVIS can't self-approve).
+- [x] 2.3 Permission manager, audit log, approval queue (tests: an agent can't self-grant, JARVIS can't self-approve).
 
 ## M3. HUD + Home (real data)
 - [ ] 3.1 Theme (palette, fonts, glass panels) + main window + navigation.

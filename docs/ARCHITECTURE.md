@@ -6,10 +6,14 @@ Status: **APPROVED** (2026-12-08). Adapted from the brief's section 16 layout. I
 ```
 JARVIS_V2.1/
 ├── src/jarvis/
-│   ├── app.py                 # entry: builds services, starts qasync loop, shows window
+│   ├── app.py                 # entry: starts qasync loop, services, window
+│   ├── services.py            # builds/owns core services (no globals)
+│   ├── logging_setup.py       # JSON log files + console, secret redaction
 │   ├── config/                # settings (pydantic-settings), model_config, permission policy files
 │   ├── core/
-│   │   ├── event_bus.py       # in-process async pub/sub (typed events)
+│   │   ├── actors.py          # user / agent / system identities
+│   │   ├── event_bus.py       # in-process async pub/sub (typed events); events.py
+│   │   ├── approvals.py       # approval queue (only the user decides)
 │   │   ├── task_manager.py    # persistent task queue, states, deadlines, priorities
 │   │   ├── supervisor.py      # limits: steps, tokens, time, failures, loops
 │   │   ├── scheduler.py       # APScheduler wrapper

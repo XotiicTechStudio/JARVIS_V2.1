@@ -1,15 +1,20 @@
-"""Entry point: builds the Qt app, wires asyncio via qasync, shows the main window."""
+"""Entry point: builds the Qt app, wires asyncio via qasync, starts services, shows the window."""
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import sys
 
 import qasync
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from jarvis import __version__
+from jarvis.config.settings import load_settings
+from jarvis.services import Services, start_services, stop_services
 from jarvis.ui.main_window import MainWindow
+
+log = logging.getLogger(__name__)
 
 
 def create_app(argv: list[str] | None = None) -> QApplication:
@@ -23,15 +28,23 @@ def create_app(argv: list[str] | None = None) -> QApplication:
 
 def main() -> int:
     app = create_app()
-    window = MainWindow()
-    window.show()
-
     loop = qasync.QEventLoop(app)
     asyncio.set_event_loop(loop)
-    closed = asyncio.Event()
-    app.aboutToQuit.connect(closed.set)
+
     with loop:
+        try:
+            services: Services = loop.run_until_complete(start_services(load_settings()))
+        except Exception as exc:
+            log.exception("start-up failed")
+            QMessageBox.critical(None, "JARVIS could not start", f"{type(exc).__name__}: {exc}")
+            return 1
+
+        window = MainWindow(services)
+        window.show()
+        closed = asyncio.Event()
+        app.aboutToQuit.connect(closed.set)
         loop.run_until_complete(closed.wait())
+        loop.run_until_complete(stop_services(services))
     return 0
 
 
