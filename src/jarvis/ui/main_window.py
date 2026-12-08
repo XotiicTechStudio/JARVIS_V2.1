@@ -1,58 +1,128 @@
-"""Main window shell. Pages arrive in M3; for now it shows real core status."""
+"""Main window: header (brand, live status chips, clock), navigation rail and page stack."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QMainWindow, QVBoxLayout, QWidget
+from PySide6.QtCore import QDateTime, Qt, QTimer
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from jarvis import __version__
+from jarvis.ui.pages.planned import PlannedPage
+from jarvis.ui.sections import SECTIONS
+from jarvis.ui.widgets.backdrop import Backdrop
+from jarvis.ui.widgets.nav import NavRail
 
 if TYPE_CHECKING:
     from jarvis.services import Services
 
 WINDOW_TITLE = "J.A.R.V.I.S."
+PageFactory = Callable[["Services | None"], QWidget]
+
+
+def core_chip(services: Services | None) -> tuple[str, str]:
+    """Text and state for the core status chip."""
+    if services is None:
+        return "CORE OFFLINE", "bad"
+    if not services.audit_check.ok:
+        return f"AUDIT CHAIN BROKEN @ {services.audit_check.first_bad_id}", "bad"
+    return "CORE ONLINE · AUDIT VERIFIED", "ok"
 
 
 def status_text(services: Services | None) -> str:
-    if services is None:
-        return f"v{__version__} · core services not started"
-    audit = "audit chain verified" if services.audit_check.ok else (
-        f"AUDIT CHAIN BROKEN at entry {services.audit_check.first_bad_id}"
-    )
-    return f"v{__version__} · core online · {audit} ({services.audit_check.entries} entries)"
+    text, _ = core_chip(services)
+    return f"v{__version__} · {text.lower()}"
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, services: Services | None = None) -> None:
+    def __init__(
+        self,
+        services: Services | None = None,
+        page_factories: dict[str, PageFactory] | None = None,
+    ) -> None:
         super().__init__()
         self.services = services
         self.setWindowTitle(WINDOW_TITLE)
         self.resize(1440, 900)
-        self.setMinimumSize(1100, 700)
+        self.setMinimumSize(1180, 720)
 
-        central = QWidget(self)
-        layout = QVBoxLayout(central)
-        title = QLabel("J.A.R.V.I.S.", central)
-        title.setObjectName("title")
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.status_label = QLabel(status_text(services), central)
-        self.status_label.setObjectName("status")
-        self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        if services is not None and not services.audit_check.ok:
-            self.status_label.setProperty("warning", True)
-        layout.addStretch(1)
-        layout.addWidget(title)
-        layout.addWidget(self.status_label)
-        layout.addStretch(1)
-        self.setCentralWidget(central)
+        root = Backdrop(self)
+        outer = QVBoxLayout(root)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(self._build_header(root))
 
-        self.setStyleSheet(
-            """
-            QMainWindow, QWidget { background: #05080f; color: #cfe8ff; }
-            QLabel#title { font-size: 48px; letter-spacing: 12px; color: #3ad8ff; }
-            QLabel#status { font-size: 13px; color: #5d7a99; }
-            QLabel#status[warning="true"] { color: #ff4d5e; }
-            """
-        )
+        body = QHBoxLayout()
+        body.setSpacing(0)
+        self.nav = NavRail(root)
+        self.stack = QStackedWidget(root)
+        self.pages: dict[str, QWidget] = {}
+        factories = page_factories or {}
+        for section in SECTIONS:
+            factory = factories.get(section.key)
+            page = factory(services) if factory else PlannedPage(section)
+            self.pages[section.key] = page
+            self.stack.addWidget(page)
+        body.addWidget(self.nav)
+        body.addWidget(self.stack, 1)
+        outer.addLayout(body, 1)
+        self.setCentralWidget(root)
+
+        self.nav.section_selected.connect(self.show_section)
+        self.show_section("home")
+
+    def _build_header(self, parent: QWidget) -> QWidget:
+        header = QWidget(parent)
+        header.setObjectName("header")
+        header.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        header.setFixedHeight(56)
+        row = QHBoxLayout(header)
+        row.setContentsMargins(22, 8, 22, 8)
+        brand = QLabel("J.A.R.V.I.S.", header)
+        brand.setObjectName("brand")
+        row.addWidget(brand)
+        row.addSpacing(18)
+
+        text, state = core_chip(self.services)
+        self.core_chip = self._chip(header, text, state)
+        row.addWidget(self.core_chip)
+        model = self.services.settings.default_model if self.services else "-"
+        self.model_chip = self._chip(header, f"MODEL {model.upper()} · NOT CONNECTED", "")
+        self.model_chip.setToolTip("Model connection arrives in M4 (chat).")
+        row.addWidget(self.model_chip)
+        row.addStretch(1)
+
+        self.clock = QLabel(header)
+        self.clock.setObjectName("clock")
+        row.addWidget(self.clock)
+        self._tick()
+        self._clock_timer = QTimer(self)
+        self._clock_timer.timeout.connect(self._tick)
+        self._clock_timer.start(1000)
+        return header
+
+    @staticmethod
+    def _chip(parent: QWidget, text: str, state: str) -> QLabel:
+        chip = QLabel(text, parent)
+        chip.setObjectName("chip")
+        chip.setProperty("state", state)
+        return chip
+
+    def _tick(self) -> None:
+        self.clock.setText(QDateTime.currentDateTime().toString("ddd dd MMM  HH:mm:ss").upper())
+
+    def show_section(self, key: str) -> None:
+        self.stack.setCurrentWidget(self.pages[key])
+        self.nav.select(key)
+
+    def current_section(self) -> str:
+        current = self.stack.currentWidget()
+        return next(k for k, w in self.pages.items() if w is current)

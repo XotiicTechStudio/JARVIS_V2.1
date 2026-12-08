@@ -13,6 +13,7 @@ from jarvis import __version__
 from jarvis.config.settings import load_settings
 from jarvis.services import Services, start_services, stop_services
 from jarvis.ui.main_window import MainWindow
+from jarvis.ui.theme import apply_theme
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +24,7 @@ def create_app(argv: list[str] | None = None) -> QApplication:
     app.setApplicationName("JARVIS")
     app.setApplicationVersion(__version__)
     app.setOrganizationName("JARVIS")
+    apply_theme(app)
     return app
 
 

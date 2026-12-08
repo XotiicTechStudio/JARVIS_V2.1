@@ -25,7 +25,7 @@ def test_pyqtgraph_uses_pyside6(qtbot) -> None:
     plot = pg.PlotWidget()
     qtbot.addWidget(plot)
     curve = plot.plot([0, 1, 2], [3, 1, 2])
-    x, y = curve.getData()
+    _x, y = curve.getData()
     assert list(y) == [3, 1, 2]
 
 

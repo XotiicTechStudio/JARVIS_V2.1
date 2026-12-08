@@ -14,8 +14,8 @@ async def test_services_start_restart_and_stop(tmp_path, qtbot):
 
         window = MainWindow(s)
         qtbot.addWidget(window)
-        assert "core online" in window.status_label.text()
-        assert "audit chain verified" in window.status_label.text()
+        assert window.core_chip.text() == "CORE ONLINE · AUDIT VERIFIED"
+        assert window.core_chip.property("state") == "ok"
         await stop_services(s)
 
         s2 = await start_services(settings)  # second start: same DB, chain still valid

@@ -22,7 +22,7 @@ Small steps, each one testable. Tick them off only when done **and tested**. You
 - [x] 2.3 Permission manager, audit log, approval queue (tests: an agent can't self-grant, JARVIS can't self-approve).
 
 ## M3. HUD + Home (real data)
-- [ ] 3.1 Theme (palette, fonts, glass panels) + main window + navigation.
+- [x] 3.1 Theme (palette, fonts, glass panels) + main window + navigation.
 - [ ] 3.2 QML reactor with 8 states, driven by events, low idle CPU.
 - [ ] 3.2b **Holographic JARVIS avatar** (user request 2026-12-08, inspired by the MIRA reel but male and original): glowing light-strand bust in QML (flowing light, breathing, particles), same 8 states as the reactor; switchable with the reactor on Home. Voice-reactive in M5 (audio level drives glow/"speech"), call-style transcript strip + controls in M5.
 - [ ] 3.3 Metrics service (psutil + NVML) → Home tiles and charts. System Monitor page.
