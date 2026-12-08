@@ -1,0 +1,92 @@
+"""App settings from env vars and `.env`. No secrets here: keys live in the keychain."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any, Literal
+from urllib.parse import urlparse
+
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _default_base_dir() -> Path:
+    # src/jarvis/config/settings.py -> project root when running from the source tree
+    root = Path(__file__).resolve().parents[3]
+    return root if (root / "pyproject.toml").exists() else Path.cwd()
+
+
+_MODEL_NAME = re.compile(r"^[A-Za-z0-9._:/-]{1,128}$")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
+
+    base_dir: Path = Field(default_factory=_default_base_dir, validation_alias="JARVIS_HOME")
+    data_dir: Path = Field(Path("data"), validation_alias="JARVIS_DATA_DIR")
+    log_dir: Path = Field(Path("logs"), validation_alias="JARVIS_LOG_DIR")
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(
+        "INFO", validation_alias="JARVIS_LOG_LEVEL"
+    )
+    ollama_url: str = Field("http://127.0.0.1:11434", validation_alias="OLLAMA_URL")
+    default_model: str = Field("qwen2.5:7b", validation_alias="JARVIS_DEFAULT_MODEL")
+    max_concurrent_agents: int = Field(
+        2, ge=1, le=16, validation_alias="JARVIS_MAX_CONCURRENT_AGENTS"
+    )
+    max_concurrent_bots: int = Field(4, ge=1, le=32, validation_alias="JARVIS_MAX_CONCURRENT_BOTS")
+    backup_dir: Path | None = Field(None, validation_alias="JARVIS_BACKUP_DIR")
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _upper_level(cls, v: object) -> object:
+        return v.strip().upper() if isinstance(v, str) else v
+
+    @field_validator("backup_dir", mode="before")
+    @classmethod
+    def _empty_is_none(cls, v: object) -> object:
+        return None if isinstance(v, str) and not v.strip() else v
+
+    @field_validator("ollama_url")
+    @classmethod
+    def _check_url(cls, v: str) -> str:
+        parsed = urlparse(v.strip())
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError("OLLAMA_URL must be an http(s) URL with a host")
+        if parsed.username or parsed.password:
+            raise ValueError("OLLAMA_URL must not contain credentials")
+        return v.strip().rstrip("/")
+
+    @field_validator("default_model")
+    @classmethod
+    def _check_model(cls, v: str) -> str:
+        if not _MODEL_NAME.match(v.strip()):
+            raise ValueError("JARVIS_DEFAULT_MODEL has invalid characters")
+        return v.strip()
+
+    @model_validator(mode="after")
+    def _resolve_paths(self) -> Settings:
+        base = self.base_dir.expanduser().resolve()
+        self.base_dir = base
+        self.data_dir = self._under(base, self.data_dir)
+        self.log_dir = self._under(base, self.log_dir)
+        if self.backup_dir is not None:
+            self.backup_dir = self._under(base, self.backup_dir)
+        return self
+
+    @staticmethod
+    def _under(base: Path, p: Path) -> Path:
+        p = p.expanduser()
+        return (p if p.is_absolute() else base / p).resolve()
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "jarvis.db"
+
+
+def load_settings(env_file: Path | None = None, **overrides: Any) -> Settings:
+    """Load settings. `env_file` defaults to `<project>/.env` if it exists."""
+    if env_file is None:
+        candidate = _default_base_dir() / ".env"
+        env_file = candidate if candidate.exists() else None
+    return Settings(_env_file=env_file, _env_file_encoding="utf-8", **overrides)  # type: ignore[call-arg]

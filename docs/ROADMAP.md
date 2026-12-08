@@ -17,7 +17,7 @@ Small steps, each one testable. Tick them off only when done **and tested**. You
 - [x] 1.4 Update `CLAUDE.md` "This kind of project" for Python/PySide6 (pytest, ruff, run.bat).
 
 ## M2. Foundation
-- [ ] 2.1 Config, logging, event bus (tests).
+- [x] 2.1 Config, logging, event bus (tests).
 - [ ] 2.2 SQLite + SQLAlchemy + Alembic, first migration, write queue (tests incl. concurrent writers).
 - [ ] 2.3 Permission manager, audit log, approval queue (tests: an agent can't self-grant, JARVIS can't self-approve).
 
