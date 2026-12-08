@@ -23,8 +23,8 @@ Small steps, each one testable. Tick them off only when done **and tested**. You
 
 ## M3. HUD + Home (real data)
 - [x] 3.1 Theme (palette, fonts, glass panels) + main window + navigation.
-- [ ] 3.2 QML reactor with 8 states, driven by events, low idle CPU.
-- [ ] 3.2b **Holographic JARVIS avatar** (user request 2026-12-08, inspired by the MIRA reel but male and original): glowing light-strand bust in QML (flowing light, breathing, particles), same 8 states as the reactor; switchable with the reactor on Home. Voice-reactive in M5 (audio level drives glow/"speech"), call-style transcript strip + controls in M5.
+- [x] 3.2 QML reactor with 8 states, driven by events, low idle CPU.
+- [x] 3.2b **Holographic JARVIS avatar** (user request 2026-12-08, inspired by the MIRA reel but male and original): glowing light-strand bust in QML (flowing light, breathing, particles), same 8 states as the reactor; switchable with the reactor on Home. Voice-reactive in M5 (audio level drives glow/"speech"), call-style transcript strip + controls in M5.
 - [ ] 3.3 Metrics service (psutil + NVML) → Home tiles and charts. System Monitor page.
 - [ ] 3.4 Notifications center + tray, Activity Log page, Approvals page.
 
@@ -32,7 +32,7 @@ Small steps, each one testable. Tick them off only when done **and tested**. You
 - [ ] 4.1 Model router + Ollama adapter + inference queue + model list/switch/test.
 - [ ] 4.2 Chat page with streaming, JARVIS persona prompt, persistent conversations.
 - [ ] 4.3 Memory: short/long-term, namespaces, sqlite-vec search, dedupe, export/import, Memory page.
-- [ ] 4.4 Tool registry + first safe tools (system info, time, file search read-only, app launch with approval). Port the best of the old tools.
+- [ ] 4.4 Tool registry + first safe tools, incl. `ui.presence_mode` (SAFE) so "Jarvis, switch to human form" / "back to reactor" plays the transformation (system info, time, file search read-only, app launch with approval). Port the best of the old tools.
 
 ## M5. Voice
 - [ ] 5.1 Audio manager + Piper TTS (pyttsx3 fallback), interruptible.

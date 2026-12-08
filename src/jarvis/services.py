@@ -11,7 +11,9 @@ from jarvis.config.settings import Settings
 from jarvis.core.actors import SYSTEM
 from jarvis.core.approvals import ApprovalQueue
 from jarvis.core.event_bus import EventBus
+from jarvis.core.events import ApprovalDecided, ApprovalRequested
 from jarvis.core.permissions import PermissionManager
+from jarvis.core.presence import Presence, PresenceState
 from jarvis.db.database import Database
 from jarvis.logging_setup import setup_logging
 from jarvis.security.audit import AuditLog, VerifyResult
@@ -27,6 +29,7 @@ class Services:
     audit: AuditLog
     approvals: ApprovalQueue
     permissions: PermissionManager
+    presence: Presence
     audit_check: VerifyResult
 
 
@@ -45,10 +48,23 @@ async def start_services(settings: Settings) -> Services:
     if not check.ok:
         log.error("AUDIT LOG CHAIN BROKEN at entry %s: the log was edited outside JARVIS",
                   check.first_bad_id)
+    presence = Presence(bus)
+    if not check.ok:
+        await presence.report("audit", PresenceState.ERROR,
+                              f"audit log edited outside JARVIS (entry {check.first_bad_id})")
+
+    async def _approvals_changed(_e: ApprovalRequested | ApprovalDecided) -> None:
+        n = len(await approvals.pending())
+        plural = "s" if n != 1 else ""
+        await presence.report("approvals", PresenceState.WARNING if n else None,
+                              f"{n} approval{plural} waiting for you")
+
+    bus.subscribe(ApprovalRequested, _approvals_changed)
+    bus.subscribe(ApprovalDecided, _approvals_changed)
     await audit.record(SYSTEM, "app.start", "info",
                        {"version": __version__, "expired_approvals": expired,
                         "audit_ok": check.ok})
-    return Services(settings, bus, db, audit, approvals, permissions, check)
+    return Services(settings, bus, db, audit, approvals, permissions, presence, check)
 
 
 async def stop_services(services: Services) -> None:

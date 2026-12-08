@@ -13,6 +13,7 @@ from jarvis import __version__
 from jarvis.config.settings import load_settings
 from jarvis.services import Services, start_services, stop_services
 from jarvis.ui.main_window import MainWindow
+from jarvis.ui.pages.registry import page_factories
 from jarvis.ui.theme import apply_theme
 
 log = logging.getLogger(__name__)
@@ -41,7 +42,7 @@ def main() -> int:
             QMessageBox.critical(None, "JARVIS could not start", f"{type(exc).__name__}: {exc}")
             return 1
 
-        window = MainWindow(services)
+        window = MainWindow(services, page_factories())
         window.show()
         closed = asyncio.Event()
         app.aboutToQuit.connect(closed.set)

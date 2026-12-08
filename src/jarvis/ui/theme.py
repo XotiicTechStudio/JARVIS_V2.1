@@ -78,6 +78,7 @@ def stylesheet() -> str:
         background: rgba(58,216,255,0.08); border: 1px solid {BORDER_STRONG}; border-radius: 6px;
         padding: 6px 14px; }}
     QPushButton:hover {{ background: rgba(58,216,255,0.18); }}
+    QPushButton:checked {{ color: {BG}; background: {ACCENT}; border-color: {ACCENT}; }}
     QPushButton:pressed {{ background: rgba(58,216,255,0.28); }}
     QPushButton:disabled {{ color: {MUTED}; border-color: {BORDER}; background: transparent; }}
     QPushButton#danger {{ border-color: rgba(255,77,94,0.6); background: rgba(255,77,94,0.08); }}

@@ -7,4 +7,5 @@
   - M2.2 (32e6ed3): SQLite (WAL) + Alembic migration 0001, single writer thread; test: 200 concurrent writers lose nothing; models match migrations.
   - M2.3 (7492537): actors (user/agent/system), hash-chained audit log (DB triggers block edits; tampering detected by `verify()`), approval queue (only the user decides; JARVIS can't approve its own requests; unanswered = expired = no; orphans expire on restart), permission manager (user-only grants; SAFE/MONITOR/ASK/BLOCK; sensitive tags force ASK; blocked tools never run, even for the user; every decision audited). Services wired into app start/stop; window shows "core online · audit chain verified".
   - Tests: 46 pass; ruff + mypy clean; real launch creates data/jarvis.db + logs/jarvis.log, audit shows app.start/app.stop, exit 0.
-- **Next exact action:** M3.1, theme (palette, fonts, glass panels), main window with navigation for the 14 sections.
+- 2026-12-08: **M3.1** (da640e7) theme + navigation. **M3.2/3.2b**: presence state from real events, QML reactor, original holographic male JARVIS (user request, MIRA-reel inspired; MIRA is a paid product, nothing copied), reactor<->human transformation animation. 60 tests; real launch ok. Added PROJECT_STATUS.md + NEXT_STEPS.md (brief requirement).
+- **Next exact action:** M3.3 real system metrics (psutil + NVML) on Home + System Monitor page.
