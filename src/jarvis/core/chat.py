@@ -160,12 +160,23 @@ class ChatService:
 
         return await self.db.write(tx)
 
-    async def build_messages(self, conversation_id: int) -> list[dict[str, Any]]:
+    async def brain(self) -> str:
+        """Which model answers: the fun brain when a fun style is on and it is installed,
+        otherwise the main brain."""
+        style = await self.styles()
+        fun = self.router.fun_model
+        if (style["unfiltered"] or style["funny"]) and fun and self.router.installed(fun):
+            return fun
+        return self.router.model
+
+    async def build_messages(self, conversation_id: int,
+                             model: str | None = None) -> list[dict[str, Any]]:
         history = fit_history(await self.messages(conversation_id), self.history_chars)
         style = await self.styles()
         msgs: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt(
-                self.router.model, unfiltered=style["unfiltered"], funny=style["funny"])}]
+                model or self.router.model, unfiltered=style["unfiltered"],
+                funny=style["funny"])}]
         msgs += [{"role": m.role, "content": m.content} for m in history]
         return msgs
 
@@ -179,11 +190,12 @@ class ChatService:
             raise ValueError(f"message is too long (max {MAX_INPUT} characters)")
         first = not await self.messages(conversation_id)
         await self._add(conversation_id, "user", text, retitle=first)
-        messages = await self.build_messages(conversation_id)
+        model = await self.brain()
+        messages = await self.build_messages(conversation_id, model)
         parts: list[str] = []
         status, tokens, tps = "stopped", None, None
         try:
-            async for chunk in self.router.chat(messages,
+            async for chunk in self.router.chat(messages, model=model,
                                                 options={"num_ctx": self.num_ctx}):
                 parts.append(chunk.content)
                 if chunk.done:
@@ -195,4 +207,4 @@ class ChatService:
             raise
         finally:
             await self._add(conversation_id, "assistant", "".join(parts),
-                            model=self.router.model, status=status, tokens=tokens, tps=tps)
+                            model=model, status=status, tokens=tokens, tps=tps)

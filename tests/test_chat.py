@@ -91,7 +91,7 @@ async def test_model_error_saved_and_not_resent(chat):
     with pytest.raises(OllamaError):
         [c async for c in svc.send(cid, "hello")]
     msgs = await svc.messages(cid)
-    assert msgs[-1].status == "error" and "not found" in msgs[-1].content
+    assert msgs[-1].status == "error" and "not installed" in msgs[-1].content
     svc.router.model = "qwen2.5:7b"
     [c async for c in svc.send(cid, "again")]
     sent = [m["content"] for m in seen[-1][1]["messages"][1:]]
@@ -208,3 +208,27 @@ async def test_settings_unfiltered_toggle(services, qtbot):
     await page.load_chat_prefs()
     assert page.unfiltered.isChecked() and page.funny.isChecked()
     assert await services.chat.styles() == {"unfiltered": True, "funny": True}
+
+
+async def test_fun_brain_used_only_in_fun_styles(chat):
+    from jarvis.core.actors import USER
+
+    svc, seen, audit = chat
+    router = svc.router
+    with pytest.raises(ValueError):
+        await router.set_fun_model(USER, "not-installed:9b")
+    await router.set_fun_model(USER, "llama3.2:3b")
+    assert (await audit.recent(1))[0].action == "model.set_fun"
+    cid = await svc.new_conversation()
+    [c async for c in svc.send(cid, "serious question")]
+    assert seen[-1][1]["model"] == "qwen2.5:7b"  # normal mode: main brain
+    await svc.set_style(USER, "funny", True)
+    [c async for c in svc.send(cid, "tell me a joke")]
+    assert seen[-1][1]["model"] == "llama3.2:3b"  # fun style: fun brain
+    assert "llama3.2:3b" in seen[-1][1]["messages"][0]["content"]
+    assert (await svc.messages(cid))[-1].model == "llama3.2:3b"
+    await router.set_fun_model(USER, None)
+    [c async for c in svc.send(cid, "another")]
+    assert seen[-1][1]["model"] == "qwen2.5:7b"  # no fun brain: main answers
+    await router.load()
+    assert router.fun_model is None

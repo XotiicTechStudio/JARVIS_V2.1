@@ -72,7 +72,14 @@ class SettingsPage(QWidget):
 
         row = QHBoxLayout()
         self.refresh_btn = QPushButton("REFRESH", p)
-        self.use_btn = QPushButton("USE SELECTED", p)
+        self.use_btn = QPushButton("MAIN BRAIN", p)
+        self.use_btn.setToolTip("Use the selected model for normal chat and work.")
+        self.fun_btn = QPushButton("FUN BRAIN", p)
+        self.fun_btn.setToolTip("Use the selected model when Unfiltered or Funny mode is on.")
+        self.fun_btn.clicked.connect(lambda: schedule(self.use_selected_as_fun()))
+        self.clear_fun_btn = QPushButton("NO FUN BRAIN", p)
+        self.clear_fun_btn.setToolTip("Unfiltered/Funny chat uses the main brain too.")
+        self.clear_fun_btn.clicked.connect(lambda: schedule(self.clear_fun()))
         self.test_btn = QPushButton("TEST ACTIVE MODEL", p)
         self.refresh_btn.clicked.connect(lambda: schedule(self.reload()))
         self.use_btn.clicked.connect(lambda: schedule(self.use_selected()))
@@ -80,6 +87,8 @@ class SettingsPage(QWidget):
         row.addWidget(self.refresh_btn)
         row.addStretch(1)
         row.addWidget(self.use_btn)
+        row.addWidget(self.fun_btn)
+        row.addWidget(self.clear_fun_btn)
         row.addWidget(self.test_btn)
         p.body.addLayout(row)
         self.result = QLabel("", p)
@@ -167,7 +176,7 @@ class SettingsPage(QWidget):
 
     def show_models(self, active: str, ready: bool, error: str, models: list,
                     loaded: dict[str, LoadedModel]) -> None:
-        self.status.setText(f"ACTIVE · {active}" if ready else (error or "offline").upper())
+        self.status.setText(f"MAIN · {active}" if ready else (error or "offline").upper())
         self.status.setProperty("state", "ok" if ready else "bad")
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
@@ -176,7 +185,9 @@ class SettingsPage(QWidget):
             mem = loaded.get(m.name)
             in_mem = (f"{human_bytes(mem.size_vram)} on GPU" if mem and mem.size_vram
                       else ("in RAM" if mem else "-"))
-            name = f"● {m.name}" if m.name == active else m.name
+            fun = self.services.models.fun_model if self.services else None
+            tags = (["MAIN"] if m.name == active else []) + (["FUN"] if m.name == fun else [])
+            name = f"{m.name}   [{' + '.join(tags)}]" if tags else m.name
             for c, text in enumerate((name, human_bytes(m.size), m.parameters or "-",
                                       m.quantization or "-", in_mem)):
                 item = QTableWidgetItem(text)
@@ -193,6 +204,9 @@ class SettingsPage(QWidget):
         sel = self.selected_model()
         active = self.services.models.model if self.services else None
         self.use_btn.setEnabled(sel is not None and sel != active)
+        fun = self.services.models.fun_model if self.services else None
+        self.fun_btn.setEnabled(sel is not None and sel != fun)
+        self.clear_fun_btn.setEnabled(fun is not None)
 
     async def use_selected(self) -> None:
         name = self.selected_model()
@@ -204,6 +218,24 @@ class SettingsPage(QWidget):
         except ValueError as e:
             self.result.setText(str(e))
         await self.reload(refresh=False)
+
+    async def use_selected_as_fun(self) -> None:
+        name = self.selected_model()
+        if self.services is None or name is None:
+            return
+        try:
+            await self.services.models.set_fun_model(USER, name)
+            self.result.setText(f"Fun brain: {name}. It answers when Unfiltered or Funny mode "
+                                "is on.")
+        except ValueError as e:
+            self.result.setText(str(e))
+        await self.reload(refresh=False)
+
+    async def clear_fun(self) -> None:
+        if self.services is not None:
+            await self.services.models.set_fun_model(USER, None)
+            self.result.setText("No fun brain: the main brain answers in every mode.")
+            await self.reload(refresh=False)
 
     async def run_test(self) -> None:
         if self.services is None:

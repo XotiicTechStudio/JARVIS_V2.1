@@ -140,8 +140,8 @@ async def test_settings_page_and_chip(services, qtbot):
     st = services.models.status
     text, state = model_chip(services)
     if st.ready:
-        assert state == "ok" and page.status.text().startswith("ACTIVE")
-        assert any("●" in page.table.item(r, 0).text() for r in range(page.table.rowCount()))
+        assert state == "ok" and page.status.text().startswith("MAIN")
+        assert any("[MAIN" in page.table.item(r, 0).text() for r in range(page.table.rowCount()))
     else:
         assert state in ("bad", "warn") and page.table.rowCount() >= 0
     window = MainWindow(services)
