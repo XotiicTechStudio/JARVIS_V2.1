@@ -70,3 +70,14 @@ async def test_window_built_in_loop_loads_page_data(services, qtbot):
             break
     assert settings.status.text() != "checking…"
     assert activity.table.rowCount() > 0
+
+
+def test_times_are_12_hour():
+    from datetime import datetime
+
+    from jarvis.ui.timefmt import clock
+
+    assert clock(datetime(2026, 12, 8, 0, 5)) == "12:05 AM"
+    assert clock(datetime(2026, 12, 8, 9, 7, 3), seconds=True) == "9:07:03 AM"
+    assert clock(datetime(2026, 12, 8, 12, 0)) == "12:00 PM"
+    assert clock(datetime(2026, 12, 8, 15, 27)) == "3:27 PM"

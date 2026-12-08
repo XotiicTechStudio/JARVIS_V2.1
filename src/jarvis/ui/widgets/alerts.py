@@ -3,7 +3,6 @@ a popup with recent notifications and a 'mark all read' button."""
 
 from __future__ import annotations
 
-from datetime import UTC
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPoint, Qt
@@ -28,6 +27,7 @@ from jarvis.core.notifications import (
 )
 from jarvis.ui import theme
 from jarvis.ui.asyncutil import schedule
+from jarvis.ui.timefmt import day_time
 
 if TYPE_CHECKING:
     from jarvis.core.notifications import NotificationService
@@ -70,7 +70,7 @@ class AlertsPopup(QFrame):
             self.list.addItem(QListWidgetItem("No notifications yet."))
             return
         for n in items:
-            when = n.ts.replace(tzinfo=UTC).astimezone().strftime("%d %b %H:%M")
+            when = day_time(n.ts)
             dot = "●" if not n.read else "○"
             text = f"{dot} {n.title}   ·  {when}"
             if n.body:

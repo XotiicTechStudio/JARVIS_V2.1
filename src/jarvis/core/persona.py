@@ -54,7 +54,8 @@ FUNNY = """Funny mode is ON:
 def system_prompt(model: str, now: datetime | None = None,
                   extra: str = "", abilities: str = NO_TOOLS,
                   unfiltered: bool = False, funny: bool = False) -> str:
-    when = (now or datetime.now()).strftime("%A %d %B %Y, %H:%M")
+    t = now or datetime.now()
+    when = f"{t:%A %d %B %Y}, {t.hour % 12 or 12}:{t.minute:02d} {'AM' if t.hour < 12 else 'PM'}"
     text = PERSONA.format(now=when, model=model, abilities=abilities)
     if unfiltered:
         text = f"{text}\n{UNFILTERED}"

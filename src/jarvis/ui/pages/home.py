@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
@@ -24,6 +23,7 @@ from jarvis.models.router import ModelStatusChanged
 from jarvis.system.metrics import Snapshot, human_bytes
 from jarvis.system.monitor import MetricsUpdated
 from jarvis.ui.presence_bridge import PresenceBridge
+from jarvis.ui.timefmt import time_of
 from jarvis.ui.widgets.glass import GlassPanel
 from jarvis.ui.widgets.meter import Meter
 from jarvis.ui.widgets.presence_view import PresenceView
@@ -197,7 +197,7 @@ class HomePage(QWidget):
         entries = await self.services.audit.recent(30)
         self.activity.clear()
         for e in entries:
-            when = e.ts.replace(tzinfo=UTC).astimezone().strftime("%H:%M:%S")
+            when = time_of(e.ts, seconds=True)
             item = QListWidgetItem(f"{when}  {e.action}  · {e.outcome}\n{e.actor}")
             if e.outcome in ("denied", "rejected", "error"):
                 item.setForeground(Qt.GlobalColor.red)

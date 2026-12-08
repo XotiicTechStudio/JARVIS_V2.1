@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QTimer
@@ -23,6 +22,7 @@ from PySide6.QtWidgets import (
 from jarvis.core.events import AuditRecorded
 from jarvis.ui import theme
 from jarvis.ui.asyncutil import schedule
+from jarvis.ui.timefmt import full
 from jarvis.ui.widgets.glass import GlassPanel
 
 if TYPE_CHECKING:
@@ -129,7 +129,7 @@ class ActivityPage(QWidget):
     def show_rows(self, rows: list[AuditEntry]) -> None:
         self.table.setRowCount(len(rows))
         for r, e in enumerate(rows):
-            when = e.ts.replace(tzinfo=UTC).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+            when = full(e.ts)
             details = e.details if e.details != "{}" else ""
             try:
                 details = ", ".join(f"{k}={v}" for k, v in json.loads(e.details).items())

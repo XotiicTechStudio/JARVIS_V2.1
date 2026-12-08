@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
@@ -28,6 +28,7 @@ from jarvis.models.ollama import OllamaError
 from jarvis.models.router import ModelStatusChanged
 from jarvis.ui import theme
 from jarvis.ui.asyncutil import schedule
+from jarvis.ui.timefmt import clock, day_time, time_of
 from jarvis.ui.widgets.glass import GlassPanel
 
 if TYPE_CHECKING:
@@ -76,7 +77,7 @@ class Bubble(QFrame):
 
 
 def meta_for(m: MessageView) -> str:
-    when = m.ts.replace(tzinfo=UTC).astimezone().strftime("%H:%M")
+    when = time_of(m.ts)
     if m.role == "user":
         return when
     bits = [when, m.model or ""]
@@ -215,7 +216,7 @@ class ChatPage(QWidget):
         convs = await self.services.chat.conversations()
         self.conv_list.clear()
         for c in convs:
-            when = c.updated_at.replace(tzinfo=UTC).astimezone().strftime("%d %b %H:%M")
+            when = day_time(c.updated_at)
             item = QListWidgetItem(f"{c.title}\n{when}")
             item.setData(Qt.ItemDataRole.UserRole, c.id)
             self.conv_list.addItem(item)
@@ -312,7 +313,7 @@ class ChatPage(QWidget):
 
     async def _stream(self, conversation_id: int, text: str) -> None:
         assert self.services is not None
-        self.add_bubble("user", text, datetime.now().strftime("%H:%M"))
+        self.add_bubble("user", text, clock(datetime.now()))
         reply = self.add_bubble("assistant", "", "thinking…")
         parts: list[str] = []
         try:

@@ -158,7 +158,7 @@ class MainWindow(QMainWindow):
         return chip
 
     def _tick(self) -> None:
-        self.clock.setText(QDateTime.currentDateTime().toString("ddd dd MMM  HH:mm:ss").upper())
+        self.clock.setText(QDateTime.currentDateTime().toString("ddd dd MMM  h:mm:ss AP").upper())
 
     def show_section(self, key: str) -> None:
         self.stack.setCurrentWidget(self.pages[key])

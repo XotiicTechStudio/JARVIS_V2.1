@@ -46,7 +46,7 @@ def test_titles_and_history_budget():
 
 def test_persona_is_honest_and_dated():
     p = system_prompt("qwen2.5:7b", datetime(2026, 12, 8, 15, 30))
-    assert "Tuesday 08 December 2026, 15:30" in p and "qwen2.5:7b" in p
+    assert "Tuesday 08 December 2026, 3:30 PM" in p and "qwen2.5:7b" in p
     assert "Never claim to have done something you did not do" in p
     assert "paper-only" in p
     assert "You have NO tools yet" in p  # until M4.4 JARVIS must not claim abilities

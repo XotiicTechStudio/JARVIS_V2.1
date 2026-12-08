@@ -5,7 +5,7 @@ queue itself refuses decisions from agents or JARVIS (see core/approvals.py)."""
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QTimer
@@ -30,6 +30,7 @@ from jarvis.core.clock import utcnow
 from jarvis.core.events import ApprovalDecided, ApprovalRequested
 from jarvis.ui import theme
 from jarvis.ui.asyncutil import schedule
+from jarvis.ui.timefmt import day_time
 from jarvis.ui.widgets.glass import GlassPanel
 
 if TYPE_CHECKING:
@@ -42,7 +43,7 @@ STATUS_COLOR = {
 
 
 def local(ts: datetime | None) -> str:
-    return "" if ts is None else ts.replace(tzinfo=UTC).astimezone().strftime("%d %b %H:%M")
+    return "" if ts is None else day_time(ts)
 
 
 def time_left(expires_at: datetime, now: datetime | None = None) -> str:
