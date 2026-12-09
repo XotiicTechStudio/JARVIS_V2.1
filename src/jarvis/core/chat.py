@@ -202,8 +202,9 @@ def parse_facts(reply: str) -> list[str]:
 class ChatService:
     def __init__(self, db: Database, router: ModelRouter, audit: AuditLog,
                  num_ctx: int = 8192, memory: MemoryService | None = None,
-                 tools: ToolBox | None = None) -> None:
+                 tools: ToolBox | None = None, people: Any = None) -> None:
         self.db, self.router, self.audit = db, router, audit
+        self.people = people  # PeopleService: who JARVIS knows (call introductions)
         self.tools = tools
         self.memory = memory
         self.num_ctx = num_ctx
@@ -308,8 +309,9 @@ class ChatService:
                     "mention or continue the earlier topic.\n" + note).strip()
         style = await self.styles()
         remembered = await self.memory.relevant(query) if self.memory else []
-        extra = "\n\n".join(p for p in (prompt_block(remembered), variety_note(history), note)
-                              if p)
+        known = await self.people.prompt_block() if self.people is not None else ""
+        parts = (prompt_block(remembered), known, variety_note(history), note)
+        extra = "\n\n".join(p for p in parts if p)
         msgs: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt(
                 model or self.router.model, extra=extra, unfiltered=style["unfiltered"],
@@ -354,6 +356,11 @@ class ChatService:
                     "about the user.")
         else:
             note = ""
+        if guest:
+            note += (" If they introduce themselves or tell you about themselves (name, online "
+                     "name, what they like, how they talk), save it with remember_person. "
+                     "Several people may share the call: if you can't tell who is talking, "
+                     "it's fine to ask.")
         fact = None if guest else parse_remember(text)
         if fact and self.memory is not None:
             try:
@@ -368,7 +375,9 @@ class ChatService:
         status, tokens, tps = "stopped", None, None
         allowed: set[str] | None = None
         if guest and self.tools is not None:
-            allowed = self.tools.guest_names() if guest_tools else set()
+            # everyone in a call may introduce themselves; PC tools only if the user allows
+            allowed = (self.tools.guest_names() if guest_tools else set()) | (
+                {"remember_person", "recall_person"} & set(self.tools.tools))
         schemas = ((self.tools.schemas(allowed) or None)
                    if self.tools and self.tools.tools else None)
         think = wants_thinking(text, voice) and await self.thinking_on()

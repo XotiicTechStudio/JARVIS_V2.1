@@ -140,3 +140,9 @@
 - The call can cut him off. While he talks, each stretch of call speech (Silero VAD) is transcribed; "Jarvis" in it stops him, and the rest is the new request, which waits for the stopped answer instead of being dropped.
 - Echo removal: the call ear records the PC's exact digital output, so his own voice (EchoRef of what the speaker played) is lined up (FFT) and subtracted. In tests a friend under his louder voice is heard ("what time is it"); simulated reduction is about 70 dB, and real devices will be less.
 - Tests: 199 pass. Not yet checked on a real call.
+
+## 2026-12-09 (late): screen vision, people
+- `look_at_screen`: screenshot (downscaled to 1600 px), described by gemma4:e4b (vision). Checked on a synthetic image (correct, about 30 s cold). The prompt has a hard rule never to claim to see the screen otherwise. People in a call can't use it.
+- People: `people` table (migration 0008), PeopleService, `remember_person`/`recall_person` tools (always allowed for people in the call). Known people are added to the prompt. "Jarvis, my name is Sam, …" in a call: he remembers Sam and labels the line "Sam: …" so several people don't get mixed up.
+- The user's identity (Jordyn, online name Xotiic) is saved in their local JARVIS memory (data only, not in code).
+- Tests: 205 pass.

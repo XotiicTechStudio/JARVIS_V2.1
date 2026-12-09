@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from jarvis import __version__
 from jarvis.config.settings import Settings
+from jarvis.core import people as people_tools
 from jarvis.core.actors import SYSTEM
 from jarvis.core.approvals import ApprovalQueue
 from jarvis.core.chat import ChatService
@@ -16,6 +17,7 @@ from jarvis.core.event_bus import EventBus
 from jarvis.core.events import ApprovalDecided, ApprovalRequested
 from jarvis.core.memory import MemoryService
 from jarvis.core.notifications import Level, NotificationService
+from jarvis.core.people import PeopleService
 from jarvis.core.permissions import PermissionManager
 from jarvis.core.prefs import Prefs
 from jarvis.core.presence import Presence, PresenceState
@@ -52,6 +54,7 @@ class Services:
     models: ModelRouter
     chat: ChatService
     memory: MemoryService
+    people: PeopleService
     tools: ToolBox | None = None
     timers: pc.Timers | None = None
 
@@ -132,6 +135,7 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     step("ai", f"AI model {st.model} connected" if st.ready
          else f"AI model: {st.error or 'Ollama offline'}", st.ready)
     memory = MemoryService(db, audit)
+    people = PeopleService(db, audit)
     remembered = await memory.count()
     step("memory", f"Memory loaded ({remembered} notes)")
     step("agents", "Agent network: no agents yet (M6)")
@@ -179,13 +183,15 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
 
     code.install(toolbox, generate, settings.code_dir)
     web.install(toolbox)
-    chat = ChatService(db, models, audit, num_ctx=settings.num_ctx, memory=memory, tools=toolbox)
+    people_tools.install(toolbox, people)
+    chat = ChatService(db, models, audit, num_ctx=settings.num_ctx, memory=memory, tools=toolbox,
+                       people=people)
     step("monitor", "System monitor live")
     problems = (not check.ok) + (not st.ready)
     step("health", "Health checks passed" if not problems
          else f"Health checks: {problems} warning{'s' if problems > 1 else ''}", not problems)
     return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor,
-                    notifications, prefs, models, chat, memory, toolbox, timers)
+                    notifications, prefs, models, chat, memory, people, toolbox, timers)
 
 
 async def stop_services(services: Services) -> None:

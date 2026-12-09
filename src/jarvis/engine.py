@@ -462,6 +462,18 @@ class Engine:
                 self._pc_cid = await self.s.chat.new_conversation()
             self._pc_last = time.monotonic()
             cid = self._pc_cid
+            # "Jarvis, my name is Sam, what time is it?": he learns who's talking, and the line
+            # is labelled with the name so several people in a call don't get mixed up
+            from jarvis.core.people import split_intro
+
+            name, rest = split_intro(text)
+            if name:
+                try:
+                    await self.s.people.remember(name, source="call")
+                    guest = f"{name} (someone in the voice call)"
+                except ValueError:
+                    name = None
+            text = f"{name}: {rest or '(just said hi)'}" if name else f"(unnamed caller): {text}"
         else:
             if self._voice_cid is None:
                 self._voice_cid = await self.s.chat.new_conversation()
