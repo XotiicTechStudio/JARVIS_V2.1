@@ -393,7 +393,7 @@ public sealed class DockWindow : Window
         Place(hit, Center - (CoreSize - 16) / 2, Center - (CoreSize - 16) / 2);
         _core.IsHitTestVisible = false;
         Place(_core, Center - CoreSize / 2, Center - CoreSize / 2);
-        hit.ToolTip = "JARVIS: click to show/hide the module ring, drag to move, right-click for more";
+        hit.ToolTip = "JARVIS: click to talk (or to stop him), drag to move";
         hit.MouseLeftButtonDown += (_, e) => { _down = e.GetPosition(this); _dragging = false; hit.CaptureMouse(); e.Handled = true; };
         hit.MouseMove += (_, e) =>
         {
@@ -409,7 +409,7 @@ public sealed class DockWindow : Window
         hit.MouseLeftButtonUp += (_, _) =>
         {
             hit.ReleaseMouseCapture();
-            if (!_dragging) { SetRing(!_ringOpen); PrefsStore.Write("hub_ring_open", _ringOpen); }
+            if (!_dragging) ClickCore();
             _dragging = false;
         };
         hit.ContextMenu = Menu();
@@ -543,6 +543,14 @@ public sealed class DockWindow : Window
                 else if (_state == "thinking") SetState("listening", announce: false);
                 break;
         }
+    }
+
+    /// <summary>A click on the core: stop him if he's talking or thinking, else listen now.</summary>
+    private async void ClickCore()
+    {
+        var busy = _state is "speaking" or "thinking" or "awake";
+        Say(busy ? "Stopped" : "Listening… go ahead", busy ? 2 : 5);
+        try { await App.Engine.Call(busy ? "voice.stop" : "voice.listen"); } catch (EngineException) { }
     }
 
     private void SetState(string state, bool announce, string? error = null)

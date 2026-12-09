@@ -152,6 +152,7 @@ class Engine:
             "voice.set": self.voice_set,
             "voice.say": self.voice_say,
             "voice.stop": self.voice_stop,
+            "voice.listen": self.voice_listen,
             "voice.download": self.voice_download,
             "game.status": self.game_status,
             "pc.full_control": self.full_control,
@@ -587,6 +588,9 @@ class Engine:
 
     async def voice_stop(self, p: dict[str, Any]) -> None:
         self.voice.stop_speaking()
+
+    async def voice_listen(self, p: dict[str, Any]) -> None:
+        self.voice.listen_now()
 
     async def voice_download(self, p: dict[str, Any]) -> dict[str, Any]:
         """Downloads missing voice files (the UI asks the user first). Progress arrives as

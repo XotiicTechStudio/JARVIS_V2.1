@@ -225,7 +225,17 @@ class VoiceService:
         return "".join(full)
 
     def stop_speaking(self) -> None:
+        """Stops talking AND thinking (a click on the orb or hub)."""
         self.speaker.stop()
+        if self._current is not None:
+            self._current.cancel()
+
+    def listen_now(self) -> None:
+        """A click while he's idle: the next thing you say is a request, no name needed."""
+        if not self.listener.running:
+            return
+        self._set_state("follow")
+        self.listener.follow_up()
 
     def _barge(self, sentence: str) -> None:
         """Lets "Jarvis" interrupt this sentence, unless he is saying his own name in it."""

@@ -28,10 +28,14 @@ MAX_COMMAND_S = 15.0
 SILENCE_END_S = 1.6    # a pause this long means you've finished (shorter cut people off)
 NO_SPEECH_GIVE_UP_S = 4.0
 FOLLOW_UP_S = 5.0   # after an answer, listen this long for a follow-up without the name
+SCAN_GAP = 6          # blocks of quiet (~0.5 s) that end a piece of call speech
+SCAN_MAX = 100        # longest piece (~8 s) ...
+SCAN_MAX_MUTED = 60   # ... and while he talks (~4.8 s, so a "Jarvis" cuts in fast)
 PC_FOLLOW_S = 5.0   # the call also gets 5 s for a follow-up without the name
 
 _NAME = re.compile(r"^(.*?)\b(?:hey|okay|ok|hi|yo)?[ ,]*"
-                   r"\b(jarvis|jarvas|javis|jervis|jarvi|jarves)\b[\s,.!?:;-]*", re.I)
+                   r"\b(jarvis|jarvas|javis|jervis|jarvi|jarves|jarvus|jarviz|jarvice|jarbis)\b"
+                   r"[\s,.!?:;-]*", re.I)
 
 
 def split_wake(text: str) -> tuple[bool, str]:
@@ -203,6 +207,7 @@ class _Channel:
         self.since_speech = 99.0                    # seconds since words were last heard
         self.scan: list[np.ndarray] = []            # call speech while JARVIS talks
         self.scan_gap = 0
+        self.scan_muted = False
         self.tail: deque[np.ndarray] = deque(maxlen=4)
 
 
@@ -329,6 +334,12 @@ class Listener:
         self.on_pc_level = on_pc_level  # (ear on?, loudness 0-1) about twice a second
         self.hear_pc = threading.Event()  # also listen to what the PC plays (opt-in)
         self._follow_pc = threading.Event()
+        self._pc_seq = 0
+        self._pc_follow_seq = 0
+        self._pc_follow_until = 0.0
+        self._pc_jobs: queue.Queue[tuple[int, np.ndarray, float, bool]] | None = None
+        self._pc_done = threading.Event()
+        self._whisper_lock = threading.Lock()
         # set while JARVIS speaks a sentence without his own name: "Jarvis" then interrupts him
         self.barge = threading.Event()
         self._stop = threading.Event()
@@ -362,20 +373,35 @@ class Listener:
         self._thread = None
 
     def follow_up_pc(self) -> None:
-        self._follow_pc.set()
+        """The next piece of call speech (within PC_FOLLOW_S) is a request, no name needed."""
+        import time
+
+        self._pc_follow_seq = self._pc_seq + 1
+        self._pc_follow_until = time.monotonic() + PC_FOLLOW_S
 
     def follow_up(self) -> None:
         """Next thing said (within FOLLOW_UP_S) is a request, no name needed."""
         self._follow.set()
 
-    def transcribe(self, audio: np.ndarray) -> str:
-        if self._whisper is None:
-            from faster_whisper import WhisperModel
-            self._whisper = WhisperModel(str(self.dir / "stt" / "base.en"), device="cpu",
-                                         compute_type="int8")
-        segments, _ = self._whisper.transcribe(audio, language="en", beam_size=1, vad_filter=True,
-                                               initial_prompt="Jarvis")
-        return " ".join(s.text.strip() for s in segments).strip()
+    def transcribe(self, audio: np.ndarray, careful: bool = False) -> str:
+        """Speech to text. careful=True (call audio: compressed, quieter, several voices)
+        evens out the loudness and tries several readings (beam search) for accuracy."""
+        if careful and len(audio):
+            peak = float(np.max(np.abs(audio)))
+            if 0.0 < peak < 0.9:
+                audio = audio * min(10.0, 0.9 / peak)
+        with self._whisper_lock:  # the mic and the call worker share one model
+            if self._whisper is None:
+                import os
+
+                from faster_whisper import WhisperModel
+                self._whisper = WhisperModel(str(self.dir / "stt" / "base.en"), device="cpu",
+                                             compute_type="int8",
+                                             cpu_threads=max(4, (os.cpu_count() or 8) // 2))
+            segments, _ = self._whisper.transcribe(
+                audio, language="en", beam_size=5 if careful else 1, vad_filter=True,
+                initial_prompt="Jarvis", hotwords="Jarvis" if careful else None)
+            return " ".join(s.text.strip() for s in segments).strip()
 
     def _run(self) -> None:
         try:
@@ -384,6 +410,9 @@ class Listener:
             import sounddevice as sd
 
             mic_ch = _Channel("mic", self._wake_model())
+            self._pc_jobs, self._pc_done = queue.Queue(maxsize=8), threading.Event()
+            worker = threading.Thread(target=self._pc_worker, name="jarvis-call-ear", daemon=True)
+            worker.start()
             pc_ch: _Channel | None = None
             pc: PcAudio | None = None
             peak, n_pc = 0.0, 0
@@ -395,7 +424,7 @@ class Listener:
                     if self.hear_pc.is_set() and pc is None:
                         pc = PcAudio()
                         pc.start()
-                        pc_ch = _Channel("pc", self._wake_model())
+                        pc_ch = _Channel("pc", None)  # words only: no wake-word model
                         pc_ch.speech = SpeechDetector()
                     elif not self.hear_pc.is_set() and pc is not None:
                         pc.stop()
@@ -417,6 +446,9 @@ class Listener:
                             peak, n_pc = 0.0, 0
             if pc is not None:
                 pc.stop()
+            self._pc_done.set()
+            worker.join(timeout=30)  # finish what the call already said
+            self._pc_jobs = None
         except Exception as exc:  # no microphone, driver error, missing files...
             log.exception("listener stopped")
             self.error = str(exc)
@@ -440,14 +472,12 @@ class Listener:
         if ch.speech is not None:
             words = ch.speech.prob(block) >= 0.5
             ch.since_speech = 0.0 if words else ch.since_speech + len(block) / RATE
-        if self.muted.is_set():  # JARVIS is talking (and the PC ear hears him loudest)
+        if ch.speech is not None:  # the call: every stretch of speech is read as words
+            self._scan_pc(ch, block)
+            return
+        if self.muted.is_set():  # JARVIS is talking: your mic can say "Jarvis" to cut him off
             ch.recorder = None
             ch.pre.clear()
-            # Your mic or the call can say "Jarvis" to cut him off. His own voice also reaches
-            # the PC ear, so barge is only armed for sentences without "Jarvis" in them.
-            if ch.speech is not None:  # the call: his own voice is mixed in, so read the words
-                self._scan_call(ch, block)
-                return
             if self.barge.is_set() and self.on_interrupt is not None:
                 score = max(ch.model.predict(block).values(), default=0.0)
                 if score >= BARGE_THRESHOLD:
@@ -493,15 +523,17 @@ class Listener:
             rec.announced = True
             self.on_state("hearing")  # show that he's taking in what you say
 
-    def _scan_call(self, ch: _Channel, block: np.ndarray) -> None:
-        """While JARVIS talks, each stretch of speech from the call is transcribed; "Jarvis"
-        in it stops him and the rest of that sentence is the new request."""
-        if not (self.barge.is_set() and self.on_interrupt is not None):
-            ch.scan, ch.scan_gap = [], 0
-            return
+    def _scan_pc(self, ch: _Channel, block: np.ndarray) -> None:
+        """Cuts the call's speech into pieces at each short pause and hands each piece to the
+        call worker, which reads the words. No wake-word step: Discord's audio often fools it,
+        and waiting for the whole call to go quiet made answers slow."""
+        import time
+
+        muted = self.muted.is_set()
         if ch.since_speech == 0.0:
             if not ch.scan:
                 ch.scan = list(ch.tail)  # audio from just before: keep "Jarvis" whole
+                ch.scan_muted = False
             ch.scan.append(block)
             ch.scan_gap = 0
         elif ch.scan:
@@ -509,27 +541,75 @@ class Listener:
             ch.scan_gap += 1
         else:
             ch.tail.append(block)
-        if not ch.scan or (ch.scan_gap < 5 and len(ch.scan) < 60):  # 0.4 s pause or 4.8 s
             return
-        audio = np.concatenate(ch.scan).astype(np.float32) / 32768.0
+        ch.scan_muted = ch.scan_muted or muted
+        longest = SCAN_MAX_MUTED if ch.scan_muted else SCAN_MAX
+        if ch.scan_gap < SCAN_GAP and len(ch.scan) < longest:
+            return
+        pcm, was_muted = np.concatenate(ch.scan), ch.scan_muted
         ch.scan, ch.scan_gap = [], 0
+        if was_muted and not self.barge.is_set():
+            return  # his own sentence that says "Jarvis": nobody may cut that one off
+        self._pc_seq += 1
+        job = (self._pc_seq, pcm, time.monotonic(), was_muted)
+        if self._pc_jobs is None:
+            self._pc_heard(*job)  # no worker thread (tests): right away
+            return
+        try:
+            self._pc_jobs.put_nowait(job)
+        except queue.Full:
+            log.info("call ear is behind: a piece of call speech was skipped")
+
+    def _pc_worker(self) -> None:
+        jobs = self._pc_jobs
+        assert jobs is not None
+        while True:
+            try:
+                job = jobs.get(timeout=0.3)
+            except queue.Empty:
+                if self._pc_done.is_set():
+                    return
+                continue
+            try:
+                self._pc_heard(*job)
+            except Exception:
+                log.exception("call ear failed on a piece of speech")
+
+    def _pc_heard(self, seq: int, pcm: np.ndarray, end: float, muted: bool) -> None:
+        """One piece of call speech: "Jarvis" in it = a request (and cuts him off if he's
+        talking); without the name it only counts inside a follow-up window."""
         import time
 
-        end = time.monotonic()  # blocks are handled as they arrive, so this is about now
-        ref = self.echo.window(end - len(audio) / RATE - 1.5, end + 0.5)
-        audio = cancel_echo(audio, ref)
+        audio = pcm.astype(np.float32) / 32768.0
+        if muted:  # take his own voice out first
+            audio = cancel_echo(audio, self.echo.window(end - len(audio) / RATE - 1.5, end + 0.5))
         if len(audio) < RATE // 4:
             return
-        called, request = split_wake(self.transcribe(audio))
-        if not called or not self.barge.is_set():
+        text = self.transcribe(audio, careful=True)
+        called, request = split_wake(text)
+        start = end - len(pcm) / RATE
+        following = seq >= self._pc_follow_seq and start <= self._pc_follow_until
+        if not called and not following:
+            if text.strip():
+                log.info("heard (pc, no name, ignored): %r", text[:80])
             return
-        self.barge.clear()
-        self.on_interrupt()
-        self.on_state("awake")
-        if request:
+        log.info("heard (pc): %r", text[:80])
+        if not called:
+            request = text.strip(" ,.!?")
+            if not request:
+                return
+        self._pc_follow_until = 0.0  # the window is used up
+        if self.muted.is_set():  # he is still talking: cut him off
+            if self.on_interrupt is not None:
+                self.on_interrupt()
+            self.on_state("awake")
+            if not request:  # "Jarvis!" alone: the next piece is the request
+                self._pc_follow_seq, self._pc_follow_until = seq + 1, time.monotonic() + PC_FOLLOW_S
+                return
             (self.on_barge_pc or self.on_heard_pc or (lambda _t: None))(request)
-        else:
-            self._follow_pc.set()  # "Jarvis!" alone: the next words are the request
+            return
+        if self.on_heard_pc is not None:
+            self.on_heard_pc(request)  # empty = just "Jarvis": he says "Yes?" and follows up
 
     def _finish(self, rec: CommandRecorder, sure: bool, follow: bool, source: str = "mic") -> None:
         if follow and not rec.heard_speech:

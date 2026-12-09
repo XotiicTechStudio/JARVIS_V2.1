@@ -125,8 +125,12 @@ public sealed class OrbWindow : Window
         try { DragMove(); } catch (InvalidOperationException) { }
         if (Math.Abs(Left - l) > 3 || Math.Abs(Top - t) > 3) { SavePos(); return; }
         // a click, not a drag
-        if (_state is "speaking" or "thinking") await Interrupt();
-        else _orb.Status = "Say \"Jarvis\" or double-click";
+        if (_state is "speaking" or "thinking" or "awake") await Interrupt();
+        else
+        {
+            _orb.Status = "Listening… go ahead";
+            try { await App.Engine.Call("voice.listen"); } catch (EngineException) { }
+        }
     }
 
     public async Task Interrupt()

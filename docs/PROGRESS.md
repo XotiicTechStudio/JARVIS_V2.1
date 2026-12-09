@@ -166,3 +166,9 @@
 - If 3+ call interruptions come within 6 s he says "Too many people talking at once. One at a time, please." (at most every 10 s) and drops them.
 - Tests: 205 pass.
 - Call follow-up: after answering someone in the call he now listens 5 s for their follow-up without the name (was 2.5 s, and no follow-up after an answer). Log lines "heard (mic|pc): ..." show what he heard, to debug "not listening" reports.
+
+## 2026-12-09 (late): faster, sharper call ear; click to stop/talk
+- Call ear rewritten: no wake-word model on call audio (Discord audio fooled it, so it missed "Jarvis") and no waiting for the call to go quiet (pieces were up to 11 s). Call speech is cut at each ~0.5 s pause (max 8 s, 4.8 s while he talks) and read on its own thread ("jarvis-call-ear"), so the mic never waits. "Jarvis" in a piece = request; while he talks it cuts him off; 5 s follow-up without the name after an answer or after "Jarvis" alone.
+- Call reading is more careful: loudness evened out, beam search 5, "Jarvis" hotword, more CPU threads, more misheard spellings of the name. ~0.5-1 s per piece on CPU (the GPU is full with the brains).
+- Click the hub core or the orb: stops him while talking OR thinking; otherwise "listen now" (no name needed). Engine: voice.stop also cancels thinking; new voice.listen.
+- Tests: 205 pass.
