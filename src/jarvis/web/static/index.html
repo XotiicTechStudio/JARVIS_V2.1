@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J.A.R.V.I.S.</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="grid-bg" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="brand"><canvas id="brand-reactor" width="28" height="28" aria-hidden="true"></canvas><span>J.A.R.V.I.S.</span></div>
+  <div class="top-right">
+    <span id="voice-state" class="chip">voice: …</span>
+    <button id="btn-listen" class="icon-btn" title="Talk now (no name needed)">◉ Talk</button>
+    <button id="btn-mute" class="icon-btn" title="Mute my mic">Mute</button>
+    <span id="conn" class="dot off" title="Engine"></span><span id="conn-text">Connecting…</span>
+  </div>
+</header>
+
+<nav class="side" id="nav">
+  <button data-page="home" class="active">Home</button>
+  <button data-page="chat">Chat</button>
+  <button data-page="approvals">Approvals <span id="badge-approvals" class="badge hidden">0</span></button>
+  <button data-page="memory">Memory</button>
+  <button data-page="discord">Discord</button>
+  <button data-page="assistant">Assistant</button>
+  <button data-page="system">System</button>
+  <div class="maker">XotiicTech · <span id="version"></span></div>
+</nav>
+
+<main>
+  <!-- HOME -->
+  <section id="page-home" class="page active">
+    <div class="home">
+      <div class="reactor-wrap">
+        <canvas id="reactor" width="520" height="520" title="Click to talk"></canvas>
+        <div id="status-line" class="status-line"></div>
+      </div>
+      <div class="home-side">
+        <div class="panel"><h3>System</h3>
+          <div class="gauges">
+            <div class="gauge"><span>CPU</span><b id="g-cpu">–</b><i><em id="b-cpu"></em></i></div>
+            <div class="gauge"><span>RAM</span><b id="g-ram">–</b><i><em id="b-ram"></em></i></div>
+            <div class="gauge"><span>GPU</span><b id="g-gpu">–</b><i><em id="b-gpu"></em></i></div>
+            <div class="gauge"><span>VRAM</span><b id="g-vram">–</b><i><em id="b-vram"></em></i></div>
+          </div>
+        </div>
+        <div class="panel"><h3>Start-up</h3><ul id="boot" class="boot"></ul></div>
+        <div class="panel"><h3>Quick ask</h3>
+          <form id="quick" class="row"><input id="quick-text" maxlength="2000" placeholder="Ask JARVIS anything…" autocomplete="off"><button>Send</button></form>
+          <div id="quick-answer" class="answer"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAT -->
+  <section id="page-chat" class="page">
+    <div class="chat">
+      <aside class="panel conv"><div class="row"><h3>Chats</h3><button id="new-chat" class="small">New</button></div><ul id="conversations"></ul></aside>
+      <div class="panel thread">
+        <div id="messages" class="messages"></div>
+        <form id="chat-form" class="row"><textarea id="chat-text" rows="2" maxlength="8000" placeholder="Message JARVIS (Enter to send, Shift+Enter for a new line)"></textarea><button>Send</button></form>
+      </div>
+    </div>
+  </section>
+
+  <!-- APPROVALS -->
+  <section id="page-approvals" class="page">
+    <div class="panel"><h3>Waiting for your OK</h3><p class="muted">JARVIS can't approve his own sensitive actions. You decide here.</p><div id="approvals"></div></div>
+  </section>
+
+  <!-- MEMORY -->
+  <section id="page-memory" class="page">
+    <div class="panel">
+      <div class="row"><h3>Memory</h3><input id="mem-search" placeholder="Search…" maxlength="200"></div>
+      <form id="mem-add" class="row"><input id="mem-text" maxlength="500" placeholder="Something JARVIS should remember"><button>Add</button></form>
+      <ul id="memories" class="list"></ul>
+    </div>
+  </section>
+
+  <!-- DISCORD -->
+  <section id="page-discord" class="page">
+    <div class="stats" id="discord-stats"></div>
+    <div class="panel"><div class="row"><h3>Live feed</h3><span id="discord-detail" class="muted"></span></div><ul id="discord-feed" class="feed"></ul></div>
+  </section>
+
+  <!-- ASSISTANT -->
+  <section id="page-assistant" class="page">
+    <div class="panel narrow">
+      <h3>Assistant: name, personality, voice</h3>
+      <form id="persona-form" class="form">
+        <label>Template <select id="p-template"></select></label>
+        <label>Name <input id="p-name" maxlength="40"></label>
+        <label>Wake word <input id="p-call" maxlength="30"></label>
+        <label>What he calls you <input id="p-address" maxlength="40"></label>
+        <label>Personality <textarea id="p-manner" rows="6" maxlength="2000"></textarea></label>
+        <label>Voice <select id="p-voice"></select></label>
+        <div class="row"><button>Save</button><span id="p-note" class="muted"></span></div>
+      </form>
+    </div>
+  </section>
+
+  <!-- SYSTEM -->
+  <section id="page-system" class="page">
+    <div class="cols">
+      <div class="panel"><h3>AI brain</h3><div id="models" class="kv"></div></div>
+      <div class="panel"><h3>Voice</h3><div id="voice-info" class="kv"></div></div>
+    </div>
+    <div class="panel"><h3>Activity log</h3><ul id="activity" class="list small-text"></ul></div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,473 @@
+// J.A.R.V.I.S. command center. Talks to the local engine over one WebSocket using the same
+// JSON messages as the Windows app. All text from the engine is shown with textContent (never
+// as HTML), so nothing it says can inject markup.
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+
+// ---------------------------------------------------------------- engine connection
+const pending = new Map();
+const listeners = new Map();
+let ws = null, seq = 0, online = false;
+
+function on(event, fn) {
+  if (!listeners.has(event)) listeners.set(event, []);
+  listeners.get(event).push(fn);
+}
+
+function call(method, params = {}) {
+  return new Promise((resolve, reject) => {
+    if (!ws || ws.readyState !== 1) { reject(new Error("JARVIS isn't connected")); return; }
+    const id = "w" + (++seq) + "-" + Math.random().toString(36).slice(2, 8);
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, method, params }));
+    setTimeout(() => { if (pending.delete(id)) reject(new Error("no answer from JARVIS")); }, 120000);
+  });
+}
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => { setOnline(true); refreshAll(); };
+  ws.onclose = () => { setOnline(false); setTimeout(connect, 2000); };
+  ws.onmessage = (m) => {
+    let d;
+    try { d = JSON.parse(m.data); } catch { return; }
+    if (d.id && pending.has(d.id)) {
+      const p = pending.get(d.id); pending.delete(d.id);
+      if (d.error) p.reject(new Error(d.error.message || "error")); else p.resolve(d.result);
+    } else if (d.event) {
+      (listeners.get(d.event) || []).forEach((fn) => { try { fn(d.data || {}); } catch (e) { console.error(e); } });
+    }
+  };
+}
+
+function setOnline(v) {
+  online = v;
+  $("conn").className = "dot " + (v ? "on" : "off");
+  $("conn-text").textContent = v ? "Online" : "Offline: reconnecting…";
+}
+
+function toast(text) {
+  const t = $("toast");
+  t.textContent = text; t.classList.remove("hidden");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add("hidden"), 4500);
+}
+
+// ---------------------------------------------------------------- navigation
+let page = "home";
+document.querySelectorAll("#nav button[data-page]").forEach((b) => b.addEventListener("click", () => show(b.dataset.page)));
+
+function show(name) {
+  page = name;
+  document.querySelectorAll("#nav button[data-page]").forEach((b) => b.classList.toggle("active", b.dataset.page === name));
+  document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
+  ({ chat: loadConversations, approvals: loadApprovals, memory: loadMemory, discord: loadDiscord,
+     assistant: loadPersona, system: loadSystem })[name]?.();
+}
+
+function refreshAll() {
+  call("hello").then((h) => { $("version").textContent = "v" + h.version; document.title = h.name; }).catch(() => {});
+  call("metrics").then(showMetrics).catch(() => {});
+  call("voice.status").then((v) => { showVoiceState(v.state, v.error); showMute(!!v.muted, false); }).catch(() => {});
+  call("approvals.pending").then((a) => setApprovalBadge(a.length)).catch(() => {});
+  show(page);
+}
+
+// ---------------------------------------------------------------- reactor (canvas)
+const R = {
+  t: 0, level: 0, think: 0, wave: -1, flash: 0, state: "idle",
+  env: [], envStep: 0.05, envStart: 0,
+};
+const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function drawReactor(cv, size, small) {
+  const g = cv.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== size * dpr) { cv.width = cv.height = size * dpr; }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, size, size);
+  const c = size / 2, s = size / 2 / 170, spin = R.t * (R.state === "thinking" ? 3.2 : R.state === "speaking" ? 1.7 : 0.8);
+  const power = Math.min(1.2, (online ? 0.8 : 0.45) + 0.2 * R.level + 0.35 * R.flash + (R.state === "thinking" ? 0.12 : 0));
+  const col = (a) => `rgba(232,16,44,${Math.max(0, Math.min(1, a * power))})`;
+  const arc = (r, a0, sweep, w, a) => { g.beginPath(); g.strokeStyle = col(a); g.lineWidth = w; g.arc(c, c, r, a0 * Math.PI / 180, (a0 + sweep) * Math.PI / 180); g.stroke(); };
+
+  // halo
+  const halo = g.createRadialGradient(c, c, 0, c, c, 170 * s);
+  halo.addColorStop(0, col(0.42)); halo.addColorStop(0.55, col(0.12)); halo.addColorStop(1, "rgba(232,16,44,0)");
+  g.fillStyle = halo; g.beginPath(); g.arc(c, c, 170 * s, 0, 7); g.fill();
+  if (small) { // tiny brand mark: core + one ring
+    arc(124 * s, -spin * 14, 300, 18 * s, 0.9);
+  } else {
+    // tick ring that grows inward with his real voice
+    for (let i = 0; i < 90; i++) {
+      const a = (i * 4 + spin * 6) * Math.PI / 180, major = i % 5 === 0;
+      const jag = 0.55 + 0.45 * Math.abs(Math.sin(i * 1.7 + R.t * 9) * Math.cos(i * 0.6 - R.t * 5));
+      const v = R.level * jag * 22, r1 = ((major ? 148 : 152) - v) * s, r2 = (160 + v * 0.25) * s;
+      g.beginPath(); g.strokeStyle = col((major ? 0.7 : 0.3) + R.level * 0.5 * jag); g.lineWidth = Math.max(1, 1.4 * s);
+      g.moveTo(c + r1 * Math.cos(a), c + r1 * Math.sin(a)); g.lineTo(c + r2 * Math.cos(a), c + r2 * Math.sin(a)); g.stroke();
+    }
+    arc(140 * s, 0, 360, Math.max(0.8, s), 0.35);
+    if (R.think > 0.01) { // scanning sweep while thinking
+      const head = (R.t * 260) % 360;
+      for (let k = 0; k < 8; k++) arc(144 * s, head - k * 7 - 7, 7, Math.max(1.5, (4 - k * 0.35) * s), R.think * (1 - k / 8));
+      arc(102 * s, -(R.t * 170) % 360, 50, Math.max(1, 2 * s), R.think * 0.6);
+    }
+    if (R.wave >= 0 && R.wave < 1) { // wake-up shockwave
+      g.beginPath(); g.strokeStyle = col((1 - R.wave) * 0.9); g.lineWidth = Math.max(1.5, (6 - 4 * R.wave) * s);
+      g.arc(c, c, (54 + R.wave * 116) * s, 0, 7); g.stroke();
+    }
+    for (let k = 0; k < 3; k++) arc(124 * s, k * 120 - spin * 14, 70, Math.max(2, 7 * s), 0.95);
+    for (let k = 0; k < 6; k++) arc(110 * s, k * 60 + spin * 22, 34, Math.max(1, 3 * s), 0.5);
+    g.setLineDash([3, 4]); arc(96 * s, 0, 360, Math.max(0.8, 1.3 * s), 0.55); g.setLineDash([]);
+    for (let i = 0; i < 10; i++) { // coils
+      const a = (i * 36 + spin * 9) * Math.PI / 180;
+      g.save(); g.translate(c, c); g.rotate(a);
+      g.fillStyle = col(0.18); g.strokeStyle = col(0.95); g.lineWidth = Math.max(1, 1.8 * s);
+      g.beginPath(); g.roundRect(64 * s, -8 * s, 18 * s, 16 * s, 2.5 * s); g.fill(); g.stroke(); g.restore();
+    }
+    for (let i = 0; i < 48; i++) { // iris spokes
+      const a = (i * 7.5 - spin * 4) * Math.PI / 180, r1 = 40 * s, r2 = (i % 2 ? 51 : 56) * s;
+      g.beginPath(); g.strokeStyle = col(0.85); g.lineWidth = Math.max(1, 2.2 * s);
+      g.moveTo(c + r1 * Math.cos(a), c + r1 * Math.sin(a)); g.lineTo(c + r2 * Math.cos(a), c + r2 * Math.sin(a)); g.stroke();
+    }
+    for (let i = 0; i < 14; i++) { // orbiting sparks
+      const sp = (i % 2 ? -1 : 1) * (12 + i * 2.3), rr = [116, 132, 150][i % 3] * s;
+      const a = (i * 51.4 + spin * sp) * Math.PI / 180, tw = 0.35 + 0.65 * Math.abs(Math.sin(R.t * (1.3 + i * 0.21) + i));
+      g.fillStyle = col(Math.min(1, tw * (0.6 + R.level + R.think)));
+      g.beginPath(); g.arc(c + rr * Math.cos(a), c + rr * Math.sin(a), (2.2 + tw * 2 + R.level * 2.5) * s, 0, 7); g.fill();
+    }
+    arc(132 * s, 0, 360, Math.max(1.5, 4 * s), 0.9);
+  }
+  // core
+  const pulse = calm ? 1 : 0.86 + 0.14 * Math.sin(R.t * 2.4);
+  const cr = (54 + R.level * 10) * s;
+  const core = g.createRadialGradient(c, c, 0, c, c, cr);
+  core.addColorStop(0, "rgba(255,255,255,1)"); core.addColorStop(0.3, `rgba(255,190,200,${0.9 * pulse})`);
+  core.addColorStop(0.6, col(0.75 * pulse)); core.addColorStop(1, "rgba(232,16,44,0)");
+  g.fillStyle = core; g.beginPath(); g.arc(c, c, cr, 0, 7); g.fill();
+}
+
+let last = 0;
+function frame(now) {
+  const dt = last ? Math.min(0.1, (now - last) / 1000) : 0; last = now;
+  if (!calm) R.t += dt;
+  const idx = Math.floor((R.t - R.envStart) / R.envStep);
+  const target = idx >= 0 && idx < R.env.length ? R.env[idx] : 0;
+  R.level += (target - R.level) * Math.min(1, dt * (target > R.level ? 25 : 8));
+  R.think += ((R.state === "thinking" ? 1 : 0) - R.think) * Math.min(1, dt * 4);
+  R.flash = Math.max(0, R.flash - dt * 1.4);
+  if (R.wave >= 0) { R.wave += dt * 1.1; if (R.wave >= 1) R.wave = -1; }
+  if (page === "home") drawReactor($("reactor"), $("reactor").clientWidth || 520, false);
+  drawReactor($("brand-reactor"), 28, true);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+on("voice.level", (d) => { R.env = d.env || []; R.envStep = d.step || 0.05; R.envStart = R.t; });
+on("voice.state", (d) => showVoiceState(d.state, d.error));
+on("presence", (d) => { if (["thinking", "working", "delegating"].includes(d.state) && R.state === "idle") R.state = "thinking"; });
+
+const STATE_TEXT = { listening: "Listening for his name", awake: "Yes?", hearing: "Hearing you…", follow: "Still listening…",
+  thinking: "Thinking…", speaking: "Speaking", off: "Voice off", error: "Microphone problem" };
+function showVoiceState(state, error) {
+  if (!state) return;
+  if (state === "awake" && R.state !== "awake") { R.flash = 1; R.wave = 0; }
+  R.state = state;
+  $("voice-state").textContent = "voice: " + (STATE_TEXT[state] || state);
+  const line = state === "error" && error ? "Microphone problem: " + error : STATE_TEXT[state] || "";
+  $("status-line").textContent = line;
+}
+
+$("reactor").addEventListener("click", () => call("voice.listen").catch((e) => toast(e.message)));
+$("btn-listen").addEventListener("click", () => call("voice.listen").catch((e) => toast(e.message)));
+$("btn-mute").addEventListener("click", () => call("voice.mute").catch((e) => toast(e.message)));
+function showMute(muted, say = true) {
+  $("btn-mute").classList.toggle("lit", muted);
+  $("btn-mute").textContent = muted ? "Unmute" : "Mute";
+  if (say) $("status-line").textContent = muted ? "Mic muted: I only hear Discord" : "Mic on";
+}
+on("voice.mute", (d) => showMute(!!d.muted));
+on("voice.heard", (d) => { $("status-line").textContent = "“" + (d.text || "") + "”"; });
+
+// ---------------------------------------------------------------- home
+function pct(v) { return typeof v === "number" ? Math.round(v) + "%" : "–"; }
+function showMetrics(m) {
+  for (const k of ["cpu", "ram", "gpu", "vram"]) {
+    $("g-" + k).textContent = pct(m[k]);
+    $("b-" + k).style.width = (typeof m[k] === "number" ? Math.min(100, m[k]) : 0) + "%";
+  }
+}
+on("metrics", showMetrics);
+on("boot", (d) => {
+  const li = el("li", d.ok === false ? "bad" : "", d.text || d.step);
+  $("boot").appendChild(li);
+});
+
+$("quick").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("quick-text").value.trim();
+  if (!text) return;
+  $("quick-text").value = "";
+  $("quick-answer").textContent = "…";
+  try {
+    if (!currentChat) currentChat = chatId(await call("chat.new"));
+    await sendChat(currentChat, text, $("quick-answer"));
+  } catch (err) { $("quick-answer").textContent = err.message; }
+});
+
+// ---------------------------------------------------------------- chat
+let currentChat = null;
+const streams = new Map(); // request id -> {node, text}
+
+async function loadConversations() {
+  try {
+    const list = await call("chat.conversations");
+    const ul = $("conversations"); ul.textContent = "";
+    for (const c of list) {
+      const li = el("li", c.id === currentChat ? "active" : "", c.title || "Conversation");
+      li.addEventListener("click", () => openChat(c.id));
+      ul.appendChild(li);
+    }
+    if (!currentChat && list.length) openChat(list[0].id);
+  } catch (e) { toast(e.message); }
+}
+
+async function openChat(id) {
+  currentChat = id;
+  document.querySelectorAll("#conversations li").forEach((li) => li.classList.remove("active"));
+  const box = $("messages"); box.textContent = "";
+  try {
+    const msgs = await call("chat.messages", { conversation_id: id });
+    for (const m of msgs) if (m.role === "user" || m.role === "assistant") box.appendChild(el("div", "msg " + m.role, m.content || ""));
+    box.scrollTop = box.scrollHeight;
+    loadConversationsQuiet();
+  } catch (e) { toast(e.message); }
+}
+
+async function loadConversationsQuiet() {
+  const list = await call("chat.conversations").catch(() => []);
+  const ul = $("conversations"); ul.textContent = "";
+  for (const c of list) {
+    const li = el("li", c.id === currentChat ? "active" : "", c.title || "Conversation");
+    li.addEventListener("click", () => openChat(c.id));
+    ul.appendChild(li);
+  }
+}
+
+function sendChat(cid, text, node) {
+  return new Promise((resolve, reject) => {
+    const id = "w" + (++seq) + "-" + Math.random().toString(36).slice(2, 8);
+    streams.set(id, { node, text: "", resolve });
+    pending.set(id, { resolve: () => {}, reject: (e) => { streams.delete(id); reject(e); } });
+    ws.send(JSON.stringify({ id, method: "chat.send", params: { conversation_id: cid, text } }));
+  });
+}
+on("chat.chunk", (d) => {
+  const s = streams.get(d.request); if (!s) return;
+  s.text += d.text || ""; s.node.textContent = s.text;
+  const box = $("messages"); box.scrollTop = box.scrollHeight;
+});
+on("chat.tool", (d) => {
+  const s = streams.get(d.request); if (!s || !s.node.parentElement || s.node.parentElement.id !== "messages") return;
+  s.node.parentElement.insertBefore(el("div", "msg tool", "⚙ " + (d.name || d.tool || "working")), s.node);
+});
+for (const ev of ["chat.done", "chat.error"]) on(ev, (d) => {
+  const s = streams.get(d.request); if (!s) return;
+  if (ev === "chat.error") s.node.textContent = (s.text ? s.text + "\n\n" : "") + "Error: " + (d.message || "");
+  streams.delete(d.request); s.resolve();
+});
+
+$("chat-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("chat-text").value.trim();
+  if (!text) return;
+  $("chat-text").value = "";
+  try {
+    if (!currentChat) currentChat = chatId(await call("chat.new"));
+    const box = $("messages");
+    box.appendChild(el("div", "msg user", text));
+    const answer = el("div", "msg assistant", "…"); box.appendChild(answer);
+    box.scrollTop = box.scrollHeight;
+    await sendChat(currentChat, text, answer);
+    loadConversationsQuiet();
+  } catch (err) { toast(err.message); }
+});
+$("chat-text").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("chat-form").requestSubmit(); }
+});
+$("new-chat").addEventListener("click", async () => {
+  try { currentChat = chatId(await call("chat.new")); await loadConversations(); openChat(currentChat); } catch (e) { toast(e.message); }
+});
+
+// ---------------------------------------------------------------- approvals
+function setApprovalBadge(n) { const b = $("badge-approvals"); b.textContent = n; b.classList.toggle("hidden", !n); }
+on("approvals", (d) => { setApprovalBadge(d.pending || 0); if (page === "approvals") loadApprovals(); });
+on("approval.needed", (d) => { toast("Needs your OK: " + (d.summary || "")); });
+
+async function loadApprovals() {
+  const box = $("approvals"); box.textContent = "";
+  try {
+    const list = await call("approvals.pending");
+    setApprovalBadge(list.length);
+    if (!list.length) { box.appendChild(el("p", "muted", "Nothing waiting.")); return; }
+    for (const a of list) {
+      const card = el("div", "approval");
+      card.appendChild(el("div", "risk", (a.risk || "") + " risk · " + (a.requester || "")));
+      card.appendChild(el("div", "", a.summary || a.action));
+      const pre = el("pre", "muted", JSON.stringify(a.details || {}, null, 2)); pre.style.whiteSpace = "pre-wrap"; card.appendChild(pre);
+      const row = el("div", "row");
+      const yes = el("button", "", "Approve"), no = el("button", "deny", "Deny");
+      yes.onclick = () => decide(a.id, true); no.onclick = () => decide(a.id, false);
+      row.append(yes, no); card.appendChild(row); box.appendChild(card);
+    }
+  } catch (e) { box.appendChild(el("p", "muted", e.message)); }
+}
+async function decide(id, approve) {
+  try { await call("approvals.decide", { approval_id: id, approve }); } catch (e) { toast(e.message); }
+  loadApprovals();
+}
+
+// ---------------------------------------------------------------- memory
+let memTimer = 0;
+$("mem-search").addEventListener("input", () => { clearTimeout(memTimer); memTimer = setTimeout(loadMemory, 250); });
+async function loadMemory() {
+  const ul = $("memories"); ul.textContent = "";
+  try {
+    const list = await call("memory.search", { query: $("mem-search").value.trim() });
+    if (!list.length) ul.appendChild(el("li", "muted", "Nothing found."));
+    for (const m of list) {
+      const li = el("li");
+      li.appendChild(el("span", "", (m.pinned ? "📌 " : "") + m.text));
+      li.appendChild(el("small", "muted", m.kind || ""));
+      const del = el("button", "small deny", "Delete");
+      del.onclick = async () => { try { await call("memory.delete", { id: m.id }); loadMemory(); } catch (e) { toast(e.message); } };
+      li.appendChild(del); ul.appendChild(li);
+    }
+  } catch (e) { ul.appendChild(el("li", "muted", e.message)); }
+}
+$("mem-add").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("mem-text").value.trim(); if (!text) return;
+  try { await call("memory.add", { text }); $("mem-text").value = ""; loadMemory(); } catch (err) { toast(err.message); }
+});
+
+// ---------------------------------------------------------------- discord
+const feed = [];
+on("discord.activity", (d) => { feed.push(d); if (feed.length > 300) feed.shift(); if (page === "discord") drawFeed(); });
+on("discord.bot", () => { if (page === "discord") loadDiscordStatus(); });
+
+async function loadDiscord() {
+  try {
+    const r = await call("discord.activity");
+    feed.length = 0; feed.push(...(r.items || []));
+    drawFeed(r.counts || {});
+  } catch (e) { toast(e.message); }
+  loadDiscordStatus();
+}
+const counts = {};
+function drawFeed(c) {
+  if (c) Object.assign(counts, c);
+  const ul = $("discord-feed"); ul.textContent = "";
+  const lastThinking = {};
+  feed.forEach((i) => { lastThinking[i.kind] = i; });
+  if (!feed.length) ul.appendChild(el("li", "muted", "Nothing yet. When someone talks to the bot, it shows up here."));
+  for (const i of [...feed].reverse().slice(0, 150)) {
+    if (i.step === "thinking" && lastThinking[i.kind] !== i) continue;
+    const li = el("li", i.step || "");
+    const when = new Date((i.ts || 0) * 1000).toLocaleTimeString();
+    li.appendChild(el("span", "tag", { text: "TEXT", friend: "AI FRIEND", call: "CALL" }[i.kind] || i.kind));
+    li.appendChild(el("b", "", i.who || ""));
+    li.appendChild(el("span", "muted", `  ${i.where || ""}  ${when}`));
+    if (i.step === "thinking") li.appendChild(el("div", "thinking", "thinking…"));
+    else if (i.text) li.appendChild(el("div", "text", i.text));
+    ul.appendChild(li);
+  }
+}
+async function loadDiscordStatus() {
+  try {
+    const s = await call("discord.status");
+    const st = { "in-call": "In a call", online: "Online", connecting: "Connecting", error: "Problem" }[s.state] || "Off";
+    const n = (k) => counts[k] || 0;
+    const tiles = [["Bot", st], ["Voice call", (s.channel || "").split(" / ").pop() || "Not in a call"],
+      ["Text", `${n("text_in")} / ${n("text_out")}`], ["AI friend", `${n("friend_in")} / ${n("friend_out")}`],
+      ["Call requests", `${n("call_in")} / ${n("call_out")}`]];
+    const box = $("discord-stats"); box.textContent = "";
+    for (const [k, v] of tiles) { const t = el("div", "stat"); t.append(el("span", "", k), el("b", "", v)); box.appendChild(t); }
+    const people = (s.people || []).join(", ");
+    $("discord-detail").textContent = s.state === "error" ? "Problem: " + (s.error || "") :
+      [s.bot, people && "In the call: " + people, s.friend ? "AI friend: " + s.friend.name : "No AI friend set"].filter(Boolean).join("  ·  ");
+  } catch (e) { toast(e.message); }
+}
+
+// ---------------------------------------------------------------- assistant (persona)
+let personaData = null;
+async function loadPersona() {
+  try {
+    personaData = await call("persona.get");
+    const p = personaData.persona;
+    const tpl = $("p-template"); tpl.textContent = "";
+    tpl.appendChild(el("option", "", "Custom")).value = "custom";
+    for (const [k, t] of Object.entries(personaData.templates || {})) {
+      const o = el("option", "", t.label || t.name || k); o.value = k; tpl.appendChild(o);
+    }
+    tpl.value = p.template in (personaData.templates || {}) ? p.template : "custom";
+    $("p-name").value = p.name || ""; $("p-call").value = p.call_name || ""; $("p-address").value = p.address || "";
+    $("p-manner").value = p.manner || "";
+    const vs = $("p-voice"); vs.textContent = "";
+    for (const v of personaData.voices || []) { const o = el("option", "", v.label + (v.installed ? "" : " (not downloaded)")); o.value = v.id; vs.appendChild(o); }
+    vs.value = p.voice;
+  } catch (e) { toast(e.message); }
+}
+$("p-template").addEventListener("change", () => {
+  const t = personaData?.templates?.[$("p-template").value]; if (!t) return;
+  $("p-name").value = t.name || ""; $("p-call").value = t.call_name || ""; $("p-address").value = t.address || "";
+  $("p-manner").value = t.manner || ""; if (t.voice) $("p-voice").value = t.voice;
+});
+$("persona-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await call("persona.set", { custom: true, name: $("p-name").value, call_name: $("p-call").value,
+      address: $("p-address").value, manner: $("p-manner").value, voice: $("p-voice").value });
+    $("p-note").textContent = "Saved."; loadPersona();
+  } catch (err) { $("p-note").textContent = err.message; }
+});
+
+// ---------------------------------------------------------------- system
+function kv(box, pairs) {
+  box.textContent = "";
+  for (const [k, v] of pairs) { const d = el("div"); d.append(el("span", "", k), el("span", "", String(v))); box.appendChild(d); }
+}
+async function loadSystem() {
+  try {
+    const m = await call("models.list");
+    kv($("models"), [["Status", m.online ? "Online (Ollama " + (m.version || "") + ")" : "Offline: " + (m.error || "start Ollama")],
+      ["Main brain", m.main], ["Fun brain", m.fun], ["Coder", m.coder], ["Vision", m.vision],
+      ["Installed models", (m.installed || []).length]]);
+  } catch (e) { kv($("models"), [["Error", e.message]]); }
+  try {
+    const v = await call("voice.status");
+    kv($("voice-info"), [["State", STATE_TEXT[v.state] || v.state], ["Voice files", Object.values(v.files || {}).every(Boolean) ? "Ready" : "Missing some (download in Setup)"],
+      ["Wake word", v.wake_enabled ? "On" : "Off"], ["Spoken replies", v.voice_enabled ? "On" : "Off"],
+      ["Hear PC audio (calls)", v.hear_pc_audio ? "On" : "Off"], ["Volume", v.voice_volume + "%"]]);
+  } catch (e) { kv($("voice-info"), [["Error", e.message]]); }
+  try {
+    const a = await call("activity.recent");
+    const ul = $("activity"); ul.textContent = "";
+    for (const r of a) ul.appendChild(el("li", "", `${(r.ts || "").replace("T", " ").slice(0, 19)}  ${r.actor}  ${r.action}  ${r.outcome}`));
+  } catch (e) { toast(e.message); }
+}
+on("changed", (d) => {
+  if (d.area === "persona" && page === "assistant") loadPersona();
+  if (d.area === "memory" && page === "memory") loadMemory();
+  if (d.area === "chat" && page === "chat") loadConversationsQuiet();
+});
+
+connect();
+
+function chatId(r) { return typeof r === "object" && r !== null ? r.id : r; }

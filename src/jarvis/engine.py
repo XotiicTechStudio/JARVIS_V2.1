@@ -1228,10 +1228,11 @@ def _stdin_lines(loop: asyncio.AbstractEventLoop, queue: asyncio.Queue[str | Non
     loop.call_soon_threadsafe(queue.put_nowait, None)  # UI closed the pipe: shut down
 
 
-async def serve(stdin: IO[str], stdout: IO[str]) -> int:
+async def start_engine(out: IO[str]) -> Engine:
+    """Boots JARVIS (services, voice, game mode, brain, Discord bot) writing JSON lines to `out`.
+    Shared by the Windows app (stdin/stdout) and the web command center (Mac, Linux, Windows)."""
     settings = load_settings()
     setup_logging(settings.data_dir / "logs", settings.log_level)
-    out = stdout
 
     def progress(step: str, text: str, ok: bool) -> None:
         out.write(json.dumps({"event": "boot", "data": {"step": step, "text": text,
@@ -1251,6 +1252,16 @@ async def serve(stdin: IO[str], stdout: IO[str]) -> int:
     engine.start_discord_bot()
     if not os.environ.get("JARVIS_QUIET"):
         engine.spawn(engine.welcome())
+    return engine
+
+
+async def stop_engine(engine: Engine) -> None:
+    await engine.close()
+    await stop_services(engine.s)
+
+
+async def serve(stdin: IO[str], stdout: IO[str]) -> int:
+    engine = await start_engine(stdout)
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[str | None] = asyncio.Queue()
     threading.Thread(target=_stdin_lines, args=(loop, queue, stdin), daemon=True).start()
@@ -1259,8 +1270,7 @@ async def serve(stdin: IO[str], stdout: IO[str]) -> int:
             if line.strip():
                 engine.spawn(engine.handle_line(line.strip()))
     finally:
-        await engine.close()
-        await stop_services(services)
+        await stop_engine(engine)
     return 0
 
 
