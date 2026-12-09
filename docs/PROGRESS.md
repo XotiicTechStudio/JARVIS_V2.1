@@ -270,3 +270,4 @@
 - Call follow-ups: 8 s window (Discord + Whisper lag), bare "Jarvis" from the call -> "Yes?".
 - Discord page lists everyone in the call (you marked) and refreshes on join/leave.
 - Bot logs call-audio counts every 20 s in a call (no words); JARVIS_DAVE_DEBUG=1 logs the handshake.
+- JARVIS-Setup-0.3.3.exe SHA-256 5a6b6b3c960071340f59db2d362cdd0a7ad25b5363c991fd3eec23bfa96b60a3 (packed engine tested: 0.3.3, voice, greeting, clean stop). Next: Mac + Linux (free: unsigned + ad-hoc sign, GitHub Actions in private repo, local web UI, .dmg + AppImage).
