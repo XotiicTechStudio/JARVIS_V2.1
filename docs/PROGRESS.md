@@ -271,3 +271,19 @@
 - Discord page lists everyone in the call (you marked) and refreshes on join/leave.
 - Bot logs call-audio counts every 20 s in a call (no words); JARVIS_DAVE_DEBUG=1 logs the handshake.
 - JARVIS-Setup-0.3.3.exe SHA-256 5a6b6b3c960071340f59db2d362cdd0a7ad25b5363c991fd3eec23bfa96b60a3 (packed engine tested: 0.3.3, voice, greeting, clean stop). Next: Mac + Linux (free: unsigned + ad-hoc sign, GitHub Actions in private repo, local web UI, .dmg + AppImage).
+
+## 2026-12-09 (overnight): Mac + Linux support (not released yet)
+- **Web command center** (`python -m jarvis.web`): local-only page + WebSocket onto the same
+  engine. Pages: Home (canvas arc reactor driven by his real voice, live CPU/RAM/GPU, start-up
+  log, quick ask), Chat (streaming), Approvals, Memory, Discord, Assistant, System. Secret per
+  launch, HttpOnly cookie, host/origin checks, CSP. Tested in the browser on a copy of the data:
+  chat answered through Ollama, all pages showed real data.
+- **Engine on macOS/Linux:** `system/desktop.py` holds every OS action (open, lock, sleep,
+  power, volume, media) as fixed argument lists, plus app allow-lists per system. Full PC
+  control and the setup.exe updater stay Windows-only (skipped elsewhere, with a reason).
+  Data goes in `~/Library/Application Support/JARVIS` / `~/.local/share/jarvis`.
+- **Packaging:** `packaging/jarvis-web.spec` (JARVIS.app / Linux folder), `.icns` icon,
+  `.github/workflows/build-mac-linux.yml` (tests on macOS + Linux, ad-hoc signed `.dmg`,
+  AppImage, smoke test, SHA-256). The same recipe built and ran on Windows.
+- How-to: `docs/MAC_LINUX.md`. Report: `docs/MORNING_REPORT_2026-12-10.md`.
+- Tests: 259 passed (Windows). Mac/Linux CI hasn't run yet (needs the push).

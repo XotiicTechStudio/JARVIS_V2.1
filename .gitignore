@@ -16,10 +16,10 @@ dist/
 .claude/settings.local.json
 
 # Runtime data (backed up separately, never committed)
-data/
-logs/
-reports/
-models/
+/data/
+/logs/
+/reports/
+/models/
 
 # OS / editors
 Thumbs.db
