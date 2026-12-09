@@ -110,6 +110,9 @@ class MainWindow(QMainWindow):
         for section in SECTIONS:
             factory = factories.get(section.key)
             page = factory(services) if factory else PlannedPage(section)
+            nav_signal = getattr(page, "navigate", None)
+            if nav_signal is not None:
+                nav_signal.connect(self.show_section)
             self.pages[section.key] = page
             self.stack.addWidget(page)
         body.addWidget(self.nav)

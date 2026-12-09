@@ -103,6 +103,22 @@ def stylesheet() -> str:
     QLabel#bigValue {{ font-family: "{h}"; font-size: 20pt; font-weight: 600; color: {TEXT};
         background: transparent; }}
 
+    /* home */
+    QLabel#heroTitle {{ font-family: "{h}"; font-size: 24pt; font-weight: 600;
+        letter-spacing: 2px; color: {TEXT}; }}
+    QLabel#heroState {{ font-family: "{h}"; font-size: 13pt; color: {ACCENT}; }}
+    QLabel#heroQuote {{ font-size: 11pt; color: {TEXT}; }}
+    QFrame#hairline {{ background: {BORDER}; border: none; }}
+    QPushButton#segment {{ padding: 5px 14px; border-radius: 0; background: {SURFACE_2}; }}
+    QPushButton#segment:checked {{ background: {ACCENT_SOFT}; border-color: {ACCENT};
+        color: {TEXT}; }}
+    QPushButton#link {{ background: transparent; border: none; color: {ACCENT}; padding: 2px 4px; }}
+    QPushButton#link:hover {{ color: {TEXT}; }}
+    QPushButton#quick {{ text-align: left; padding: 8px 14px; background: {SURFACE};
+        border: 1px solid {BORDER}; border-radius: {RADIUS}px; color: {TEXT}; }}
+    QPushButton#quick:hover {{ background: {SURFACE_2}; border-color: {BORDER_STRONG}; }}
+    QListWidget#activityList::item {{ padding: 6px 2px; border-bottom: 1px solid {BORDER}; }}
+
     /* buttons: secondary by default, #primary for the one main action, #danger */
     QPushButton {{ color: {TEXT}; background: {SURFACE_2}; border: 1px solid {BORDER_STRONG};
         border-radius: 6px; padding: 6px 14px; }}

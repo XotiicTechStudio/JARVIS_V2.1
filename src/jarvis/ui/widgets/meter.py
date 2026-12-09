@@ -24,7 +24,7 @@ class Meter(QWidget):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(3)
         row = QHBoxLayout()
-        self.name_label = QLabel(name.upper(), self)
+        self.name_label = QLabel(name, self)
         self.name_label.setObjectName("muted")
         self.value_label = QLabel(UNAVAILABLE, self)
         self.value_label.setAlignment(Qt.AlignmentFlag.AlignRight)

@@ -12,7 +12,7 @@ async def test_home_shows_real_state_and_activity(tmp_path, qtbot):
     try:
         page = HomePage(s)
         qtbot.addWidget(page)
-        assert page.state_label.text() == "STANDING BY"
+        assert page.state_label.text() == "Standing by"
         await page.reload_activity()
         assert "app.start" in page.activity.item(0).text()
 
@@ -20,10 +20,10 @@ async def test_home_shows_real_state_and_activity(tmp_path, qtbot):
         s.permissions.register_tool(ToolSpec("apps.install", Risk.ASK))
         await s.permissions.grant(USER, "forge", "apps.install")
         aid = await s.approvals.request(agent("forge"), "apps.install", "install 7zip")
-        assert page.state_label.text() == "ATTENTION NEEDED"
+        assert page.state_label.text() == "Attention needed"
         assert "1 approval waiting" in page.reason_label.text()
         await s.approvals.decide(USER, aid, False)
-        assert page.state_label.text() == "STANDING BY"
+        assert page.state_label.text() == "Standing by"
 
         page.set_mode("hologram")
         assert page.presence.mode() == "hologram"
