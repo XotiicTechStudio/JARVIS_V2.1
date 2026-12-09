@@ -36,31 +36,9 @@ public partial class MainWindow : Window
             MaxBtn.Content = WindowState == WindowState.Maximized ? "" : "";
         };
         App.Engine.Exited += _ => SetOnline(false, "Engine stopped");
+        Shell.OnlineChanged += SetOnline;
+        Closed += (_, _) => Shell.OnlineChanged -= SetOnline;
         Navigate("home");
-    }
-
-    private SystemOverviewWidget? _overview;
-    private AssistantWidget? _assistant;
-
-    /// <summary>Opens or closes the desktop widgets to match data/ui.json.</summary>
-    public void ApplyWidgetPrefs()
-    {
-        if (Services.PrefsStore.Bool("overview_widget", true))
-        {
-            if (_overview is null) { _overview = new SystemOverviewWidget(); _overview.Closed += (_, _) => _overview = null; _overview.Show(); }
-        }
-        else _overview?.Close();
-        if (Services.PrefsStore.Bool("assistant_widget", false))
-        {
-            if (_assistant is null) { _assistant = new AssistantWidget(); _assistant.Closed += (_, _) => _assistant = null; _assistant.Show(); }
-        }
-        else _assistant?.Close();
-    }
-
-    public void OpenSetupGuide()
-    {
-        var g = new SetupGuide { Owner = this };
-        g.Show();
     }
 
     public void BringToFront(string section)
@@ -82,25 +60,7 @@ public partial class MainWindow : Window
     {
         if (!_pages.TryGetValue(key, out var page))
         {
-            page = key switch
-            {
-                "home" => new HomeView(this),
-                "chat" => new ChatView(),
-                "approvals" => new ApprovalsView(),
-                "memory" => new MemoryView(),
-                "activity" => new ActivityView(),
-                "system" => new SystemView(),
-                "settings" => new SettingsView(),
-                "agents" => FuturePages.Agents(),
-                "economy" => FuturePages.Economy(),
-                "tasks" => FuturePages.Tasks(),
-                "research" => FuturePages.Research(),
-                "bots" => FuturePages.Bots(),
-                "stocks" => FuturePages.Stocks(),
-                "automations" => FuturePages.Automations(),
-                "files" => FuturePages.Files(),
-                _ => new PlaceholderView(Sections.First(s => s.Key == key).Title),
-            };
+            page = Shell.Create(key);
             _pages[key] = page;
         }
         Page.Content = page;

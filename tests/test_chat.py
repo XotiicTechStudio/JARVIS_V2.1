@@ -232,3 +232,33 @@ async def test_fun_brain_used_only_in_fun_styles(chat):
     assert seen[-1][1]["model"] == "qwen2.5:7b"  # no fun brain: main answers
     await router.load()
     assert router.fun_model is None
+
+
+def test_topic_change_detection() -> None:
+    from datetime import datetime
+
+    from jarvis.core.chat import context_window, is_new_topic
+
+    def m(role: str, text: str) -> MessageView:
+        return MessageView(id=0, role=role, content=text, ts=datetime.now(), model=None,
+                           status="ok", tokens_per_s=None)
+
+    hist = [m("user", "How do I save player data in Roblox with DataStores?"),
+            m("assistant", "Use DataStoreService and UpdateAsync; save on PlayerRemoving.")]
+    assert is_new_topic("What should I eat for dinner tonight?", hist)
+    assert is_new_topic("Tell me a joke about cats", hist)
+    assert not is_new_topic("and how do I test it?", hist)
+    assert not is_new_topic("Why does that fail sometimes?", hist)
+    assert not is_new_topic("Can players lose their data?", hist)
+    q = "How big is the moon?"
+    msgs, changed = context_window(hist + [m("user", q)], q)
+    assert changed and [x.content for x in msgs] == ["How big is the moon?"]
+    msgs, changed = context_window(hist + [m("user", "and leaderboards?")], "and leaderboards?")
+    assert not changed and len(msgs) == 3
+
+
+def test_parse_facts() -> None:
+    from jarvis.core.chat import parse_facts
+    assert parse_facts("1. The user has a dog named Rex.\nNONE\n- The user likes Roblox.\nhi") == [
+        "The user has a dog named Rex", "The user likes Roblox"]
+    assert parse_facts("NONE") == []

@@ -354,7 +354,7 @@ public sealed class SetupGuide : Window
     private void Finish()
     {
         PrefsStore.Write("setup_done", true);
-        (Application.Current.MainWindow as MainWindow)?.ApplyWidgetPrefs();
+        Shell.ApplyWidgetPrefs();
         Close();
     }
 }

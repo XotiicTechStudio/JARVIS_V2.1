@@ -20,7 +20,7 @@ import logging
 import os
 import sys
 import threading
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
 from enum import Enum
 from typing import IO, Any
@@ -267,6 +267,7 @@ class Engine:
         if not isinstance(on, bool):
             raise BadRequest("'on' must be true or false")
         await self.s.chat.set_style(USER, _str(p, "name", 30), on)
+        self.spawn(self.warm_brain())  # the style may switch brains: load it now
         return await self.s.chat.styles()
 
     async def chat_delete(self, p: dict[str, Any]) -> None:
@@ -344,6 +345,7 @@ class Engine:
 
     async def models_set(self, p: dict[str, Any]) -> dict[str, Any]:
         await self.s.models.set_model(USER, _str(p, "name", 200))
+        self.spawn(self.warm_brain())
         return await self.models_list(p)
 
     async def models_set_fun(self, p: dict[str, Any]) -> dict[str, Any]:
@@ -351,6 +353,7 @@ class Engine:
         if name is not None and (not isinstance(name, str) or not 0 < len(name) <= 200):
             raise BadRequest("'name' must be a model name or null")
         await self.s.models.set_fun_model(USER, name)
+        self.spawn(self.warm_brain())
         return await self.models_list(p)
 
     async def notifications(self, p: dict[str, Any]) -> Any:
@@ -385,35 +388,52 @@ class Engine:
         rid = p.get("_id")
 
         async def run() -> None:
+            speak: asyncio.Queue[str | None] | None = None
+            if self.voice.prefs().speak_chat and self.voice.prefs().voice_enabled:
+                speak = asyncio.Queue()
+                self.spawn(self._speak_queue(speak))
             try:
                 async for chunk in self.s.chat.send(cid, text):
                     if chunk.content:
                         self.event("chat.chunk", {"request": rid, "text": chunk.content})
+                        if speak is not None:
+                            speak.put_nowait(chunk.content)
                 self.event("chat.done", {"request": rid})
             except Exception as exc:  # report to the UI; the chat service already logs
                 self.event("chat.error", {"request": rid, "message": str(exc)})
-                return
-            if self.voice.prefs().speak_chat:
-                msgs = await self.s.chat.messages(cid)
-                if msgs and msgs[-1].role == "assistant":
-                    await self.voice.say(msgs[-1].content)
+            finally:
+                if speak is not None:
+                    speak.put_nowait(None)
 
         self.spawn(run())
         return {"started": True}
 
     # --- voice ----------------------------------------------------------------------------
-    async def _voice_command(self, text: str) -> str:
-        """A spoken request: answered in its own "Voice" conversation, shown live in the UI."""
+    async def _voice_command(self, text: str) -> AsyncIterator[str]:
+        """A spoken request: answered in its own "Voice" conversation, shown live in the UI
+        and spoken sentence by sentence while it is written."""
         if self._voice_cid is None:
             self._voice_cid = await self.s.chat.new_conversation()
-        parts: list[str] = []
         async for chunk in self.s.chat.send(self._voice_cid, text):
             if chunk.content:
-                parts.append(chunk.content)
                 self.event("voice.chunk", {"conversation_id": self._voice_cid,
                                            "text": chunk.content})
+                yield chunk.content
         self.event("voice.done", {"conversation_id": self._voice_cid})
-        return "".join(parts)
+
+    async def _speak_queue(self, q: asyncio.Queue[str | None]) -> None:
+        async def chunks() -> AsyncIterator[str]:
+            while (c := await q.get()) is not None:
+                yield c
+
+        await self.voice.say_stream(chunks())
+
+    async def warm_brain(self) -> None:
+        """Loads the brain chat will use now, so the first answer doesn't wait 5-20 s."""
+        try:
+            await self.s.models.warm(await self.s.chat.brain(), self.s.chat.num_ctx)
+        except Exception as exc:  # best effort
+            log.info("warm-up skipped: %s", exc)
 
     async def voice_status(self, p: dict[str, Any]) -> dict[str, Any]:
         return self.voice.status()
@@ -522,6 +542,7 @@ async def serve(stdin: IO[str], stdout: IO[str]) -> int:
     hello = await engine.hello({})
     engine.event("ready", hello)
     await engine.voice.start()
+    engine.spawn(engine.warm_brain())
     if not os.environ.get("JARVIS_QUIET"):
         engine.spawn(engine.welcome())
     loop = asyncio.get_running_loop()

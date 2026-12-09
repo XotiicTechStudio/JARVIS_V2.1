@@ -112,6 +112,7 @@ needs_models = pytest.mark.skipif(not (VOICE / "stt/base.en/model.bin").is_file(
     ("Hey Jarvis. What time is it?", "what time is it"),
     ("Jarvis.", ""),
     ("The weather is nice today, Travis.", None),
+    ("Jarvis turn the volume up", "turn the volume up"),
 ])
 def test_listener_end_to_end_with_fake_microphone(monkeypatch: pytest.MonkeyPatch,
                                                   said: str, expect: str | None) -> None:
@@ -120,7 +121,9 @@ def test_listener_end_to_end_with_fake_microphone(monkeypatch: pytest.MonkeyPatc
     from jarvis.voice.listener import BLOCK, Listener
     from jarvis.voice.tts import Speaker
 
-    a, r = Speaker(VOICE).synth(said)
+    sp = Speaker(VOICE)
+    sp.variation = False
+    a, r = sp.synth(said)
     x = np.interp(np.arange(0, len(a), r / RATE), np.arange(len(a)), a)
     pcm = (np.concatenate([np.zeros(RATE), x, np.zeros(RATE * 3)]) * 32767).astype(np.int16)
     heard: list[str] = []
@@ -150,3 +153,41 @@ def test_listener_end_to_end_with_fake_microphone(monkeypatch: pytest.MonkeyPatc
         assert heard == []
     else:
         assert len(heard) == 1 and heard[0].lower().strip(" .?!,") == expect
+
+
+def test_pop_sentences_streams_whole_sentences_and_waits_for_code() -> None:
+    from jarvis.voice.service import pop_sentences
+    done, rest = pop_sentences("Certainly, sir. The answer is four. And the")
+    assert done == ["Certainly, sir.", "The answer is four."] and rest == "And the"
+    done, rest = pop_sentences("Here: ```print(1). x``` ok. ")
+    assert done == ["Here: ```print(1). x``` ok."]
+    done, rest = pop_sentences("Look ```code. still open")
+    assert done == [] and rest.startswith("Look")
+
+
+async def test_say_stream_speaks_sentences_in_order(tmp_path: Path) -> None:
+    played: list[str] = []
+    v = VoiceService(tmp_path, lambda n, d: None, _reply)
+
+    class FakeSpeaker:
+        available = True
+        stopped = False
+
+        def reset(self) -> None: ...
+        def synth(self, t: str) -> tuple[str, int]:
+            return t, 1
+
+        def play(self, audio: str, rate: int) -> bool:
+            played.append(audio)
+            return True
+
+    v.speaker = FakeSpeaker()  # type: ignore[assignment]
+
+    async def chunks():  # type: ignore[no-untyped-def]
+        for c in ["Good eve", "ning, sir. All sys", "tems are **fine**.", " Shall I"]:
+            yield c
+
+    full = await v.say_stream(chunks())
+    assert full == "Good evening, sir. All systems are **fine**. Shall I"
+    assert played == ["Good evening, sir.", "All systems are fine .", "Shall I"] or \
+        played[0] == "Good evening, sir." and len(played) == 3

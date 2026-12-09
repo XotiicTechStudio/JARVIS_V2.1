@@ -7,7 +7,9 @@ the user stops it or the model fails, what arrived so far is saved with status "
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime
@@ -77,6 +79,74 @@ def fit_history(history: list[MessageView], budget_chars: int) -> list[MessageVi
     return list(reversed(kept))
 
 
+MAX_TURNS = 16          # messages of recent history sent with each question
+RECENT_CHARS = 7000     # ...and at most this much text (long prompts cost seconds per reply)
+
+_FOLLOW_START = re.compile(
+    r"^\s*(and|but|so|or|also|then|what about|how about|ok(ay)?|yes|yeah|yep|no|nope|sure|"
+    r"thanks|thank you|cool|nice|lol|why|really|wait|hmm|more|continue|go on|again)\b", re.I)
+_FOLLOW_WORDS = frozenset(
+    "it its that this these those they them their he him his she her there then also more "
+    "again else same another other instead too previous earlier above before last one ones "
+    "said".split())
+_STOP = frozenset(
+    "a an and are as at be but by can could do does did for from get got has have how i im "
+    "in is it its just like me my of on or please so tell that the this to was what whats "
+    "when where which who why will with would you your yours about give make want need know "
+    "think good some any".split())
+
+
+def _content(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9']+", text.lower()) if len(w) > 2 and w not in _STOP}
+
+
+def is_new_topic(text: str, recent: list[MessageView]) -> bool:
+    """True when the latest message has nothing to do with the last couple of exchanges:
+    no follow-up words ("it", "that", "and what about...") and no shared subject words."""
+    if not recent:
+        return False
+    if _FOLLOW_START.match(text):
+        return False
+    words = set(re.findall(r"[a-z']+", text.lower()))
+    if words & _FOLLOW_WORDS:
+        return False
+    before = set().union(*(_content(m.content[:1500]) for m in recent[-4:]))
+    return not (_content(text) & before)
+
+
+def context_window(history: list[MessageView], text: str,
+                   budget_chars: int = RECENT_CHARS) -> tuple[list[MessageView], bool]:
+    """The history to send: recent messages only; when the user changes the subject, just the
+    last exchange (so JARVIS drops the old topic). Returns (messages, changed_subject)."""
+    msgs = fit_history(history, budget_chars)[-MAX_TURNS:]
+    earlier = msgs[:-1] if msgs and msgs[-1].role == "user" else msgs
+    if is_new_topic(text, earlier):
+        return msgs[-1:], True
+    return msgs, False
+
+
+_PERSONAL = re.compile(r"\b(i|i'm|im|i've|ive|i'd|my|mine|me|we|our|us)\b", re.I)
+LEARN_PROMPT = (
+    "You pick out lasting facts about the user from their message, for a personal assistant's "
+    "long-term memory. Only facts the user states about themselves: name, likes and dislikes, "
+    "people and pets in their life, their projects, job, school, plans, PC and setup. Ignore "
+    "questions, requests, jokes, insults, temporary moods and anything about the assistant. "
+    "Write each fact as one short sentence starting with \"The user\". Reply with at most 3 "
+    "lines, one fact per line, or exactly NONE.")
+
+
+def parse_facts(reply: str) -> list[str]:
+    out = []
+    for line in reply.splitlines():
+        line = line.strip(" -*\t0123456789.)")
+        if not line or line.upper().startswith("NONE") or len(line) < 12 or len(line) > 200:
+            continue
+        if not line.lower().startswith(("the user", "user")):
+            continue
+        out.append(line)
+    return out[:3]
+
+
 class ChatService:
     def __init__(self, db: Database, router: ModelRouter, audit: AuditLog,
                  num_ctx: int = 8192, memory: MemoryService | None = None) -> None:
@@ -85,6 +155,7 @@ class ChatService:
         self.num_ctx = num_ctx
         # Rough budget: ~3 characters per token, keeping room for the system prompt and reply.
         self.history_chars = max(2000, (num_ctx - 1500) * 3)
+        self._learning: set[asyncio.Task[list[str]]] = set()
 
     async def conversations(self, limit: int = 200) -> list[ConversationView]:
         return await self.db.read(lambda s: [
@@ -173,7 +244,11 @@ class ChatService:
 
     async def build_messages(self, conversation_id: int, model: str | None = None,
                              query: str = "", note: str = "") -> list[dict[str, Any]]:
-        history = fit_history(await self.messages(conversation_id), self.history_chars)
+        history, changed = context_window(await self.messages(conversation_id), query,
+                                          min(self.history_chars, RECENT_CHARS))
+        if changed:
+            note = ("The user just changed the subject. Answer only the new message; don't "
+                    "mention or continue the earlier topic.\n" + note).strip()
         style = await self.styles()
         remembered = await self.memory.relevant(query) if self.memory else []
         extra = "\n\n".join(p for p in (prompt_block(remembered), note) if p)
@@ -221,3 +296,27 @@ class ChatService:
         finally:
             await self._add(conversation_id, "assistant", "".join(parts),
                             model=model, status=status, tokens=tokens, tps=tps)
+        if status == "ok" and not fact and self.memory is not None and _PERSONAL.search(text):
+            task = asyncio.create_task(self.learn_from(text, model))
+            self._learning.add(task)
+            task.add_done_callback(self._learning.discard)
+
+    async def learn_from(self, text: str, model: str) -> list[str]:
+        """Saves lasting facts from the user's message (same brain, so no model swap)."""
+        if self.memory is None:
+            return []
+        try:
+            parts = [c.content async for c in self.router.chat(
+                [{"role": "system", "content": LEARN_PROMPT},
+                 {"role": "user", "content": text[:1500]}],
+                model=model, source="memory",
+                # same num_ctx as chat: a different one makes Ollama reload the model
+                options={"num_ctx": self.num_ctx, "num_predict": 120, "temperature": 0})]
+        except OllamaError as e:
+            log.info("memory learning skipped: %s", e)
+            return []
+        saved = []
+        for f in parse_facts("".join(parts)):
+            if await self.memory.learn(f) is not None:
+                saved.append(f)
+        return saved

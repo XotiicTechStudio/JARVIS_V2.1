@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
-from collections.abc import Awaitable, Callable
+import re
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 from jarvis.ui import uiprefs
@@ -16,6 +17,24 @@ from jarvis.voice.tts import Speaker
 log = logging.getLogger(__name__)
 
 Emit = Callable[[str, object], None]
+MAX_SPOKEN = 900  # characters read aloud per answer; the rest stays on screen
+_END = re.compile(r"[.!?…]+[\"”’)\]]*\s+|\n+")
+
+
+def pop_sentences(buf: str, min_len: int = 12) -> tuple[list[str], str]:
+    """Splits finished sentences off a growing reply; keeps the unfinished tail. Never splits
+    inside a ``` code block (it is read as "code is on screen" once the block closes)."""
+    out: list[str] = []
+    pos = min_len
+    while (m := _END.search(buf, pos)) is not None:
+        if buf.count("```", 0, m.start()) % 2:  # inside an open code block: look further
+            pos = m.end()
+            continue
+        sentence, buf = buf[:m.end()].strip(), buf[m.end():]
+        pos = min_len
+        if sentence:
+            out.append(sentence)
+    return out, buf
 
 
 def greeting(now: dt.datetime, ai_ready: bool) -> str:
@@ -27,7 +46,7 @@ def greeting(now: dt.datetime, ai_ready: bool) -> str:
 
 class VoiceService:
     def __init__(self, data_dir: Path, emit: Emit,
-                 on_command: Callable[[str], Awaitable[str]]) -> None:
+                 on_command: Callable[[str], AsyncIterator[str]]) -> None:
         self.data_dir = data_dir
         self.prefs_path = data_dir / "ui.json"
         self.emit = emit
@@ -114,6 +133,65 @@ class VoiceService:
                 self._set_state("listening" if self.listener.running else
                                 ("off" if before == "speaking" else before))
 
+    async def say_stream(self, chunks: AsyncIterator[str]) -> str:
+        """Speaks a reply while it is still being written: each sentence is turned into audio
+        as soon as it is complete, and played while the next one is prepared."""
+        from jarvis.voice.tts import speakable
+
+        full: list[str] = []
+        if not self.speaker.available:
+            async for c in chunks:
+                full.append(c)
+            return "".join(full)
+        async with self._speak_lock:
+            self.listener.muted.set()
+            self.speaker.reset()
+            audio: asyncio.Queue[tuple[object, int] | None] = asyncio.Queue(maxsize=3)
+            spoken = 0
+
+            async def queue_sentence(s: str) -> None:
+                nonlocal spoken
+                if spoken >= MAX_SPOKEN or self.speaker.stopped:
+                    return
+                t = speakable(s)
+                if not t:
+                    return
+                spoken += len(t)
+                if spoken >= MAX_SPOKEN:
+                    t += " The rest is on screen, sir."
+                await audio.put(await asyncio.to_thread(self.speaker.synth, t))
+
+            async def produce() -> None:
+                buf = ""
+                try:
+                    async for c in chunks:
+                        full.append(c)
+                        buf += c
+                        done, buf = pop_sentences(buf)
+                        for s in done:
+                            await queue_sentence(s)
+                    if buf.strip():
+                        await queue_sentence(buf)
+                finally:
+                    await audio.put(None)
+
+            producer = asyncio.create_task(produce())
+            try:
+                while (item := await audio.get()) is not None:
+                    if self.speaker.stopped:
+                        continue
+                    self._set_state("speaking")
+                    await asyncio.to_thread(self.speaker.play, *item)  # type: ignore[arg-type]
+                await producer
+            except Exception as exc:  # audio device problems shouldn't break the engine
+                log.warning("speech failed: %s", exc)
+                producer.cancel()
+            finally:
+                await asyncio.sleep(0.3)
+                self.listener.muted.clear()
+                self._set_state("listening" if self.listener.running else "off")
+        return "".join(full)
+
     def stop_speaking(self) -> None:
         self.speaker.stop()
 
@@ -139,9 +217,8 @@ class VoiceService:
         self.emit("voice.heard", {"text": text})
         self._set_state("thinking")
         try:
-            reply = await self.on_command(text)
+            await self.say_stream(self.on_command(text))
         except Exception as exc:
             log.warning("voice command failed: %s", exc)
-            reply = "I'm sorry, sir, something went wrong with that request."
-        await self.say(reply, force=True)
+            await self.say("I'm sorry, sir, something went wrong with that request.", force=True)
         self.listener.follow_up()  # a few seconds for a follow-up, no name needed

@@ -138,10 +138,10 @@ public sealed class SettingsView : UserControl
         foreach (var (key, label, fallback) in new[] { ("overview_widget", "System Overview", true), ("assistant_widget", "JARVIS Assistant", false) })
         {
             var cb = new CheckBox { Content = label, IsChecked = PrefsStore.Bool(key, fallback), Margin = new Thickness(0, 4, 0, 4) };
-            cb.Click += (_, _) => { PrefsStore.Write(key, cb.IsChecked == true); (Application.Current.MainWindow as MainWindow)?.ApplyWidgetPrefs(); };
+            cb.Click += (_, _) => { PrefsStore.Write(key, cb.IsChecked == true); Shell.ApplyWidgetPrefs(); };
             st.Children.Add(cb);
         }
-        var guide = Ui.Button("Open Setup Guide", "", click: (_, _) => (Application.Current.MainWindow as MainWindow)?.OpenSetupGuide());
+        var guide = Ui.Button("Open Setup Guide", "", click: (_, _) => Shell.OpenSetupGuide());
         guide.HorizontalAlignment = HorizontalAlignment.Left;
         guide.Margin = new Thickness(0, 10, 0, 0);
         st.Children.Add(guide);

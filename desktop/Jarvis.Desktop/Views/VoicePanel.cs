@@ -13,7 +13,7 @@ public sealed class VoicePanel : StackPanel
     private readonly TextBlock _state = Ui.Text("Checking voice…", "Body", 13.5);
     private readonly StackPanel _files = new();
     private readonly CheckBox _speak = new() { Content = "JARVIS speaks (welcome and voice answers)", Margin = new Thickness(0, 4, 0, 4) };
-    private readonly CheckBox _wake = new() { Content = "Listen for “Hey Jarvis”", Margin = new Thickness(0, 4, 0, 4), ToolTip = "Uses your microphone. Listening happens on this PC only; audio is never saved or sent anywhere." };
+    private readonly CheckBox _wake = new() { Content = "Always listen for “Jarvis”", Margin = new Thickness(0, 4, 0, 4), ToolTip = "Uses your microphone. Listening happens on this PC only; audio is never saved or sent anywhere." };
     private readonly CheckBox _chat = new() { Content = "Also read typed chat replies aloud", Margin = new Thickness(0, 4, 0, 4) };
     private readonly Slider _volume = new() { Minimum = 0, Maximum = 100, VerticalAlignment = VerticalAlignment.Center };
     private readonly Slider _speed = new() { Minimum = 70, Maximum = 140, VerticalAlignment = VerticalAlignment.Center };
@@ -122,7 +122,7 @@ public sealed class VoicePanel : StackPanel
     {
         (_state.Text, _state.Foreground) = state switch
         {
-            "listening" => ("Listening for “Hey Jarvis”…", Ui.B("Ok")),
+            "listening" => ("Listening for “Jarvis”…", Ui.B("Ok")),
             "awake" => ("Yes, sir? (listening to your request)", Ui.B("Accent")),
             "thinking" => ("Thinking…", Ui.B("Accent")),
             "speaking" => ("Speaking…", Ui.B("Accent")),

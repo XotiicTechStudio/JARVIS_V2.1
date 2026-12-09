@@ -12,7 +12,7 @@ from datetime import datetime
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from jarvis.core.actors import Actor
+from jarvis.core.actors import SYSTEM, Actor
 from jarvis.core.approvals import NotAllowed
 from jarvis.core.clock import utcnow
 from jarvis.db.database import Database
@@ -21,7 +21,7 @@ from jarvis.security.audit import AuditLog
 
 MAX_TEXT = 500
 KINDS = ("fact", "preference", "person", "note")
-SOURCES = ("user", "chat")
+SOURCES = ("user", "chat", "auto")  # auto = learned by JARVIS from what the user said
 PROMPT_LIMIT = 8
 STOP = frozenset("a an and are as at be but by do for from has have how i in is it its me my "
                  "of on or so that the this to was what when where which who why will with "
@@ -67,12 +67,26 @@ def clean(text_: str) -> str:
     return t
 
 
+def _words(t: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9']+", t.lower()) if w not in STOP and len(w) > 2}
+
+
+def similar(text_: str, others: list[str], threshold: float = 0.6) -> bool:
+    """True when `text_` says about the same as one of `others` (word overlap)."""
+    a = _words(text_)
+    for o in others:
+        b = _words(o)
+        if a and b and len(a & b) / len(a | b) >= threshold:
+            return True
+    return False
+
+
 def prompt_block(memories: list[MemoryView]) -> str:
     if not memories:
         return ""
     lines = "\n".join(f"- ({m.kind}) {m.text}" for m in memories)
-    return ("What you remember about the user (saved by them; use it when relevant, don't "
-            f"recite it):\n{lines}")
+    return ("What you remember about the user (use it only when it helps answer the latest "
+            f"message; don't recite it or bring it up out of the blue):\n{lines}")
 
 
 class MemoryService:
@@ -104,6 +118,28 @@ class MemoryService:
         mid = await self.db.write(tx)
         await self.audit.record(actor, "memory.add", "ok",
                                 {"id": mid, "kind": kind, "source": source})
+        return mid
+
+    async def learn(self, text_: str, kind: str = "fact") -> int | None:
+        """A fact JARVIS picked up from the user's own words. Marked source "auto" and audited
+        as the system, so the user can see and forget it on the Memory page. Skips near
+        duplicates; returns None when nothing was saved."""
+        t = clean(text_)
+        if kind not in KINDS:
+            kind = "fact"
+        if similar(t, [m.text for m in await self.search(t, limit=5)]):
+            return None
+
+        def tx(s: Session) -> int:
+            now = utcnow()
+            m = Memory(text=t, kind=kind, source="auto", pinned=False, created_at=now,
+                       updated_at=now)
+            s.add(m)
+            s.flush()
+            return m.id
+
+        mid = await self.db.write(tx)
+        await self.audit.record(SYSTEM, "memory.learn", "ok", {"id": mid, "kind": kind})
         return mid
 
     async def update(self, actor: Actor, memory_id: int, *, text_: str | None = None,

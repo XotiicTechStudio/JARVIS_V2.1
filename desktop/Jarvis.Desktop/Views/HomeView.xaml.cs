@@ -17,13 +17,11 @@ public partial class HomeView : UserControl
         ["warning"] = ("Attention needed", "Warn", 1.4), ["error"] = ("Error", "Bad", 0.8),
     };
 
-    private readonly MainWindow _main;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(10) };
 
-    public HomeView(MainWindow main)
+    public HomeView()
     {
         InitializeComponent();
-        _main = main;
         foreach (var (glyph, title, sub, key) in new[]
                  {
                      ("", "Open Chat", "Talk to JARVIS", "chat"), ("", "Agent HQ", "Manage agents", "agents"),
@@ -48,7 +46,7 @@ public partial class HomeView : UserControl
         row.Children.Add(icon);
         row.Children.Add(texts);
         var b = new Button { Content = row, Style = (Style)FindResource("QuickTile"), Margin = new Thickness(0, 0, key == "settings" ? 0 : 10, 0), Height = 64 };
-        b.Click += (_, _) => _main.Navigate(key);
+        b.Click += (_, _) => Shell.Open(key);
         return b;
     }
 
@@ -79,7 +77,7 @@ public partial class HomeView : UserControl
         }
         catch (EngineException ex)
         {
-            _main.SetOnline(false, "Offline");
+            Shell.SetOnline(false, "Offline");
             Quote.Text = "The engine is not answering: " + ex.Message;
         }
         await LoadActivity();
@@ -190,9 +188,9 @@ public partial class HomeView : UserControl
         JarvisState.Foreground = brush;
         JarvisDot.Fill = brush;
         JarvisReason.Text = reason;
-        _main.SetOnline(state != "error", state == "error" ? "Error" : "Online");
+        Shell.SetOnline(state != "error", state == "error" ? "Error" : "Online");
     }
 
-    private void OpenAgents(object sender, RoutedEventArgs e) => _main.Navigate("agents");
-    private void OpenActivity(object sender, RoutedEventArgs e) => _main.Navigate("activity");
+    private void OpenAgents(object sender, RoutedEventArgs e) => Shell.Open("agents");
+    private void OpenActivity(object sender, RoutedEventArgs e) => Shell.Open("activity");
 }

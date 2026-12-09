@@ -16,7 +16,7 @@ public partial class App : Application
     public static JsonNode? Info { get; private set; }
 
     private BootWindow? _boot;
-    private MainWindow? _main;
+    private bool _started;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -42,7 +42,7 @@ public partial class App : Application
         Reactor.ReducedMotion = Prefs.ReducedMotion;
         Engine = new EngineClient(home) { Quiet = Snapshot.Folder is not null };
         Engine.EventReceived += OnEngineEvent;
-        Engine.Exited += _ => { if (_main is null) _boot?.Fail("The engine stopped during start-up. See data\\logs\\jarvis.log."); };
+        Engine.Exited += _ => { if (!_started) _boot?.Fail("The engine stopped during start-up. See data\\logs\\jarvis.log."); };
 
         if (Snapshot.Folder is not null) _boot = new BootWindow(); // rendered off-screen, never shown
         else if (Prefs.BootEnabled)
@@ -114,19 +114,24 @@ public partial class App : Application
         await Task.Delay(1500);
         Snapshot.Save((FrameworkElement)guide.Content, guide.Width, guide.Height, "setup-1");
         guide.Close();
+        var dock = new DockWindow { Left = -30000, Top = -30000 };
+        dock.Show();
+        await Task.Delay(600);
+        Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock");
+        dock.Close();
+        var mod = new ModuleWindow(Shell.Modules.First(m => m.Key == "chat"), 0) { Left = -30000, Top = -30000, Width = 900, Height = 640 };
+        mod.Show();
+        await Task.Delay(1500);
+        Snapshot.Save((FrameworkElement)mod.Content, mod.Width, mod.Height, "module-chat");
+        mod.Close();
         main.Close();
         Shutdown();
     }
 
     private void ShowMain()
     {
-        _main = new MainWindow();
-        MainWindow = _main;
-        _main.Closed += (_, _) => Shutdown();
-        _main.Show();
-        _main.Activate();
-        _main.ApplyWidgetPrefs();
-        if (!PrefsStore.Bool("setup_done", false)) _main.OpenSetupGuide();
+        _started = true;
+        Shell.Start();
     }
 
     protected override void OnExit(ExitEventArgs e)

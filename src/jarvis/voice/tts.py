@@ -42,6 +42,7 @@ class Speaker:
         self._stop = threading.Event()
         self.volume = 0.8
         self.speed = 1.0
+        self.variation = True  # natural variation between readings (off = repeatable, for tests)
 
     @property
     def available(self) -> bool:
@@ -60,6 +61,8 @@ class Speaker:
 
         voice = self._get()
         cfg = SynthesisConfig(length_scale=1.0 / max(0.5, self.speed), volume=1.0)
+        if not self.variation:
+            cfg.noise_scale = cfg.noise_w_scale = 0.0
         parts, rate = [], 22050
         for chunk in voice.synthesize(text, syn_config=cfg):  # type: ignore[attr-defined]
             parts.append(chunk.audio_float_array)
@@ -72,10 +75,22 @@ class Speaker:
         text = speakable(text)
         if not text:
             return False
+        self._stop.clear()
+        return self.play(*self.synth(text))
+
+    @property
+    def stopped(self) -> bool:
+        return self._stop.is_set()
+
+    def reset(self) -> None:
+        self._stop.clear()
+
+    def play(self, audio: np.ndarray, rate: int) -> bool:
+        """Plays audio and waits for it to finish (False if stop() cut it off)."""
         import sounddevice as sd
 
-        self._stop.clear()
-        audio, rate = self.synth(text)
+        if self._stop.is_set():
+            return False
         audio = np.clip(audio * self.volume, -1, 1)
         sd.play(audio, rate)
         # wait in small steps so stop() can cut it off

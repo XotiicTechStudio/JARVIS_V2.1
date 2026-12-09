@@ -82,3 +82,14 @@ async def test_memory_page(services, qtbot, monkeypatch):
     page.table.selectRow(0)
     await page.forget(confirm=False)
     assert page.table.rowCount() == 0
+
+
+async def test_learned_facts_are_marked_audited_and_deduped(services):
+    m = services.memory
+    first = await m.learn("The user has a dog named Rex.")
+    assert first is not None
+    assert await m.learn("The user has a dog named Rex") is None  # near duplicate
+    saved = [x for x in await m.search() if x.id == first][0]
+    assert saved.source == "auto"
+    entries = await services.audit.recent(limit=5)
+    assert any(e.action == "memory.learn" and e.actor == "system:core" for e in entries)

@@ -19,7 +19,7 @@ log = logging.getLogger(__name__)
 RATE = 16_000
 BLOCK = 1_280          # 80 ms, what openWakeWord expects
 WAKE_THRESHOLD = 0.5   # sure it was "Jarvis"
-CANDIDATE = 0.08       # maybe "Jarvis" said quickly ("Jarvis, open Chrome"): Whisper confirms
+CANDIDATE = 0.04       # maybe "Jarvis" said quickly ("Jarvis, open Chrome"): Whisper confirms
 PREROLL_S = 2.0        # audio kept from before the wake word, so the name is in the recording
 MAX_COMMAND_S = 12.0
 SILENCE_END_S = 0.9
@@ -187,7 +187,9 @@ class Listener:
         called, request = split_wake(text)
         if follow:
             called, request = True, (request if called else text.strip(" ,.!?"))
-        if not (called or sure):
+        if not called:  # sound-alikes ("Charvis") can score high: the name must be in the words
             log.debug("wake candidate rejected: %r", text[:60])
+            if sure:
+                self.on_state("listening")
             return  # not for JARVIS: stay quiet
         self.on_heard(request)

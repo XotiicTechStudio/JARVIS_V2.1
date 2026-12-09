@@ -49,7 +49,7 @@ public abstract class DesktopWidget : Window
         var top = new MenuItem { Header = "Always on top", IsCheckable = true, IsChecked = Topmost };
         top.Click += (_, _) => { Topmost = top.IsChecked; PrefsStore.Write(_prefix + "_on_top", Topmost); };
         var open = new MenuItem { Header = "Open JARVIS" };
-        open.Click += (_, _) => (Application.Current.MainWindow as MainWindow)?.BringToFront("home");
+        open.Click += (_, _) => Shell.Open("home");
         var close = new MenuItem { Header = "Close widget" };
         close.Click += (_, _) => { PrefsStore.Write(_enabledKey, false); Close(); };
         menu.Items.Add(open);
@@ -98,7 +98,7 @@ public sealed class SystemOverviewWidget : DesktopWidget
         titleRow.Children.Add(Ui.Text("SYSTEM OVERVIEW", "PanelTitle", 15));
         titleRow.Children.Add(new Border { Width = 34, Height = 4, CornerRadius = new CornerRadius(2), Background = (Brush)FindResource("PrimaryFill"), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Effect = (Effect)FindResource("SoftGlow") });
         head.Children.Add(titleRow);
-        var go = CaptionButton("", "Open System Monitor", (_, _) => (Application.Current.MainWindow as MainWindow)?.BringToFront("system"));
+        var go = CaptionButton("", "Open System Monitor", (_, _) => Shell.Open("system"));
         go.HorizontalAlignment = HorizontalAlignment.Right;
         go.Height = 24;
         head.Children.Add(go);
@@ -307,7 +307,7 @@ public sealed class AssistantWidget : DesktopWidget
         t.Children.Add(tt);
         head.Children.Add(t);
         var caps = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        _mic = CaptionButton("", "Listen for “Hey Jarvis”", async (_, _) => await ToggleWake());
+        _mic = CaptionButton("", "Always listen for “Jarvis”", async (_, _) => await ToggleWake());
         caps.Children.Add(_mic);
         caps.Children.Add(CaptionButton("", "Stop talking", async (_, _) => { try { await App.Engine.Call("voice.stop"); } catch (EngineException) { } }));
         caps.Children.Add(CaptionButton("", "Minimize", (_, _) => WindowState = WindowState.Minimized));
@@ -323,7 +323,7 @@ public sealed class AssistantWidget : DesktopWidget
                      ("", "Show agents", "agents"), ("", "System info", "system"), ("", "Memory", "memory"),
                  })
         {
-            var b = Ui.Button(label, glyph, click: (_, _) => (Application.Current.MainWindow as MainWindow)?.BringToFront(key));
+            var b = Ui.Button(label, glyph, click: (_, _) => Shell.Open(key));
             b.Margin = new Thickness(0, 0, 8, 8);
             quick.Children.Add(b);
         }
@@ -380,7 +380,7 @@ public sealed class AssistantWidget : DesktopWidget
     private void ShowMic(string? state)
     {
         _mic.Foreground = _wakeOn ? Ui.B(state == "error" ? "Bad" : "Ok") : Ui.B("Text2");
-        _mic.ToolTip = _wakeOn ? "Listening for “Hey Jarvis” (click to stop)" : "Listen for “Hey Jarvis”";
+        _mic.ToolTip = _wakeOn ? "Listening for “Jarvis” (click to stop)" : "Always listen for “Jarvis”";
     }
 
     private void OnVoice(string name, JsonNode? data)
