@@ -138,6 +138,13 @@ public partial class App : Application
         dock.PreviewTitle("settings");
         await Task.Delay(200);
         Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-title");
+        dock.SetRing(false);
+        dock.SetFace(true, save: false);
+        await Task.Delay(1500);
+        Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-face");
+        dock.SimulateTalk();
+        await Task.Delay(400);
+        Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-face-talking");
         dock.Close();
         var mod = new ModuleWindow(Shell.Modules.First(m => m.Key == "chat"), 0) { Left = -30000, Top = -30000, Width = 900, Height = 640 };
         mod.Show();

@@ -295,3 +295,18 @@
   base, beam and rising particles. `src/jarvis/web/static/avatar.js`.
 - Checked in the browser with a test voice signal: mouth opens and closes, idle face is calm.
 - The Mac/Linux workflow now also runs by itself on every push to main.
+
+## 2026-12-10: picture face (the user's own image)
+- The user sent a holographic android picture and asked for the face to look like it.
+  `python -m jarvis.avatar <image> --crop … --eyes … --mouth … --chest …` crops the bust (the
+  picture's side panels with made-up numbers and its caption are cut off), fades the edges and
+  saves `face.png` + `face.json` in `<data>/avatar/`. It is **not** in git or the installer
+  (personal-use art); it's in `data\avatar` and `D:\JARVIS Files\App\data\avatar`.
+- Brought to life in both apps: mouth/chin opens with his real voice, eyes and chest light glow
+  with it, blinks, breathing, hologram scanlines and sweep, thinking ring.
+  - Web: Home → Face. Windows: tray → "Switch reactor / talking face", or the dock's More menu.
+  - Engine `avatar.info`; web `/avatar/face.png` needs the launch key.
+- Checked: browser (talking and idle, mouth opens/closes cleanly) and `JARVIS.exe --snapshot`
+  (`dock-face`, `dock-face-talking`). Tests: tests/test_avatar.py.
+- The exact command used for this picture:
+  `python -m jarvis.avatar picture.png --crop 416,0,1256,830 --eyes 338,270,508,270 --mouth 420,425,120 --chest 420,780,45`

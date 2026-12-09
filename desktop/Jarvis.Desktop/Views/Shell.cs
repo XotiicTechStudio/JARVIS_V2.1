@@ -358,7 +358,7 @@ public sealed class DockWindow : Window
     private const double Size = 480, Center = Size / 2, CoreSize = 176, RingRadius = 196, IconSize = 46;
     private readonly Canvas _canvas = new() { Width = Size, Height = Size };
     private readonly GlowReactor _core = new() { Width = CoreSize, Height = CoreSize, Sparks = true };
-    private const double FaceSize = 230;
+    private const double FaceSize = 300;
     private readonly GlowFace _face = new() { Width = FaceSize, Height = FaceSize };
     private bool _showFace = PrefsStore.Bool("dock_face", false);
     private readonly System.Windows.Shapes.Ellipse _halo = new() { Width = 250, Height = 250, IsHitTestVisible = false };
@@ -418,7 +418,6 @@ public sealed class DockWindow : Window
         _core.IsHitTestVisible = false;
         Place(_core, Center - CoreSize / 2, Center - CoreSize / 2);
         Place(_face, Center - FaceSize / 2, Center - FaceSize / 2);
-        SetFace(_showFace);
         hit.ToolTip = "JARVIS: click to talk (or to stop him), drag to move";
         hit.MouseLeftButtonDown += (_, e) => { _down = e.GetPosition(this); _dragging = false; hit.CaptureMouse(); e.Handled = true; };
         hit.MouseMove += (_, e) =>
@@ -447,6 +446,7 @@ public sealed class DockWindow : Window
         };
         _status.Effect = (Effect)FindResource("TextGlow");
         Place(_status, Center - 110, Center + CoreSize / 2 + 2);
+        SetFace(_showFace, save: false);
         Content = _canvas;
 
         Shell.Changed += (key, open) => { if (_buttons.TryGetValue(key, out var b)) Light(b, open); };
@@ -457,6 +457,7 @@ public sealed class DockWindow : Window
         {
             CompositionTarget.Rendering += Tick;
             _ = LoadVoiceState();
+            _ = LoadFace();
             if (PrefsStore.Bool("hub_ring_open", false)) SetRing(true, focus: false);
         };
         Closed += (_, _) => { CompositionTarget.Rendering -= Tick; App.Engine.EventReceived -= OnEvent; };
@@ -579,6 +580,38 @@ public sealed class DockWindow : Window
         if (open && focus) Activate();
     }
 
+    /// <summary>The user's face picture, if they made one (python -m jarvis.avatar).</summary>
+    private async Task LoadFace()
+    {
+        try
+        {
+            var a = await App.Engine.Call("avatar.info");
+            if (a?["available"]?.GetValue<bool>() != true) { _face.Photo = null; return; }
+            var path = a["path"]!.ToString();
+            var bmp = new System.Windows.Media.Imaging.BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            bmp.CreateOptions = System.Windows.Media.Imaging.BitmapCreateOptions.IgnoreImageCache;
+            bmp.DecodePixelHeight = 600; // the dock face is small: decode smaller, use less memory
+            bmp.UriSource = new Uri(path);
+            bmp.EndInit();
+            bmp.Freeze();
+            Point P(JsonNode? n) => new(n![0]!.GetValue<double>(), n[1]!.GetValue<double>());
+            var eyes = a["eyes"]!.AsArray().Select(P).ToArray();
+            var mouth = a["mouth"]!;
+            var chest = a["chest"];
+            _face.Photo = new Controls.PhotoFace(bmp, eyes,
+                new Point(mouth["x"]!.GetValue<double>(), mouth["y"]!.GetValue<double>()), mouth["w"]!.GetValue<double>(),
+                chest is null ? null : new Point(chest["x"]!.GetValue<double>(), chest["y"]!.GetValue<double>()),
+                chest?["r"]?.GetValue<double>() ?? 0, a["aspect"]!.GetValue<double>());
+        }
+        catch (Exception ex) when (ex is EngineException or System.IO.IOException or NotSupportedException
+                                   or InvalidOperationException or UriFormatException or NullReferenceException)
+        {
+            _face.Photo = null; // no picture (or a damaged one): the wireframe face is used
+        }
+    }
+
     private async Task LoadVoiceState()
     {
         try
@@ -593,6 +626,9 @@ public sealed class DockWindow : Window
     {
         switch (name)
         {
+            case "ready":
+                _ = LoadFace();
+                break;
             case "voice.state":
                 SetState(data?["state"]?.ToString() ?? "idle", announce: true, data?["error"]?.ToString());
                 break;
@@ -622,12 +658,22 @@ public sealed class DockWindow : Window
     }
 
     /// <summary>Show the talking face instead of the reactor (remembered).</summary>
-    public void SetFace(bool on)
+    public void SetFace(bool on, bool save = true)
     {
         _showFace = on;
         _face.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         _core.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
-        PrefsStore.Write("dock_face", on);
+        Canvas.SetTop(_status, Center + (on ? FaceSize : CoreSize) / 2 + 2); // under the face / reactor
+        if (save) PrefsStore.Write("dock_face", on);
+    }
+
+    /// <summary>For snapshots: plays a loud test voice so the talking face can be checked.</summary>
+    public void SimulateTalk()
+    {
+        _env = Enumerable.Repeat(0.9f, 100).ToArray();
+        _envStep = 0.05;
+        _envStart = _t;
+        _state = "speaking";
     }
 
     public void ToggleFace() => SetFace(!_showFace);
