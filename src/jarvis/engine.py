@@ -1,0 +1,325 @@
+"""Headless JARVIS engine for the WPF desktop UI.
+
+The WPF app starts `python -m jarvis.engine` as a child process and talks to it over its
+stdin/stdout, one JSON object per line. No network port is opened, so nothing else on the PC or
+the network can reach it. The UI is the user's own window, so its requests act as the user
+(the only administrator); agents never get this pipe.
+
+  request : {"id": 7, "method": "memory.add", "params": {...}}
+  reply   : {"id": 7, "result": ...}   or   {"id": 7, "error": {"type": ..., "message": ...}}
+  event   : {"event": "metrics", "data": {...}}
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import dataclasses
+import json
+import logging
+import sys
+import threading
+from collections.abc import Awaitable, Callable
+from datetime import datetime
+from enum import Enum
+from typing import IO, Any
+
+from jarvis import MAKER, WEBSITE, __version__
+from jarvis.config.settings import load_settings
+from jarvis.core.actors import USER
+from jarvis.core.events import ApprovalDecided, ApprovalRequested
+from jarvis.core.notifications import NotificationPosted
+from jarvis.core.presence import PresenceChanged
+from jarvis.logging_setup import setup_logging
+from jarvis.services import Services, start_services, stop_services
+from jarvis.system.metrics import Snapshot
+from jarvis.system.monitor import MetricsUpdated
+
+log = logging.getLogger(__name__)
+MAX_LINE = 64 * 1024
+Handler = Callable[[dict[str, Any]], Awaitable[Any]]
+
+
+class BadRequest(ValueError):
+    pass
+
+
+def to_json(value: Any) -> Any:
+    """Dataclasses, enums, datetimes and ORM rows -> plain JSON values."""
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {f.name: to_json(getattr(value, f.name)) for f in dataclasses.fields(value)}
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, dict):
+        return {str(k): to_json(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [to_json(v) for v in value]
+    return value
+
+
+def metrics_json(s: Snapshot) -> dict[str, Any]:
+    gpu = s.gpus[0] if s.gpus else None
+    disk_used = sum(d.used for d in s.disks)
+    disk_total = sum(d.total for d in s.disks)
+    return {
+        "ts": s.ts,
+        "cpu": s.cpu_percent,
+        "ram_used": s.ram_used,
+        "ram_total": s.ram_total,
+        "ram": 100 * s.ram_used / s.ram_total if s.ram_total else None,
+        "gpu": gpu.util_percent if gpu else None,
+        "gpu_name": gpu.name if gpu else "",
+        "vram": (100 * gpu.mem_used / gpu.mem_total
+                 if gpu and gpu.mem_used is not None and gpu.mem_total else None),
+        "gpu_temp": gpu.temp_c if gpu else None,
+        "disk_used": disk_used,
+        "disk_total": disk_total,
+        "net_down": s.net_down_bps,
+        "net_up": s.net_up_bps,
+        "uptime": s.uptime_s,
+    }
+
+
+def audit_json(e: Any) -> dict[str, Any]:
+    return {"id": e.id, "ts": e.ts.isoformat(), "actor": e.actor, "action": e.action,
+            "outcome": e.outcome}
+
+
+def _str(params: dict[str, Any], key: str, limit: int = 4000, required: bool = True) -> str:
+    v = params.get(key, "")
+    if not isinstance(v, str) or (required and not v.strip()) or len(v) > limit:
+        raise BadRequest(f"'{key}' must be text (1-{limit} characters)")
+    return v
+
+
+def _int(params: dict[str, Any], key: str, default: int | None = None) -> int:
+    v = params.get(key, default)
+    if not isinstance(v, int) or isinstance(v, bool):
+        raise BadRequest(f"'{key}' must be a whole number")
+    return v
+
+
+class Engine:
+    def __init__(self, services: Services, out: IO[str]) -> None:
+        self.s = services
+        self.out = out
+        self._write = threading.Lock()
+        self._tasks: set[asyncio.Task[None]] = set()
+        self.handlers: dict[str, Handler] = {
+            "hello": self.hello,
+            "status": self.status,
+            "metrics": self.metrics,
+            "activity.recent": self.activity,
+            "notifications.recent": self.notifications,
+            "notifications.read_all": self.read_all,
+            "approvals.pending": self.approvals,
+            "approvals.decide": self.decide,
+            "chat.conversations": self.conversations,
+            "chat.messages": self.messages,
+            "chat.new": self.new_chat,
+            "chat.send": self.send,
+            "memory.search": self.memory_search,
+            "memory.add": self.memory_add,
+            "memory.delete": self.memory_delete,
+        }
+        bus = services.bus
+        self._unsub = [
+            bus.subscribe(MetricsUpdated, self._on_metrics),
+            bus.subscribe(PresenceChanged, self._on_presence),
+            bus.subscribe(NotificationPosted, self._on_notification),
+            bus.subscribe(ApprovalRequested, self._on_approval),
+            bus.subscribe(ApprovalDecided, self._on_approval),
+        ]
+
+    # --- wire ---------------------------------------------------------------------------
+    def emit(self, obj: dict[str, Any]) -> None:
+        line = json.dumps(obj, ensure_ascii=False, default=str)
+        with self._write:
+            self.out.write(line + "\n")
+            self.out.flush()
+
+    def event(self, name: str, data: Any) -> None:
+        self.emit({"event": name, "data": to_json(data)})
+
+    async def handle_line(self, line: str) -> None:
+        rid: Any = None
+        try:
+            if len(line) > MAX_LINE:
+                raise BadRequest("request too large")
+            msg = json.loads(line)
+            if not isinstance(msg, dict):
+                raise BadRequest("request must be a JSON object")
+            rid = msg.get("id")
+            method = msg.get("method")
+            params = msg.get("params") or {}
+            if not isinstance(method, str) or method not in self.handlers:
+                raise BadRequest(f"unknown method {method!r}")
+            if not isinstance(params, dict):
+                raise BadRequest("params must be an object")
+            result = await self.handlers[method](params | {"_id": rid})
+            self.emit({"id": rid, "result": to_json(result)})
+        except Exception as exc:  # every failure becomes an error reply, never a crash
+            if not isinstance(exc, (BadRequest, PermissionError, ValueError, LookupError)):
+                log.exception("engine request failed")
+            self.emit({"id": rid, "error": {"type": type(exc).__name__, "message": str(exc)}})
+
+    def spawn(self, coro: Awaitable[None]) -> None:
+        task = asyncio.ensure_future(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    # --- events -------------------------------------------------------------------------
+    async def _on_metrics(self, e: MetricsUpdated) -> None:
+        self.event("metrics", metrics_json(e.snapshot))
+
+    async def _on_presence(self, e: PresenceChanged) -> None:
+        self.event("presence", {"state": e.state, "reason": e.reason})
+
+    async def _on_notification(self, e: NotificationPosted) -> None:
+        self.event("notification", {"id": e.notification_id, "level": e.level,
+                                    "title": e.title, "body": e.body, "source": e.source})
+
+    async def _on_approval(self, e: ApprovalRequested | ApprovalDecided) -> None:
+        self.event("approvals", {"pending": len(await self.s.approvals.pending())})
+
+    # --- methods ------------------------------------------------------------------------
+    async def hello(self, p: dict[str, Any]) -> dict[str, Any]:
+        return {"name": "J.A.R.V.I.S.", "version": __version__, "maker": MAKER,
+                "website": WEBSITE}
+
+    async def status(self, p: dict[str, Any]) -> dict[str, Any]:
+        st = self.s.models.status
+        return {
+            "presence": {"state": self.s.presence.current.value, "reason": self.s.presence.reason},
+            "audit_ok": self.s.audit_check.ok,
+            "model": {"name": st.model, "online": st.online, "installed": st.installed,
+                      "ready": st.ready, "error": st.error},
+            "brain": await self.s.chat.brain(),
+            "memories": await self.s.memory.count(),
+            "approvals": len(await self.s.approvals.pending()),
+            "unread": await self.s.notifications.unread_count(),
+        }
+
+    async def metrics(self, p: dict[str, Any]) -> dict[str, Any] | None:
+        snap = self.s.monitor.latest
+        return metrics_json(snap) if snap else None
+
+    async def activity(self, p: dict[str, Any]) -> list[dict[str, Any]]:
+        limit = max(1, min(_int(p, "limit", 20), 200))
+        return [audit_json(e) for e in await self.s.audit.recent(limit)]
+
+    async def notifications(self, p: dict[str, Any]) -> Any:
+        return await self.s.notifications.recent(max(1, min(_int(p, "limit", 20), 200)))
+
+    async def read_all(self, p: dict[str, Any]) -> None:
+        await self.s.notifications.mark_all_read()
+
+    async def approvals(self, p: dict[str, Any]) -> Any:
+        return await self.s.approvals.pending()
+
+    async def decide(self, p: dict[str, Any]) -> Any:
+        approve = p.get("approve")
+        if not isinstance(approve, bool):
+            raise BadRequest("'approve' must be true or false")
+        return await self.s.approvals.decide(USER, _str(p, "approval_id", 100), approve)
+
+    async def conversations(self, p: dict[str, Any]) -> Any:
+        return await self.s.chat.conversations()
+
+    async def messages(self, p: dict[str, Any]) -> Any:
+        return await self.s.chat.messages(_int(p, "conversation_id"))
+
+    async def new_chat(self, p: dict[str, Any]) -> int:
+        return await self.s.chat.new_conversation()
+
+    async def send(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Starts the reply and returns at once; the text arrives as `chat.chunk` events tagged
+        with this request's id, then one `chat.done` (or `chat.error`)."""
+        cid = _int(p, "conversation_id")
+        text = _str(p, "text", 8000).strip()
+        rid = p.get("_id")
+
+        async def run() -> None:
+            try:
+                async for chunk in self.s.chat.send(cid, text):
+                    if chunk.content:
+                        self.event("chat.chunk", {"request": rid, "text": chunk.content})
+                self.event("chat.done", {"request": rid})
+            except Exception as exc:  # report to the UI; the chat service already logs
+                self.event("chat.error", {"request": rid, "message": str(exc)})
+
+        self.spawn(run())
+        return {"started": True}
+
+    async def memory_search(self, p: dict[str, Any]) -> Any:
+        return await self.s.memory.search(_str(p, "query", 200, required=False),
+                                          max(1, min(_int(p, "limit", 100), 500)))
+
+    async def memory_add(self, p: dict[str, Any]) -> int:
+        pinned = p.get("pinned", False)
+        if not isinstance(pinned, bool):
+            raise BadRequest("'pinned' must be true or false")
+        return await self.s.memory.add(USER, _str(p, "text", 500),
+                                       _str(p, "kind", 20, required=False) or "fact",
+                                       pinned=pinned)
+
+    async def memory_delete(self, p: dict[str, Any]) -> None:
+        await self.s.memory.delete(USER, _int(p, "id"))
+
+    async def close(self) -> None:
+        for unsub in self._unsub:
+            unsub()
+        if self._tasks:  # let replies already in flight finish, briefly
+            await asyncio.wait(set(self._tasks), timeout=2)
+        for t in list(self._tasks):
+            t.cancel()
+
+
+def _stdin_lines(loop: asyncio.AbstractEventLoop, queue: asyncio.Queue[str | None],
+                 stream: IO[str]) -> None:
+    for line in stream:
+        loop.call_soon_threadsafe(queue.put_nowait, line)
+    loop.call_soon_threadsafe(queue.put_nowait, None)  # UI closed the pipe: shut down
+
+
+async def serve(stdin: IO[str], stdout: IO[str]) -> int:
+    settings = load_settings()
+    setup_logging(settings.data_dir / "logs", settings.log_level)
+    out = stdout
+
+    def progress(step: str, text: str, ok: bool) -> None:
+        out.write(json.dumps({"event": "boot", "data": {"step": step, "text": text,
+                                                        "ok": ok}}) + "\n")
+        out.flush()
+
+    services = await start_services(settings, progress=progress)
+    engine = Engine(services, out)
+    engine.event("ready", await engine.hello({}))
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[str | None] = asyncio.Queue()
+    threading.Thread(target=_stdin_lines, args=(loop, queue, stdin), daemon=True).start()
+    try:
+        while (line := await queue.get()) is not None:
+            if line.strip():
+                engine.spawn(engine.handle_line(line.strip()))
+    finally:
+        await engine.close()
+        await stop_services(services)
+    return 0
+
+
+def main() -> int:
+    # The protocol owns the real stdout; anything else printed goes to stderr instead.
+    proto_out = open(sys.stdout.fileno(), "w", encoding="utf-8", buffering=1,  # noqa: SIM115
+                     closefd=False)
+    proto_in = open(sys.stdin.fileno(), encoding="utf-8", closefd=False)  # noqa: SIM115
+    sys.stdout = sys.stderr
+    with contextlib.suppress(KeyboardInterrupt):
+        return asyncio.run(serve(proto_in, proto_out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

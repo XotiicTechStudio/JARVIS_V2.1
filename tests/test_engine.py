@@ -1,0 +1,95 @@
+"""The headless engine the WPF UI talks to over stdin/stdout JSON lines."""
+
+import asyncio
+import io
+import json
+
+from jarvis.engine import Engine, metrics_json, to_json
+from jarvis.models.ollama import ChatChunk
+
+
+def make(services):
+    out = io.StringIO()
+    return Engine(services, out), out
+
+
+def lines(out):
+    return [json.loads(x) for x in out.getvalue().splitlines() if x.strip()]
+
+
+async def call(engine, out, method, params=None, rid=1):
+    await engine.handle_line(json.dumps({"id": rid, "method": method, "params": params or {}}))
+    return [m for m in lines(out) if m.get("id") == rid][-1]
+
+
+async def test_hello_and_status(services):
+    e, out = make(services)
+    r = await call(e, out, "hello")
+    assert r["result"]["maker"] == "XotiicTech"
+    r = await call(e, out, "status", rid=2)
+    st = r["result"]
+    assert st["audit_ok"] is True and st["approvals"] == 0 and "state" in st["presence"]
+    await e.close()
+
+
+async def test_bad_requests_get_error_replies_not_crashes(services):
+    e, out = make(services)
+    await e.handle_line("not json")
+    await e.handle_line(json.dumps([1, 2]))
+    await e.handle_line(json.dumps({"id": 5, "method": "os.system", "params": {}}))
+    await e.handle_line(json.dumps({"id": 6, "method": "memory.add", "params": {"text": 3}}))
+    await e.handle_line("x" * 70000)
+    errs = [m for m in lines(out) if "error" in m]
+    assert len(errs) == 5
+    assert "unknown method" in errs[2]["error"]["message"]
+    assert errs[3]["id"] == 6
+    await e.close()
+
+
+async def test_memory_round_trip_acts_as_user_and_is_audited(services):
+    e, out = make(services)
+    r = await call(e, out, "memory.add", {"text": "I like dark themes", "pinned": True})
+    mid = r["result"]
+    found = (await call(e, out, "memory.search", {"query": "dark"}, rid=2))["result"]
+    assert [m["id"] for m in found] == [mid] and found[0]["pinned"] is True
+    await call(e, out, "memory.delete", {"id": mid}, rid=3)
+    acts = (await call(e, out, "activity.recent", {"limit": 10}, rid=4))["result"]
+    assert {"memory.add", "memory.delete"} <= {a["action"] for a in acts}
+    assert all(a["actor"] == "user:owner" for a in acts if a["action"].startswith("memory."))
+    await e.close()
+
+
+async def test_chat_streams_chunks_as_events(services, monkeypatch):
+    e, out = make(services)
+
+    async def fake_send(cid, text):
+        for part in ("Good ", "evening."):
+            yield ChatChunk(content=part)
+
+    monkeypatch.setattr(services.chat, "send", fake_send)
+    cid = (await call(e, out, "chat.new"))["result"]
+    r = await call(e, out, "chat.send", {"conversation_id": cid, "text": "hi"}, rid=9)
+    assert r["result"] == {"started": True}
+    for _ in range(50):
+        if any(m.get("event") == "chat.done" for m in lines(out)):
+            break
+        await asyncio.sleep(0.01)
+    chunks = [m["data"]["text"] for m in lines(out) if m.get("event") == "chat.chunk"]
+    assert "".join(chunks) == "Good evening."
+    assert all(m["data"]["request"] == 9 for m in lines(out) if m.get("event") == "chat.chunk")
+    await e.close()
+
+
+async def test_metrics_event_has_real_fields(services):
+    e, out = make(services)
+    snap = await services.monitor.tick()
+    m = metrics_json(snap)
+    assert 0 <= m["cpu"] <= 100 and m["ram_total"] > 0
+    assert any(x.get("event") == "metrics" for x in lines(out))
+    await e.close()
+
+
+def test_to_json_handles_nested_values():
+    from datetime import datetime
+
+    assert to_json({"a": (1, datetime(2026, 1, 2))}) == {"a": [1, "2026-01-02T00:00:00"]}
