@@ -16,17 +16,17 @@ from dataclasses import dataclass
 from typing import Any
 
 from jarvis.core.actors import Actor
+from jarvis.core.approvals import NotAllowed
 from jarvis.core.event_bus import Event, EventBus
 from jarvis.core.prefs import Prefs
 from jarvis.core.presence import Presence, PresenceState
-from jarvis.core.approvals import NotAllowed
 from jarvis.models.ollama import (
     ChatChunk,
-    PullProgress,
     ModelInfo,
     OllamaClient,
     OllamaError,
     OllamaUnavailable,
+    PullProgress,
 )
 from jarvis.security.audit import AuditLog
 
