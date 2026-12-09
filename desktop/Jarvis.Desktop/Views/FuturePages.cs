@@ -17,7 +17,13 @@ public static class FuturePages
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition());
-        g.Children.Add(Ui.Header(title, subtitle, right));
+        if (!PageGrid.Compact) g.Children.Add(Ui.Header(title, subtitle, right));
+        else if (right is FrameworkElement r)
+        {
+            r.HorizontalAlignment = HorizontalAlignment.Right;
+            r.Margin = new Thickness(0, 0, 0, 8);
+            g.Children.Add(r);
+        }
         return g;
     }
 

@@ -30,7 +30,7 @@ public sealed class ChatView : UserControl
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition());
-        root.Children.Add(Ui.Header("Chat", "Talk to JARVIS. He remembers what you ask him to."));
+        if (!PageGrid.Compact) root.Children.Add(Ui.Header("Chat", "Talk to JARVIS. He remembers what you ask him to."));
         var body = new Grid();
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(270) });
         body.ColumnDefinitions.Add(new ColumnDefinition());

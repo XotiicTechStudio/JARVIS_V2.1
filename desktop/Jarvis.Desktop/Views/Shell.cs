@@ -39,6 +39,13 @@ public static class Shell
     public static event Action<string, bool>? Changed;
     public static event Action<bool, string>? OnlineChanged;
 
+    public static FrameworkElement Create(string key, bool compact)
+    {
+        PageGrid.Compact = compact;
+        try { return Create(key); }
+        finally { PageGrid.Compact = false; }
+    }
+
     public static FrameworkElement Create(string key) => key switch
     {
         "home" => new HomeView(),
@@ -235,7 +242,7 @@ public sealed class ModuleWindow : Window
         };
         DockPanel.SetDock(head, Dock.Top);
         dock.Children.Add(head);
-        dock.Children.Add(Shell.Create(m.Key));
+        dock.Children.Add(Shell.Create(m.Key, compact: true));
         Content = new HudPanel { Child = dock, Margin = new Thickness(12), Padding = new Thickness(16, 8, 16, 14) };
 
         LocationChanged += (_, _) => SaveSoon();

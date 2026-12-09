@@ -10,13 +10,22 @@ namespace Jarvis.Desktop.Views;
 
 internal static class PageGrid
 {
+    /// <summary>True while building a page for a module window: its title bar already names it.</summary>
+    public static bool Compact { get; set; }
+
     public static Grid Make(string title, string subtitle, UIElement? right = null)
     {
         var g = new Grid();
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition());
-        g.Children.Add(Ui.Header(title, subtitle, right));
+        if (!Compact) g.Children.Add(Ui.Header(title, subtitle, right));
+        else if (right is FrameworkElement r)
+        {
+            r.HorizontalAlignment = HorizontalAlignment.Right;
+            r.Margin = new Thickness(0, 0, 0, 8);
+            g.Children.Add(r);
+        }
         return g;
     }
 

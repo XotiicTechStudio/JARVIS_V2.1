@@ -70,3 +70,10 @@
 - Verified offline round trip: synthesized "Hey Jarvis, what is the weather like today?" -> wake score 1.00, Whisper transcript exact. 149 tests green.
 - Reference: old projects (D:\CODE\jarvis, JARVIS AI, JARVIS_PRO_REAL) used pyttsx3 + Google speech; their 60+ PC-control tools are a reference for the later PC tools milestone (with permissions).
 - License: "Alan" is non-commercial; user confirmed JARVIS is personal and free, so Alan stays.
+
+## 2026-12-08: open desktop, always listening, faster and smarter
+- UI is no longer one window: a floating dock (reactor + one icon per page, lit when open) launches every page as its own movable, resizable module window (pin on top, minimize, close). Open modules, positions and sizes are remembered; closing a module never closes JARVIS (Exit is in the dock menu). Classic MainWindow kept only for snapshots.
+- Voice: always listening for just "Jarvis" (name anywhere; 2 s pre-roll so "Jarvis, open Chrome" works in one breath), every wake confirmed by Whisper (sound-alikes ignored), "Yes, sir?" when only the name is said, 6 s follow-up window after each answer, speech starts at the first sentence while the answer streams.
+- Speed: first word 4-20 s -> 0.2-0.4 s. Causes: Ollama unloading after 5 min, qwen3 silent "thinking" (~11 s), model reloads from different num_ctx, and resending the whole chat. Fixes: keep_alive 30m + preload at start/brain change, think=false, one num_ctx, recent-context window.
+- Memory/topics: only recent history is sent; a topic change sends just the new message plus a "user changed the subject" note. JARVIS learns lasting facts from what the user says (source "auto", audited as system:core, deduped, forgettable on the Memory page). Verified live: learned name + cat, recalled it, dinner question not dragged into Roblox.
+- 160 tests green.
