@@ -25,16 +25,43 @@ public static class PrefsStore
     public static int Int(string key, int fallback) =>
         Read()[key] is JsonValue v && v.TryGetValue<int>(out var i) ? i : fallback;
 
+    public static string Str(string key, string fallback) =>
+        Read()[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : fallback;
+
+    public static double Dbl(string key, double fallback)
+    {
+        if (Read()[key] is not JsonValue v) return fallback;
+        if (v.TryGetValue<double>(out var d)) return d;
+        return v.TryGetValue<int>(out var i) ? i : fallback;
+    }
+
+    public static void Remove(string key)
+    {
+        lock (Lock)
+        {
+            var o = Read();
+            if (o.Remove(key)) Save(o);
+        }
+    }
+
+    private static void Save(JsonObject j)
+    {
+        lock (Lock)
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(PathOf)!);
+            var tmp = PathOf + ".tmp";
+            File.WriteAllText(tmp, j.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(tmp, PathOf, overwrite: true);
+        }
+    }
+
     public static void Write(string key, JsonNode value)
     {
         lock (Lock)
         {
             var j = Read();
             j[key] = value;
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(PathOf)!);
-            var tmp = PathOf + ".tmp";
-            File.WriteAllText(tmp, j.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-            File.Move(tmp, PathOf, overwrite: true);
+            Save(j);
         }
     }
 }

@@ -65,7 +65,7 @@ public sealed class SetupGuide : Window
 
         // original art panel: the reactor, glowing, with the name under it
         var art = new Grid();
-        var glow = new Ellipse { Width = 300, Height = 300, Fill = new RadialGradientBrush(Color.FromArgb(0x55, 0x1E, 0x8C, 0xFF), Color.FromArgb(0, 0x1E, 0x8C, 0xFF)) };
+        var glow = new Ellipse { Width = 300, Height = 300, Fill = new RadialGradientBrush(Th.T(Color.FromArgb(0x55, 0x1E, 0x8C, 0xFF)), Th.T(Color.FromArgb(0, 0x1E, 0x8C, 0xFF))) };
         art.Children.Add(glow);
         var artStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         artStack.Children.Add(new GlowReactor { Width = 220, Height = 220 });
@@ -108,7 +108,7 @@ public sealed class SetupGuide : Window
             dot.Children.Add(new Ellipse
             {
                 Stroke = Ui.B(on || done ? "Accent" : "Muted"), StrokeThickness = 1.5,
-                Fill = on ? (Brush)FindResource("PrimaryFill") : new SolidColorBrush(Color.FromArgb(0x40, 0x1F, 0x6F, 0xE0)),
+                Fill = on ? (Brush)FindResource("PrimaryFill") : new SolidColorBrush(Th.T(Color.FromArgb(0x40, 0x1F, 0x6F, 0xE0))),
                 Effect = on ? (Effect)FindResource("SoftGlow") : null,
             });
             var num = Ui.Text(done ? "" : (i + 1).ToString(), done ? "Icon" : "Body", 13, on ? "Text" : done ? "Accent" : "Text2");
@@ -368,7 +368,7 @@ public sealed class ProgressBarLite : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
-        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0x33, 0x20, 0x4A, 0x80)), null, new Rect(0, 0, w, h), h / 2, h / 2);
+        dc.DrawRoundedRectangle(new SolidColorBrush(Th.T(Color.FromArgb(0x33, 0x20, 0x4A, 0x80))), null, new Rect(0, 0, w, h), h / 2, h / 2);
         if (_value > 0) dc.DrawRoundedRectangle((Brush)Application.Current.FindResource("PrimaryFill"), null, new Rect(0, 0, w * _value, h), h / 2, h / 2);
     }
 }

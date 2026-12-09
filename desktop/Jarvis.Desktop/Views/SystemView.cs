@@ -29,7 +29,7 @@ public sealed class SystemView : UserControl
                      ("cpu", "CPU", "#3DA5FF", 100.0), ("gpu", "GPU", "#33E07A", 100.0), ("ram", "RAM", "#B266FF", 100.0),
                      ("vram", "VRAM", "#38D8F0", 100.0), ("net", "Network", "#4FC3FF", 0.0),
                  })
-            meters.Children.Add(MakeMeter(key, label, (Color)ColorConverter.ConvertFromString(color), max));
+            meters.Children.Add(MakeMeter(key, label, Th.T((Color)ColorConverter.ConvertFromString(color)), max));
         PageGrid.Put(g, meters, 1);
 
         var body = new Grid();
@@ -147,7 +147,7 @@ public sealed class SystemView : UserControl
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.001, frac), GridUnitType.Star) });
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.001, 1 - frac), GridUnitType.Star) });
             var fill = new Border { CornerRadius = new CornerRadius(4), Background = frac > 0.9 ? Ui.B("Bad") : (Brush)FindResource("PrimaryFill"), Effect = (System.Windows.Media.Effects.Effect)FindResource("SoftGlow") };
-            var rest = new Border { CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(Color.FromArgb(0x33, 0x20, 0x4A, 0x80)) };
+            var rest = new Border { CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(Th.T(Color.FromArgb(0x33, 0x20, 0x4A, 0x80))) };
             Grid.SetColumn(rest, 1);
             bar.Children.Add(fill);
             bar.Children.Add(rest);

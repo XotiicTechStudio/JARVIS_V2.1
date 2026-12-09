@@ -83,7 +83,7 @@ public static class Ui
     {
         var st = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 420, Margin = new Thickness(10, 18, 10, 18) };
         var ring = new Grid { Width = 74, Height = 74, HorizontalAlignment = HorizontalAlignment.Center };
-        ring.Children.Add(new Ellipse { Stroke = B("Edge"), StrokeThickness = 1.5, Fill = new SolidColorBrush(Color.FromArgb(0x40, 0x1F, 0x6F, 0xE0)), Effect = R<Effect>("SoftGlow") });
+        ring.Children.Add(new Ellipse { Stroke = B("Edge"), StrokeThickness = 1.5, Fill = new SolidColorBrush(Th.T(Color.FromArgb(0x40, 0x1F, 0x6F, 0xE0))), Effect = R<Effect>("SoftGlow") });
         var ic = Icon(glyph, 30);
         ic.HorizontalAlignment = HorizontalAlignment.Center;
         ring.Children.Add(ic);
@@ -111,8 +111,8 @@ public static class Ui
         return new Border
         {
             CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 3, 10, 3),
-            Background = new SolidColorBrush(Color.FromArgb(0x30, b.Color.R, b.Color.G, b.Color.B)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x90, b.Color.R, b.Color.G, b.Color.B)), BorderThickness = new Thickness(1),
+            Background = new SolidColorBrush(Th.T(Color.FromArgb(0x30, b.Color.R, b.Color.G, b.Color.B))),
+            BorderBrush = new SolidColorBrush(Th.T(Color.FromArgb(0x90, b.Color.R, b.Color.G, b.Color.B))), BorderThickness = new Thickness(1),
             Child = Text(text, "Small", 11, brush), HorizontalAlignment = HorizontalAlignment.Left,
         };
     }
@@ -176,7 +176,7 @@ public static class Ui
     public static Grid HeaderRow(double[] widths, params string[] titles) =>
         Row(widths, titles.Select(t => (UIElement)Text(t.ToUpperInvariant(), "Small", 10.5, "Accent", weight: FontWeights.SemiBold)).ToArray());
 
-    public static Rectangle Line() => new() { Height = 1, Fill = new SolidColorBrush(Color.FromArgb(0x40, 0x2E, 0x8B, 0xFF)), Margin = new Thickness(0, 4, 0, 4) };
+    public static Rectangle Line() => new() { Height = 1, Fill = new SolidColorBrush(Th.T(Color.FromArgb(0x40, 0x2E, 0x8B, 0xFF))), Margin = new Thickness(0, 4, 0, 4) };
 
     public static ScrollViewer Scroll(UIElement content) => new() { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
 

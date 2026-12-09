@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Media;
 using Jarvis.Desktop.Controls;
 using Jarvis.Desktop.Services;
 
@@ -38,7 +39,10 @@ public sealed class SettingsView : UserControl
         DockPanel.SetDock(_modelStatus, Dock.Top);
         _modelStatus.Margin = new Thickness(0, 0, 0, 10);
         brain.Children.Add(_modelStatus);
-        var tip = Ui.Text("The main brain answers normally; the fun brain (optional) is used when Unfiltered or Funny is on. To download more models, open the Setup Guide (Desktop widgets section) and go to AI Setup.", "Small", 11.5, "Muted", wrap: true);
+        DockPanel.SetDock(_roles, Dock.Top);
+        _roles.Margin = new Thickness(0, 0, 0, 14);
+        brain.Children.Add(_roles);
+        var tip = Ui.Text("Pick which installed model does each job. To download more models, open the Setup Guide (Desktop widgets section) and go to AI Setup.", "Small", 11.5, "Muted", wrap: true);
         DockPanel.SetDock(tip, Dock.Bottom);
         tip.Margin = new Thickness(0, 10, 0, 0);
         brain.Children.Add(tip);
@@ -56,6 +60,7 @@ public sealed class SettingsView : UserControl
         style.Children.Add(note);
         _unfiltered.Click += async (_, _) => await SetStyle("unfiltered", _unfiltered);
         _funny.Click += async (_, _) => await SetStyle("funny", _funny);
+        right.Children.Add(Ui.Section("Appearance", AppearancePanel(), glyph: ""));
         right.Children.Add(Ui.Section("Voice", new VoicePanel(), glyph: ""));
         right.Children.Add(Ui.Section("PC control", ControlPanel(), glyph: ""));
         right.Children.Add(Ui.Section("Game mode", GamePanel(), glyph: ""));
@@ -82,7 +87,8 @@ public sealed class SettingsView : UserControl
         bool online = info?["online"]?.GetValue<bool>() ?? false;
         var main = info?["main"]?.ToString();
         var fun = info?["fun"]?.ToString();
-        _modelStatus.Text = online ? $"Ollama {info?["version"]} online · main brain: {main} · fun brain: {fun ?? "none"}" : $"Ollama offline: {info?["error"]}";
+        _modelStatus.Text = online ? $"Ollama {info?["version"]} online" : $"Ollama offline: {info?["error"]}";
+        ShowRoles(info);
         _modelStatus.Foreground = Ui.B(online ? "Ok" : "Warn");
         _models.Children.Clear();
         var widths = new double[] { 0, 90, 220 };
@@ -104,6 +110,121 @@ public sealed class SettingsView : UserControl
             _models.Children.Add(Ui.Row(widths, nameStack, Ui.Text(Ui.Bytes(m["size"]?.GetValue<double>()), "Small"), buttons));
             _models.Children.Add(Ui.Line());
         }
+    }
+
+    // ---- active brains: one row per job, pick any installed model --------------------------
+    private readonly StackPanel _roles = new();
+    private bool _rolesLoading;
+
+    private void ShowRoles(JsonNode? info)
+    {
+        _rolesLoading = true;
+        _roles.Children.Clear();
+        _roles.Children.Add(Ui.Text("ACTIVE BRAINS", "Small", 11.5, "Accent"));
+        var names = (info?["installed"]?.AsArray() ?? new JsonArray()).Select(m => m?["name"]?.ToString() ?? "").Where(n => n.Length > 0).ToList();
+        void Row(string title, string what, string? current, bool canClear, Func<string?, Task> set)
+        {
+            var row = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
+            var left = new StackPanel();
+            left.Children.Add(Ui.Text(title, "Body", 14));
+            left.Children.Add(Ui.Text(what, "Small", 11.5, "Muted", wrap: true));
+            row.Children.Add(left);
+            var box = new ComboBox { Height = 30, VerticalAlignment = VerticalAlignment.Center };
+            if (canClear) box.Items.Add("(none)");
+            foreach (var n in names) box.Items.Add(n);
+            var missing = current is not null && !names.Contains(current) ? current + " (not installed)" : null;
+            if (missing is not null) box.Items.Add(missing);
+            box.SelectedItem = current is null ? (canClear ? "(none)" : null) : missing ?? current;
+            box.SelectionChanged += async (_, _) =>
+            {
+                if (_rolesLoading || box.SelectedItem is not string pick || pick.EndsWith("(not installed)")) return;
+                await set(pick == "(none)" ? null : pick);
+            };
+            Grid.SetColumn(box, 1);
+            row.Children.Add(box);
+            _roles.Children.Add(row);
+        }
+        Row("Main brain", "Answers you normally (typed and spoken).", info?["main"]?.ToString(), false, n => Set("models.set", n));
+        Row("Fun brain", "Used when Unfiltered or Funny is on.", info?["fun"]?.ToString(), true, n => Set("models.set_fun", n));
+        Row("Coder", "Writes code, and fixes for JARVIS himself.", info?["coder"]?.ToString(), false, n => SetRole("coder", n));
+        Row("Eyes (vision)", "Looks at your screen when you ask.", info?["vision"]?.ToString(), false, n => SetRole("vision", n));
+        _rolesLoading = false;
+    }
+
+    private async Task SetRole(string role, string? name)
+    {
+        try { await App.Engine.Call("models.set_role", new { role, name }); }
+        catch (EngineException ex) { MessageBox.Show(ex.Message, "J.A.R.V.I.S."); }
+        await LoadModels(false);
+    }
+
+    // ---- appearance: theme templates + custom colour --------------------------------------
+    private static FrameworkElement AppearancePanel()
+    {
+        var sp = new StackPanel();
+        sp.Children.Add(Ui.Text("Templates", "Small", 11.5, "Muted"));
+        var swatches = new WrapPanel { Margin = new Thickness(0, 4, 0, 8) };
+        sp.Children.Add(swatches);
+        var hue = new Slider { Minimum = 0, Maximum = 359, Value = Th.Hue };
+        var sat = new Slider { Minimum = 0, Maximum = 2, Value = Th.Sat };
+        var bg = new Slider { Minimum = 0, Maximum = 1.5, Value = Th.Bg };
+        var glow = new Slider { Minimum = 0, Maximum = 2, Value = Th.Glow };
+        var preview = new Border { Height = 10, CornerRadius = new CornerRadius(5), Margin = new Thickness(0, 6, 0, 6) };
+        void Paint() => preview.Background = new SolidColorBrush(HsvPreview(hue.Value, Math.Min(1, 0.85 * sat.Value)));
+        var current = PrefsStore.Str("theme", Th.Default);
+        foreach (var t in Th.Templates)
+        {
+            var c = (Color)ColorConverter.ConvertFromString(t.Swatch);
+            var b = new Button
+            {
+                Width = 92, Height = 34, Margin = new Thickness(0, 0, 6, 6), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = t.Name,
+                Content = new TextBlock { Text = t.Name, Foreground = Brushes.White, FontSize = 12 },
+                Background = new LinearGradientBrush(Color.FromRgb(8, 8, 10), c, 0), BorderBrush = new SolidColorBrush(c),
+                BorderThickness = new Thickness(current == t.Key ? 2 : 1),
+            };
+            b.Click += (_, _) =>
+            {
+                PrefsStore.Write("theme", t.Key);
+                foreach (var k in new[] { "theme_hue", "theme_sat", "theme_bg", "theme_glow" }) PrefsStore.Remove(k);
+                hue.Value = t.Hue; sat.Value = t.Sat; bg.Value = t.Bg; glow.Value = t.Glow;
+                foreach (var o in swatches.Children.OfType<Button>()) o.BorderThickness = new Thickness(o == b ? 2 : 1);
+            };
+            swatches.Children.Add(b);
+        }
+        UIElement Line(string label, Slider s, string key)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+            var l = Ui.Text(label, "Small");
+            l.Width = 120;
+            DockPanel.SetDock(l, Dock.Left);
+            row.Children.Add(l);
+            s.VerticalAlignment = VerticalAlignment.Center;
+            s.ValueChanged += (_, _) => Paint();
+            s.PreviewMouseUp += (_, _) => PrefsStore.Write(key, Math.Round(s.Value, 2));
+            row.Children.Add(s);
+            return row;
+        }
+        sp.Children.Add(Line("Colour", hue, "theme_hue"));
+        sp.Children.Add(preview);
+        sp.Children.Add(Line("Intensity", sat, "theme_sat"));
+        sp.Children.Add(Line("Background tint", bg, "theme_bg"));
+        sp.Children.Add(Line("Glow", glow, "theme_glow"));
+        Paint();
+        var apply = Ui.Button("Apply (restarts JARVIS)", click: (_, _) => Shell.Restart());
+        apply.Margin = new Thickness(0, 10, 0, 4);
+        apply.HorizontalAlignment = HorizontalAlignment.Left;
+        sp.Children.Add(apply);
+        sp.Children.Add(Ui.Text("Background tint at 0 = pure black. The new look loads when JARVIS restarts (about 20 seconds).", "Small", 11, "Muted", wrap: true));
+        return sp;
+    }
+
+    private static Color HsvPreview(double h, double s)
+    {
+        double c = s, x = c * (1 - Math.Abs(h / 60 % 2 - 1)), m = 1 - c;
+        var (r, g, b) = (h / 60) switch { < 1 => (c, x, 0.0), < 2 => (x, c, 0.0), < 3 => (0.0, c, x), < 4 => (0.0, x, c), < 5 => (x, 0.0, c), _ => (c, 0.0, x) };
+        return Color.FromRgb((byte)((r + m) * 255), (byte)((g + m) * 255), (byte)((b + m) * 255));
     }
 
     private async Task Set(string method, string? name)

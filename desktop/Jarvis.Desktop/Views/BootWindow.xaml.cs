@@ -1,3 +1,4 @@
+using Jarvis.Desktop.Controls;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -27,6 +28,7 @@ public partial class BootWindow : Window
     public BootWindow()
     {
         InitializeComponent();
+        Th.TintTree(this);  // the colours written in the XAML follow the theme
         foreach (var (key, label) in Steps)
         {
             var icon = new TextBlock { Text = "", Style = (Style)FindResource("Icon"), FontSize = 14, Foreground = (Brush)FindResource("Muted"), Width = 24 };
@@ -87,7 +89,7 @@ public partial class BootWindow : Window
     {
         Status.Text = message;
         Status.Foreground = (Brush)FindResource("Bad");
-        Core.Color = CoreBloom.Color = Color.FromRgb(0xFF, 0x5A, 0x6E);
+        Core.Color = CoreBloom.Color = Th.T(Color.FromRgb(0xFF, 0x5A, 0x6E));
         MouseDown += (_, _) => Application.Current.Shutdown(1);
     }
 

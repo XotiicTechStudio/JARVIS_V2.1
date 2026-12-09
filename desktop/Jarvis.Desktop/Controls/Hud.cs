@@ -26,7 +26,7 @@ public sealed class HudPanel : Decorator
     {
         Effect = new System.Windows.Media.Effects.DropShadowEffect
         {
-            Color = Color.FromRgb(0x1E, 0x8C, 0xFF), BlurRadius = 28, ShadowDepth = 0, Opacity = 0.85,
+            Color = Th.T(Color.FromRgb(0x1E, 0x8C, 0xFF)), BlurRadius = 28, ShadowDepth = 0, Opacity = 0.85,
         };
         SnapsToDevicePixels = true;
     }
@@ -46,7 +46,7 @@ public sealed class HudPanel : Decorator
         return s;
     }
 
-    private static Color C(byte a, byte r, byte g, byte b) => Color.FromArgb(a, r, g, b);
+    private static Color C(byte a, byte r, byte g, byte b) => Th.T(Color.FromArgb(a, r, g, b));
 
     protected override void OnRender(DrawingContext dc)
     {
@@ -136,7 +136,7 @@ public sealed class HudBackdrop : FrameworkElement
         if ((int)(_t * 20) != (int)((_t - dt) * 20)) InvalidateVisual();
     }
 
-    private static Color C(byte a, byte r, byte g, byte b) => Color.FromArgb(a, r, g, b);
+    private static Color C(byte a, byte r, byte g, byte b) => Th.T(Color.FromArgb(a, r, g, b));
 
     protected override void OnRender(DrawingContext dc)
     {

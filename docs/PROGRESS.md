@@ -146,3 +146,8 @@
 - People: `people` table (migration 0008), PeopleService, `remember_person`/`recall_person` tools (always allowed for people in the call). Known people are added to the prompt. "Jarvis, my name is Sam, …" in a call: he remembers Sam and labels the line "Sam: …" so several people don't get mixed up.
 - The user's identity (Jordyn, online name Xotiic) is saved in their local JARVIS memory (data only, not in code).
 - Tests: 205 pass.
+
+## 2026-12-09 (late): themes + clearer Settings
+- Theme engine (Controls/Th.cs): every arc-blue colour is moved to the theme's hue; status colours stay. The theme file is recoloured as text and re-parsed at start (styles and templates included); colours set in code go through Th.T; XAML windows get TintTree after InitializeComponent.
+- Templates: Crimson (new default: red on near-black), Arc Blue (the old look), Emerald, Gold, Violet, Ember, Stealth. Custom colour, intensity, background tint (0 = pure black) and glow. Apply restarts JARVIS (`--after <pid>` lets the old copy close first).
+- Settings: an "Active brains" section with a dropdown per job (main, fun, coder, eyes/vision); engine `models.set_role` for coder and vision (installed models only, audited).

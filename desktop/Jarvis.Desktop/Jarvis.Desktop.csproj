@@ -30,4 +30,8 @@
              CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- the theme file as text too, so a colour theme can recolour every colour in it -->
+    <EmbeddedResource Include="Themes\Theme.xaml" LogicalName="Theme.xaml.txt" />
+  </ItemGroup>
 </Project>

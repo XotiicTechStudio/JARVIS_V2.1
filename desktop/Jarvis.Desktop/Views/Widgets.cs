@@ -83,7 +83,7 @@ public sealed class SystemOverviewWidget : DesktopWidget
     private readonly Grid _diskBar = new() { Height = 5, Margin = new Thickness(0, 6, 0, 0) };
     private readonly TextBlock _down = Ui.Text("", "Body", 12.5);
     private readonly TextBlock _up = Ui.Text("", "Body", 12.5);
-    private readonly Sparkline _net = new() { LineColor = Color.FromRgb(0x4F, 0xC3, 0xFF), Height = 34, Max = 0, Capacity = 60 };
+    private readonly Sparkline _net = new() { LineColor = Th.T(Color.FromRgb(0x4F, 0xC3, 0xFF)), Height = 34, Max = 0, Capacity = 60 };
     private readonly TextBlock _noteTitle = Ui.Text("No notifications", "Body", 12.5, weight: FontWeights.SemiBold);
     private readonly TextBlock _noteBody = Ui.Text("", "Small", 11.5, wrap: true);
     private readonly TextBlock _noteWhen = Ui.Text("", "Small", 11);
@@ -105,7 +105,7 @@ public sealed class SystemOverviewWidget : DesktopWidget
         st.Children.Add(head);
 
         foreach (var (key, label, color) in new[] { ("cpu", "CPU Usage", "#3DA5FF"), ("gpu", "GPU Usage", "#33E07A"), ("ram", "RAM Usage", "#B266FF") })
-            st.Children.Add(MeterRow(key, label, (Color)ColorConverter.ConvertFromString(color)));
+            st.Children.Add(MeterRow(key, label, Th.T((Color)ColorConverter.ConvertFromString(color))));
 
         var disk = new Grid { Margin = new Thickness(0, 4, 0, 0) };
         disk.Children.Add(Ui.Text("Disk Space", "Body", 14, "DiskBrush", weight: FontWeights.SemiBold));
@@ -216,7 +216,7 @@ public sealed class SystemOverviewWidget : DesktopWidget
             _diskBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(used / total, GridUnitType.Star) });
             _diskBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - used / total, GridUnitType.Star) });
             _diskBar.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = Ui.B("DiskBrush"), Effect = (Effect)FindResource("SoftGlow") });
-            var rest = new Border { CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Color.FromArgb(0x33, 0x20, 0x4A, 0x80)) };
+            var rest = new Border { CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Th.T(Color.FromArgb(0x33, 0x20, 0x4A, 0x80))) };
             Grid.SetColumn(rest, 1);
             _diskBar.Children.Add(rest);
         }
@@ -267,7 +267,7 @@ public sealed class VoiceWave : FrameworkElement
     {
         double w = ActualWidth, h = ActualHeight, mid = h / 2;
         int n = (int)(w / 5);
-        var color = Color.FromRgb(0x4F, 0xC3, 0xFF);
+        var color = Th.T(Color.FromRgb(0x4F, 0xC3, 0xFF));
         for (int i = 0; i < n; i++)
         {
             double x = i * 5 + 2, f = i / (double)n;
@@ -275,7 +275,7 @@ public sealed class VoiceWave : FrameworkElement
             double amp = (0.12 + 0.88 * _energy) * env * (0.55 + 0.45 * Math.Sin(_t * 6 + i * 0.55) * Math.Sin(_t * 2.3 + i * 0.17));
             double bh = Math.Max(2, Math.Abs(amp) * h * 0.9);
             var a = (byte)(90 + 165 * env);
-            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(a, color.R, color.G, color.B)), null, new Rect(x, mid - bh / 2, 2.4, bh), 1.2, 1.2);
+            dc.DrawRoundedRectangle(new SolidColorBrush(Th.T(Color.FromArgb(a, color.R, color.G, color.B))), null, new Rect(x, mid - bh / 2, 2.4, bh), 1.2, 1.2);
         }
     }
 }

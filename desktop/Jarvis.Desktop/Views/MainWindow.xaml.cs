@@ -1,3 +1,4 @@
+using Jarvis.Desktop.Controls;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -22,6 +23,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Th.TintTree(this);  // the colours written in the XAML follow the theme
         foreach (var (key, title, glyph) in Sections)
         {
             var rb = new RadioButton { Content = title, Tag = glyph, Style = (Style)FindResource("NavItem"), GroupName = "nav" };

@@ -224,6 +224,15 @@ public static class Shell
 
     public static void SetOnline(bool online, string text) => OnlineChanged?.Invoke(online, text);
 
+    /// <summary>Closes JARVIS and starts it again (to apply a new theme).</summary>
+    public static void Restart()
+    {
+        var exe = Environment.ProcessPath;
+        if (exe is null) return;
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, $"--after {Environment.ProcessId}") { UseShellExecute = false });
+        Exit();
+    }
+
     public static void Exit()
     {
         Exiting = true;
@@ -363,9 +372,9 @@ public sealed class DockWindow : Window
         Top = y > int.MinValue && y > SystemParameters.VirtualScreenTop - Size / 2 && y < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - Size / 2 ? y : area.Top + 20;
 
         var glow = new RadialGradientBrush();
-        glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x70, 0x2A, 0xA8, 0xFF), 0));
-        glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x28, 0x1E, 0x7C, 0xFF), 0.55));
-        glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x1E, 0x7C, 0xFF), 1));
+        glow.GradientStops.Add(new GradientStop(Th.T(Color.FromArgb(0x70, 0x2A, 0xA8, 0xFF)), 0));
+        glow.GradientStops.Add(new GradientStop(Th.T(Color.FromArgb(0x28, 0x1E, 0x7C, 0xFF)), 0.55));
+        glow.GradientStops.Add(new GradientStop(Th.T(Color.FromArgb(0x00, 0x1E, 0x7C, 0xFF)), 1));
         _halo.Fill = glow;
         _halo.RenderTransform = _haloScale;
         Place(_halo, Center - 125, Center - 125);
@@ -380,7 +389,7 @@ public sealed class DockWindow : Window
         LayoutRing();
 
         // the reactor and an invisible disc behind it that catches clicks between its rings
-        var hit = new System.Windows.Shapes.Ellipse { Width = CoreSize - 16, Height = CoreSize - 16, Fill = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)), Cursor = Cursors.Hand };
+        var hit = new System.Windows.Shapes.Ellipse { Width = CoreSize - 16, Height = CoreSize - 16, Fill = new SolidColorBrush(Th.T(Color.FromArgb(1, 0, 0, 0))), Cursor = Cursors.Hand };
         Place(hit, Center - (CoreSize - 16) / 2, Center - (CoreSize - 16) / 2);
         _core.IsHitTestVisible = false;
         Place(_core, Center - CoreSize / 2, Center - CoreSize / 2);
@@ -480,10 +489,10 @@ public sealed class DockWindow : Window
 
     private static void Light(Button b, bool open)
     {
-        b.Background = new SolidColorBrush(open ? Color.FromArgb(0xE0, 0x1F, 0x8C, 0xFF) : Color.FromArgb(0xD8, 0x07, 0x16, 0x30));
-        b.BorderBrush = new SolidColorBrush(open ? Color.FromRgb(0xBF, 0xE8, 0xFF) : Color.FromArgb(0xC0, 0x38, 0xB6, 0xFF));
-        b.Foreground = open ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x7F, 0xC8, 0xFF));
-        b.Effect = new DropShadowEffect { Color = Color.FromRgb(0x38, 0xB6, 0xFF), BlurRadius = open ? 18 : 10, ShadowDepth = 0, Opacity = open ? 0.95 : 0.6 };
+        b.Background = new SolidColorBrush(open ? Th.T(Color.FromArgb(0xE0, 0x1F, 0x8C, 0xFF)) : Th.T(Color.FromArgb(0xD8, 0x07, 0x16, 0x30)));
+        b.BorderBrush = new SolidColorBrush(open ? Th.T(Color.FromRgb(0xBF, 0xE8, 0xFF)) : Th.T(Color.FromArgb(0xC0, 0x38, 0xB6, 0xFF)));
+        b.Foreground = open ? Brushes.White : new SolidColorBrush(Th.T(Color.FromRgb(0x7F, 0xC8, 0xFF)));
+        b.Effect = new DropShadowEffect { Color = Th.T(Color.FromRgb(0x38, 0xB6, 0xFF)), BlurRadius = open ? 18 : 10, ShadowDepth = 0, Opacity = open ? 0.95 : 0.6 };
     }
 
     /// <summary>Fans the module ring out of the reactor (or folds it back in).</summary>
@@ -593,7 +602,7 @@ public sealed class DockWindow : Window
         if (calm) { power = Math.Max(power, 0.85); halo = 1; }
         _core.Speed = speed;
         _core.Power = power;
-        _core.Color = _online ? Color.FromRgb(0x45, 0xC8, 0xFF) : Color.FromRgb(0xFF, 0x6A, 0x6A);
+        _core.Color = _online ? Th.T(Color.FromRgb(0x45, 0xC8, 0xFF)) : Th.T(Color.FromRgb(0xFF, 0x6A, 0x6A));
         _haloScale.ScaleX = _haloScale.ScaleY = halo;
         _halo.Opacity = Math.Clamp(0.55 + 0.45 * (power - 0.75) / 0.45, 0.3, 1);
         var show = _t < _statusUntil ? 1.0 : 0.0;

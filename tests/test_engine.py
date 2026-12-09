@@ -157,3 +157,13 @@ async def test_reading_the_switch_does_not_announce_a_change(services):
     assert not [m for m in lines(out) if m.get("event") == "changed"]  # no refresh loop
     await call(e, out, "pc.full_control", {"on": True}, rid=2)
     assert [m for m in lines(out) if m.get("event") == "changed"]
+
+
+async def test_model_roles(services):
+    e, out = make(services)
+    r = (await call(e, out, "models.list"))["result"]
+    assert r["coder"] == "qwen2.5-coder:7b" and r["vision"] == "gemma4:e4b"
+    bad = await call(e, out, "models.set_role", {"role": "coder", "name": "nope:1b"}, rid=2)
+    assert "error" in bad
+    bad = await call(e, out, "models.set_role", {"role": "boss", "name": "x"}, rid=3)
+    assert "error" in bad

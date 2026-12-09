@@ -11,7 +11,7 @@ public sealed class Reactor : FrameworkElement
 {
     public static readonly DependencyProperty ColorProperty = DependencyProperty.Register(
         nameof(Color), typeof(Color), typeof(Reactor),
-        new FrameworkPropertyMetadata(Color.FromRgb(0x45, 0xC8, 0xFF), FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(Th.T(Color.FromRgb(0x45, 0xC8, 0xFF)), FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty SpeedProperty = DependencyProperty.Register(
         nameof(Speed), typeof(double), typeof(Reactor), new PropertyMetadata(1.0));
     public static readonly DependencyProperty ProgressProperty = DependencyProperty.Register(
@@ -85,7 +85,7 @@ public sealed class Reactor : FrameworkElement
         var halo = new RadialGradientBrush();
         halo.GradientStops.Add(new GradientStop(A(0.42), 0));
         halo.GradientStops.Add(new GradientStop(A(0.12), 0.55));
-        halo.GradientStops.Add(new GradientStop(Color.FromArgb(0, Color.R, Color.G, Color.B), 1));
+        halo.GradientStops.Add(new GradientStop(Th.T(Color.FromArgb(0, Color.R, Color.G, Color.B)), 1));
         dc.DrawEllipse(halo, null, c, 170 * s, 170 * s);
 
         // outer tick ring
@@ -144,7 +144,7 @@ public sealed class Reactor : FrameworkElement
         core.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(255 * Power), 255, 255, 255), 0));
         core.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(230 * Power * pulse), 170, 235, 255), 0.3));
         core.GradientStops.Add(new GradientStop(A(0.75 * pulse), 0.6));
-        core.GradientStops.Add(new GradientStop(Color.FromArgb(0, Color.R, Color.G, Color.B), 1));
+        core.GradientStops.Add(new GradientStop(Th.T(Color.FromArgb(0, Color.R, Color.G, Color.B)), 1));
         dc.DrawEllipse(core, null, c, 54 * s, 54 * s);
         dc.DrawEllipse(null, P(0.95, Math.Max(1, 2 * s)), c, 34 * s, 34 * s);
         dc.DrawEllipse(null, P(0.5, Math.Max(0.8, 1 * s)), c, 44 * s, 44 * s);

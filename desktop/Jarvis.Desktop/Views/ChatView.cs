@@ -139,7 +139,7 @@ public sealed class ChatView : UserControl
             {
                 Content = st, Style = (Style)FindResource("GlowButton"), HorizontalContentAlignment = HorizontalAlignment.Left,
                 Margin = new Thickness(0, 0, 4, 6), Padding = new Thickness(12, 8, 12, 8),
-                Background = id == _cid ? new SolidColorBrush(Color.FromArgb(0xCC, 0x15, 0x50, 0xB8)) : (Brush)FindResource("Panel"),
+                Background = id == _cid ? new SolidColorBrush(Th.T(Color.FromArgb(0xCC, 0x15, 0x50, 0xB8))) : (Brush)FindResource("Panel"),
             };
             b.Click += async (_, _) => await Open(id, title);
             _convs.Children.Add(b);
@@ -180,8 +180,8 @@ public sealed class ChatView : UserControl
         {
             Child = body, Padding = new Thickness(14, 10, 14, 10), MaxWidth = 640,
             CornerRadius = mine ? new CornerRadius(12, 12, 2, 12) : new CornerRadius(12, 12, 12, 2),
-            Background = mine ? (Brush)FindResource("PrimaryFill") : new SolidColorBrush(Color.FromArgb(0xD0, 0x0A, 0x1A, 0x36)),
-            BorderBrush = mine ? new SolidColorBrush(Color.FromArgb(0x90, 0x4F, 0xC3, 0xFF)) : (Brush)FindResource("Edge"),
+            Background = mine ? (Brush)FindResource("PrimaryFill") : new SolidColorBrush(Th.T(Color.FromArgb(0xD0, 0x0A, 0x1A, 0x36))),
+            BorderBrush = mine ? new SolidColorBrush(Th.T(Color.FromArgb(0x90, 0x4F, 0xC3, 0xFF))) : (Brush)FindResource("Edge"),
             BorderThickness = new Thickness(1), HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
             Margin = new Thickness(mine ? 80 : 0, 6, mine ? 0 : 80, 6),
         };

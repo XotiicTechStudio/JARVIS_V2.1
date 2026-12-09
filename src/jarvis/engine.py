@@ -106,7 +106,7 @@ def _int(params: dict[str, Any], key: str, default: int | None = None) -> int:
 
 # Methods that change something the UI shows: after each, a "changed" event goes out.
 CHANGES = frozenset({
-    "chat.set_style", "chat.new", "chat.delete", "models.set", "models.set_fun",
+    "chat.set_style", "chat.new", "chat.delete", "models.set", "models.set_fun", "models.set_role",
     "models.refresh", "memory.add", "memory.delete", "voice.set", "game.set",
     "approvals.decide", "notifications.read_all",
 })
@@ -131,6 +131,7 @@ class Engine:
             "models.list": self.models_list,
             "models.set": self.models_set,
             "models.set_fun": self.models_set_fun,
+            "models.set_role": self.models_set_role,
             "models.refresh": self.models_refresh,
             "models.pull": self.models_pull,
             "setup.scan": self.setup_scan,
@@ -311,7 +312,14 @@ class Engine:
 
     async def models_list(self, p: dict[str, Any]) -> dict[str, Any]:
         r = self.s.models
-        return {"main": r.model, "fun": r.fun_model, "online": r.status.online,
+        from jarvis.services import CODER_PREF, VISION_MODEL, VISION_PREF
+        from jarvis.tools.code import CODER_MODEL
+
+        coder = await self.s.prefs.get(CODER_PREF, CODER_MODEL)
+        vision = await self.s.prefs.get(VISION_PREF, VISION_MODEL)
+        return {"main": r.model, "fun": r.fun_model, "coder": coder, "vision": vision,
+                "coder_ok": r.installed(coder), "vision_ok": r.installed(vision),
+                "online": r.status.online,
                 "error": r.status.error, "version": r.status.version,
                 "installed": [to_json(m) for m in r.models]}
 
@@ -382,6 +390,20 @@ class Engine:
     async def models_set(self, p: dict[str, Any]) -> dict[str, Any]:
         await self.s.models.set_model(USER, _str(p, "name", 200))
         self.spawn(self.warm_brain())
+        return await self.models_list(p)
+
+    async def models_set_role(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Which installed model does coding or looks at the screen (user only)."""
+        from jarvis.services import CODER_PREF, VISION_PREF
+
+        role, name = _str(p, "role", 20), _str(p, "name", 200)
+        key = {"coder": CODER_PREF, "vision": VISION_PREF}.get(role)
+        if key is None:
+            raise BadRequest("role must be coder or vision")
+        if not self.s.models.installed(name):
+            raise BadRequest(f"{name} is not installed")
+        await self.s.prefs.set(key, name)
+        await self.s.audit.record(USER, "models.set_role", "ok", {"role": role, "model": name})
         return await self.models_list(p)
 
     async def models_set_fun(self, p: dict[str, Any]) -> dict[str, Any]:

@@ -79,10 +79,10 @@ public sealed class OrbWindow : Window
         {
             var b = new Button
             {
-                Content = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(0x9F, 0xDD, 0xFF)) },
+                Content = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 13, Foreground = new SolidColorBrush(Th.T(Color.FromRgb(0x9F, 0xDD, 0xFF))) },
                 ToolTip = tip, Width = 28, Height = 28, Margin = new Thickness(2, 3, 2, 3), Cursor = Cursors.Hand,
-                Background = new SolidColorBrush(Color.FromArgb(190, 4, 16, 34)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(0x90, 0x38, 0xB6, 0xFF)), BorderThickness = new Thickness(1),
+                Background = new SolidColorBrush(Th.T(Color.FromArgb(190, 4, 16, 34))),
+                BorderBrush = new SolidColorBrush(Th.T(Color.FromArgb(0x90, 0x38, 0xB6, 0xFF))), BorderThickness = new Thickness(1),
             };
             b.Template = RoundTemplate();
             b.Click += (_, _) => act();
@@ -214,11 +214,11 @@ public sealed class OrbVisual : Grid
     private TimeSpan _last;
     private readonly GlowReactor _core = new() { IsHitTestVisible = false };
     private readonly System.Windows.Shapes.Ellipse _halo = new() { IsHitTestVisible = false };
-    private readonly System.Windows.Shapes.Ellipse _hit = new() { Fill = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) };
+    private readonly System.Windows.Shapes.Ellipse _hit = new() { Fill = new SolidColorBrush(Th.T(Color.FromArgb(1, 0, 0, 0))) };
     private readonly ScaleTransform _haloScale = new(1, 1);
     private readonly TextBlock _status = new() { Foreground = Brushes.White, FontSize = 11.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Border _statusBox;
-    private readonly TextBlock _ear = new() { Foreground = new SolidColorBrush(Color.FromRgb(0x9F, 0xE8, 0xB0)), FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+    private readonly TextBlock _ear = new() { Foreground = new SolidColorBrush(Th.T(Color.FromRgb(0x9F, 0xE8, 0xB0))), FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
 
     /// <summary>The Discord ear readout under the status: device and a words-only level.</summary>
     public void SetEar(bool on, double level, string device)
@@ -234,9 +234,9 @@ public sealed class OrbVisual : Grid
         RowDefinitions.Add(new RowDefinition());
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) });
         var glow = new RadialGradientBrush();
-        glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x70, 0x2A, 0xA8, 0xFF), 0));
-        glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x28, 0x1E, 0x7C, 0xFF), 0.55));
-        glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x1E, 0x7C, 0xFF), 1));
+        glow.GradientStops.Add(new GradientStop(Th.T(Color.FromArgb(0x70, 0x2A, 0xA8, 0xFF)), 0));
+        glow.GradientStops.Add(new GradientStop(Th.T(Color.FromArgb(0x28, 0x1E, 0x7C, 0xFF)), 0.55));
+        glow.GradientStops.Add(new GradientStop(Th.T(Color.FromArgb(0x00, 0x1E, 0x7C, 0xFF)), 1));
         _halo.Fill = glow;
         _halo.RenderTransform = _haloScale;
         _halo.RenderTransformOrigin = new Point(0.5, 0.5);
@@ -249,9 +249,9 @@ public sealed class OrbVisual : Grid
         Children.Add(_stage);
         _statusBox = new Border
         {
-            Child = _status, Background = new SolidColorBrush(Color.FromArgb(160, 2, 10, 24)), CornerRadius = new CornerRadius(9),
+            Child = _status, Background = new SolidColorBrush(Th.T(Color.FromArgb(160, 2, 10, 24))), CornerRadius = new CornerRadius(9),
             Padding = new Thickness(9, 2, 9, 3), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x60, 0x38, 0xB6, 0xFF)), BorderThickness = new Thickness(1), IsHitTestVisible = false,
+            BorderBrush = new SolidColorBrush(Th.T(Color.FromArgb(0x60, 0x38, 0xB6, 0xFF))), BorderThickness = new Thickness(1), IsHitTestVisible = false,
         };
         var under = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
         under.Children.Add(_statusBox);
@@ -307,7 +307,7 @@ public sealed class OrbVisual : Grid
         if (Reactor.ReducedMotion) { power = Math.Max(power, 0.85); halo = 1; }
         _core.Speed = speed;
         _core.Power = power;
-        _core.Color = Problem ? Color.FromRgb(0xFF, 0x6A, 0x6A) : Color.FromRgb(0x45, 0xC8, 0xFF);
+        _core.Color = Problem ? Th.T(Color.FromRgb(0xFF, 0x6A, 0x6A)) : Th.T(Color.FromRgb(0x45, 0xC8, 0xFF));
         _haloScale.ScaleX = _haloScale.ScaleY = halo;
         _halo.Opacity = Math.Clamp(0.55 + 0.45 * (power - 0.75) / 0.45, 0.3, 1);
     }

@@ -1,3 +1,4 @@
+using Jarvis.Desktop.Controls;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
@@ -22,6 +23,7 @@ public partial class HomeView : UserControl
     public HomeView()
     {
         InitializeComponent();
+        Th.TintTree(this);  // the colours written in the XAML follow the theme
         foreach (var (glyph, title, sub, key) in new[]
                  {
                      ("", "Open Chat", "Talk to JARVIS", "chat"), ("", "Agent HQ", "Manage agents", "agents"),
@@ -101,7 +103,7 @@ public partial class HomeView : UserControl
             var badge = new Border
             {
                 Width = 26, Height = 26, CornerRadius = new CornerRadius(6),
-                Background = new SolidColorBrush(Color.FromArgb(0x55, 0x1F, 0x78, 0xF0)),
+                Background = new SolidColorBrush(Th.T(Color.FromArgb(0x55, 0x1F, 0x78, 0xF0))),
                 Child = new TextBlock { Text = Glyph(r["action"]?.ToString() ?? ""), Style = (Style)FindResource("Icon"), FontSize = 13, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center },
             };
             var text = new TextBlock { Text = Describe(r), Style = (Style)FindResource("Body"), Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -184,7 +186,7 @@ public partial class HomeView : UserControl
         var brush = (SolidColorBrush)FindResource(brushKey);
         StateText.Text = text;
         Core.Speed = speed;
-        Core.Color = state is "warning" or "error" ? brush.Color : Color.FromRgb(0x38, 0xB6, 0xFF);
+        Core.Color = state is "warning" or "error" ? brush.Color : Th.T(Color.FromRgb(0x38, 0xB6, 0xFF));
         JarvisState.Text = state == "idle" ? "Online" : text;
         JarvisState.Foreground = brush;
         JarvisDot.Fill = brush;

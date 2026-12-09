@@ -26,6 +26,11 @@ public partial class App : Application
             Log("UI error: " + ex.Exception);
             ex.Handled = true;
         };
+        var waitFor = Array.IndexOf(e.Args, "--after");  // a restart: let the old copy close first
+        if (waitFor >= 0 && waitFor + 1 < e.Args.Length && int.TryParse(e.Args[waitFor + 1], out var oldPid))
+        {
+            try { System.Diagnostics.Process.GetProcessById(oldPid).WaitForExit(20000); } catch (ArgumentException) { }
+        }
         if (!e.Args.Contains("--snapshot") && !ClaimSingleInstance())
         {
             Shutdown(); // JARVIS already runs: it was asked to show the reactor
@@ -44,6 +49,8 @@ public partial class App : Application
         var snap = Array.IndexOf(e.Args, "--snapshot");
         if (snap >= 0 && snap + 1 < e.Args.Length) Snapshot.Folder = e.Args[snap + 1];
         Prefs = Prefs.Load(home);
+        Th.Load();                // the colour theme (crimson by default), before any window
+        Th.ApplyThemeFile(Resources);
         Reactor.ReducedMotion = Prefs.ReducedMotion;
         Engine = new EngineClient(home) { Quiet = Snapshot.Folder is not null };
         Engine.EventReceived += OnEngineEvent;
