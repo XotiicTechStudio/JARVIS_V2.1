@@ -387,18 +387,52 @@ def test_pc_ear_hears_words_over_game_noise(monkeypatch: pytest.MonkeyPatch,
         assert theirs == [] and max(levels) == 0   # game noise alone: no words, no level
 
 
-async def test_pc_requests_are_dropped_while_busy(tmp_path) -> None:
+async def test_anyone_in_the_call_can_cut_him_off(tmp_path) -> None:
+    """A new "Jarvis ..." from the call stops the answer in progress (even while he is still
+    thinking) and he answers the new one."""
+    import asyncio
+
     from jarvis.voice.service import VoiceService
 
+    started: list[str] = []
+    finished: list[str] = []
+
+    async def cmd(text: str, guest: str = ""):
+        started.append(text)
+        await asyncio.sleep(0.5 if text == "first" else 0)
+        finished.append(text)
+        yield ""
+
+    v = VoiceService(tmp_path, lambda n, d: None, cmd)
+    first = asyncio.create_task(v._handle("first", from_pc=True))
+    await asyncio.sleep(0.1)
+    await v._handle("second", from_pc=True)
+    await first
+    assert started == ["first", "second"] and finished == ["second"]
+
+
+async def test_too_many_people_talking(tmp_path) -> None:
+    from jarvis.voice.service import CROWD_COUNT, VoiceService
+
     events: list[tuple[str, object]] = []
+    said: list[str] = []
 
     async def cmd(text: str, guest: str = ""):
         yield ""
 
     v = VoiceService(tmp_path, lambda n, d: events.append((n, d)), cmd)
-    v._busy = True
-    await v._handle("open notepad", from_pc=True)
-    assert ("voice.heard", {"text": "open notepad", "source": "pc", "skipped": True}) in events
+
+    async def say(text: str, force: bool = False) -> bool:
+        said.append(text)
+        return True
+
+    v.say = say  # type: ignore[method-assign]
+    for i in range(CROWD_COUNT):
+        v._busy = True
+        await v._handle(f"request {i}", from_pc=True)
+    assert any("one at a time" in t.lower() for t in said)
+    assert ("voice.heard", {"text": f"request {CROWD_COUNT - 1}", "source": "pc",
+                            "skipped": True}) in events
 
 
 @needs_models

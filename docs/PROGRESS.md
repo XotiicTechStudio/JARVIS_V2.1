@@ -159,3 +159,9 @@
   - the call ear records every output device and mixes them (Bluetooth hands-free output included when present), rescanning every 5 s.
 - Follow-up window 10 s -> 5 s (user's request), and the texts in the UI.
 - Tests: 204 pass.
+
+## 2026-12-09 (late): calls back to "just say Jarvis"
+- User: the remembering/introductions broke calls. Removed from the call flow: no "my name is" parsing, no name labels, no people list in prompts, no remember/recall tools for guests. (The people table and its code stay, unused, so nothing is lost.)
+- Anyone in the call who says "Jarvis" now cuts off the answer in progress, while he's thinking or talking, and gets theirs answered.
+- If 3+ call interruptions come within 6 s he says "Too many people talking at once. One at a time, please." (at most every 10 s) and drops them.
+- Tests: 205 pass.

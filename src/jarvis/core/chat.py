@@ -309,7 +309,7 @@ class ChatService:
                     "mention or continue the earlier topic.\n" + note).strip()
         style = await self.styles()
         remembered = await self.memory.relevant(query) if self.memory else []
-        known = await self.people.prompt_block() if self.people is not None else ""
+        known = ""  # people memory is kept but not put in prompts (it confused him in calls)
         parts = (prompt_block(remembered), known, variety_note(history), note)
         extra = "\n\n".join(p for p in parts if p)
         msgs: list[dict[str, Any]] = [
@@ -356,11 +356,6 @@ class ChatService:
                     "about the user.")
         else:
             note = ""
-        if guest:
-            note += (" If they introduce themselves or tell you about themselves (name, online "
-                     "name, what they like, how they talk), save it with remember_person. "
-                     "Several people may share the call: if you can't tell who is talking, "
-                     "it's fine to ask.")
         fact = None if guest else parse_remember(text)
         if fact and self.memory is not None:
             try:
@@ -375,9 +370,7 @@ class ChatService:
         status, tokens, tps = "stopped", None, None
         allowed: set[str] | None = None
         if guest and self.tools is not None:
-            # everyone in a call may introduce themselves; PC tools only if the user allows
-            allowed = (self.tools.guest_names() if guest_tools else set()) | (
-                {"remember_person", "recall_person"} & set(self.tools.tools))
+            allowed = self.tools.guest_names() if guest_tools else set()
         schemas = ((self.tools.schemas(allowed) or None)
                    if self.tools and self.tools.tools else None)
         think = wants_thinking(text, voice) and await self.thinking_on()

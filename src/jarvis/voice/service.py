@@ -6,6 +6,8 @@ import asyncio
 import datetime as dt
 import logging
 import re
+import time
+from collections import deque
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
@@ -13,6 +15,9 @@ from jarvis.ui import uiprefs
 from jarvis.voice import assets
 from jarvis.voice.listener import Listener
 from jarvis.voice.tts import Speaker
+
+CROWD_WINDOW_S = 6.0  # this many call interruptions in this window = too many talking
+CROWD_COUNT = 3
 
 log = logging.getLogger(__name__)
 PC_GUEST = ("someone in a voice call heard through the PC's speakers (probably one of the "
@@ -61,6 +66,9 @@ class VoiceService:
         self.state = "off"
         self._loop: asyncio.AbstractEventLoop | None = None
         self._busy = False
+        self._current: asyncio.Task[None] | None = None
+        self._crowd: deque[float] = deque(maxlen=10)
+        self._crowd_said = 0.0
         self._speak_lock = asyncio.Lock()
         self.listener = Listener(self.dir, self._state_from_thread, self._heard_from_thread,
                                  self._interrupt_from_thread, self._heard_pc_from_thread,
@@ -258,20 +266,45 @@ class VoiceService:
                                              self._loop)
 
     async def _handle(self, text: str, from_pc: bool = False, urgent: bool = False) -> None:
-        if urgent:  # it cut him off: wait for the stopped answer to wind down, don't drop it
-            for _ in range(150):
-                if not self._busy:
-                    break
-                await asyncio.sleep(0.1)
-        if from_pc and self._busy:  # a crowd spamming "Jarvis": one request at a time
-            log.info("PC request dropped while busy: %r", text[:60])
-            self.emit("voice.heard", {"text": text, "source": "pc", "skipped": True})
-            return
+        """Runs one spoken request. Anyone in the call who says "Jarvis" cuts off the current
+        answer (thinking or talking) and gets theirs instead; if several people keep doing that
+        at once, he says so and waits for one at a time."""
+        if from_pc and self._busy:
+            now = time.monotonic()
+            self._crowd.append(now)
+            if sum(now - t < CROWD_WINDOW_S for t in self._crowd) >= CROWD_COUNT:
+                log.info("too many people talking: %r dropped", text[:60])
+                self.emit("voice.heard", {"text": text, "source": "pc", "skipped": True})
+                if now - self._crowd_said > 10:
+                    self._crowd_said = now
+                    await self._cut_off()
+                    await self.say("Too many people talking at once. One at a time, please.",
+                                   force=True)
+                return
+            await self._cut_off()
+        elif urgent:
+            await self._cut_off()
         self._busy = True
+        self._current = asyncio.current_task()
         try:
             await self._handle_now(text, from_pc)
+        except asyncio.CancelledError:
+            log.info("request cut off by a newer one")
         finally:
+            self._current = None
             self._busy = False
+
+    async def _cut_off(self) -> None:
+        """Stops the answer in progress (speech and thinking) and waits for it to wind down."""
+        self.speaker.stop()
+        task = self._current
+        if task is None or task is asyncio.current_task():
+            return
+        task.cancel()
+        for _ in range(50):
+            if not self._busy:
+                break
+            await asyncio.sleep(0.1)
 
     async def _handle_now(self, text: str, from_pc: bool) -> None:
         if not text:  # just "Jarvis": answer, then take the request without the name
