@@ -554,7 +554,7 @@ public sealed class DockWindow : Window
         {
             case "awake": Say("Yes, sir?"); break;
             case "hearing": Say("Hearing you…", 15); break;
-            case "follow": Say("Still listening (10 s)…", 10); break;
+            case "follow": Say("Still listening (5 s)…", 5); break;
             case "thinking": Say("Thinking…", 2); break;
             case "error": Say("Microphone problem: " + error, 6); break;
         }

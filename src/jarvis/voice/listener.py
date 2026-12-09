@@ -27,7 +27,7 @@ PREROLL_S = 2.0        # audio kept from before the wake word, so the name is in
 MAX_COMMAND_S = 15.0
 SILENCE_END_S = 1.6    # a pause this long means you've finished (shorter cut people off)
 NO_SPEECH_GIVE_UP_S = 4.0
-FOLLOW_UP_S = 10.0  # after an answer, listen this long for a follow-up without the name
+FOLLOW_UP_S = 5.0   # after an answer, listen this long for a follow-up without the name
 PC_FOLLOW_S = 2.5   # the call: only the rest of the sentence that had "Jarvis" in it
 
 _NAME = re.compile(r"^(.*?)\b(?:hey|okay|ok|hi|yo)?[ ,]*"
@@ -64,7 +64,8 @@ class AutoGain:
             self.floor *= 1.001
         if level > max(self.floor * 3, 120):  # someone is talking
             self.speech = 0.9 * self.speech + 0.1 * level
-        self.gain = self.fixed if self.fixed > 0 else min(8.0, max(1.0, self.TARGET / self.speech))
+        # automatic boost capped at 3x: more also lifts the call leaking out of headphones
+        self.gain = self.fixed if self.fixed > 0 else min(3.0, max(1.0, self.TARGET / self.speech))
         if self.gain == 1.0:
             return block
         return np.clip(block.astype(np.float32) * self.gain, -32768, 32767).astype(np.int16)
@@ -206,13 +207,17 @@ class _Channel:
 
 
 class PcAudio:
-    """What the PC plays (Discord calls, videos...), captured from the default speakers
-    with Windows loopback, as 16 kHz mono blocks. Runs on its own thread."""
+    """What the PC plays (Discord calls, videos...), captured with Windows loopback from EVERY
+    output device and mixed, as 16 kHz mono blocks. All devices because a Bluetooth headset
+    moves call audio to its hands-free output as soon as its mic is in use."""
+
+    RESCAN_S = 5.0
 
     def __init__(self) -> None:
-        self._q: queue.Queue[np.ndarray] = queue.Queue(maxsize=100)
+        self._q: queue.Queue[tuple[str, np.ndarray]] = queue.Queue(maxsize=400)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._pending: dict[str, deque[np.ndarray]] = {}
         self.error: str | None = None
         self.device = ""
 
@@ -226,56 +231,83 @@ class PcAudio:
             self._thread.join(timeout=2)
 
     def drain(self) -> list[np.ndarray]:
-        out = []
+        """Blocks so far, devices mixed together."""
         while True:
             try:
-                out.append(self._q.get_nowait())
+                name, block = self._q.get_nowait()
             except queue.Empty:
+                break
+            self._pending.setdefault(name, deque(maxlen=100)).append(block)
+        out: list[np.ndarray] = []
+        while True:
+            ready = [d.popleft() for d in self._pending.values() if d]
+            if not ready:
                 return out
+            mix = np.sum([b.astype(np.int32) for b in ready], axis=0)
+            out.append(np.clip(mix, -32768, 32767).astype(np.int16))
 
     def _run(self) -> None:
+        """Keeps one capture thread per output device; rescans for new/removed devices."""
         try:
-            import ctypes
-            import sys
+            import time
 
-            if "soundcard" in sys.modules:
-                # soundcard sets up Windows audio (COM) only for the thread that first imports
-                # it; a later thread must do it itself. Doing it before that first import makes
-                # soundcard fail ("Error 0x100000001"), so only here.
-                with contextlib.suppress(Exception):
-                    ctypes.windll.ole32.CoInitializeEx(None, 0)  # type: ignore[attr-defined]
+            self._com()
             import soundcard as sc
 
-            while not self._stop.is_set():  # reopens when the default output changes
-                spk = sc.default_speaker()
-                self.device = str(spk.name)
-                self._capture(sc, spk)
+            workers: dict[str, tuple[threading.Event, threading.Thread]] = {}
+            while not self._stop.is_set():
+                names = {str(spk.name) for spk in sc.all_speakers()}
+                self.device = ", ".join(sorted(names))[:120]
+                for gone in set(workers) - names:
+                    workers.pop(gone)[0].set()
+                for name in names - set(workers):
+                    stop = threading.Event()
+                    t = threading.Thread(target=self._capture, args=(name, stop),
+                                         name="jarvis-pc-audio-dev", daemon=True)
+                    t.start()
+                    workers[name] = (stop, t)
+                time.sleep(self.RESCAN_S)
+            for stop, _t in workers.values():
+                stop.set()
         except Exception as exc:
             self.error = str(exc)
 
-    def _capture(self, sc: Any, spk: Any) -> None:
-        import time
+    @staticmethod
+    def _com() -> None:
+        import ctypes
+        import sys
+
+        if "soundcard" in sys.modules:
+            # soundcard sets up Windows audio (COM) only for the thread that first imports
+            # it; a later thread must do it itself. Doing it before that first import makes
+            # soundcard fail ("Error 0x100000001"), so only here.
+            with contextlib.suppress(Exception):
+                ctypes.windll.ole32.CoInitializeEx(None, 0)  # type: ignore[attr-defined]
+
+    def _capture(self, name: str, stop: threading.Event) -> None:
         import warnings
 
-        loop = sc.get_microphone(id=str(spk.name), include_loopback=True)
-        check = time.monotonic() + 5
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")  # "data discontinuity" while nothing plays
-            with loop.recorder(samplerate=RATE, channels=1, blocksize=BLOCK) as rec:
-                while not self._stop.is_set():
-                    if time.monotonic() > check:  # headphones <-> speakers: follow it
-                        check = time.monotonic() + 5
-                        if str(sc.default_speaker().name) != self.device:
-                            log.info("PC audio: output device changed")
-                            return
-                    data = rec.record(numframes=BLOCK)
-                    block = (np.clip(data[:, 0], -1, 1) * 32767).astype(np.int16)
-                    try:
-                        self._q.put_nowait(block)
-                    except queue.Full:  # busy transcribing: drop the oldest audio
-                        with contextlib.suppress(queue.Empty):
-                            self._q.get_nowait()
-                        self._q.put_nowait(block)
+        try:
+            self._com()
+            import soundcard as sc
+
+            loop = sc.get_microphone(id=name, include_loopback=True)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # "data discontinuity" while nothing plays
+                with loop.recorder(samplerate=RATE, channels=1, blocksize=BLOCK) as rec:
+                    while not stop.is_set() and not self._stop.is_set():
+                        data = rec.record(numframes=BLOCK)
+                        block = (np.clip(data[:, 0], -1, 1) * 32767).astype(np.int16)
+                        if not np.any(block):
+                            continue  # silent device: don't hold the mix back
+                        try:
+                            self._q.put_nowait((name, block))
+                        except queue.Full:
+                            with contextlib.suppress(queue.Empty):
+                                self._q.get_nowait()
+                            self._q.put_nowait((name, block))
+        except Exception as exc:
+            log.info("PC audio: %s not captured (%s)", name, exc)
 
 
 class Listener:
@@ -301,7 +333,10 @@ class Listener:
         self.barge = threading.Event()
         self._stop = threading.Event()
         self.echo = EchoRef()   # what he said, to take his voice out of the call audio
-        self.gain = AutoGain()  # your mic only (the call's audio is already loud)
+        self.gain = AutoGain()
+        # the call audio of the last 30 s (memory only): a "mic" request whose words were just
+        # playing in the call leaked from the headphones into the mic, so it's not the user
+        self._recent_pc: deque[tuple[float, np.ndarray]] = deque(maxlen=int(30 * RATE / BLOCK))
         self.muted = threading.Event()  # set while JARVIS speaks, so he doesn't hear himself
         self._follow = threading.Event()  # listen for a request without the name next
         self._thread: threading.Thread | None = None
@@ -344,6 +379,8 @@ class Listener:
 
     def _run(self) -> None:
         try:
+            import time
+
             import sounddevice as sd
 
             mic_ch = _Channel("mic", self._wake_model())
@@ -370,6 +407,7 @@ class Listener:
                             log.warning("PC audio stopped: %s", pc.error)
                             self.hear_pc.clear()
                         for block in pc.drain():
+                            self._recent_pc.append((time.monotonic(), block))
                             self._step(pc_ch, block)
                             if pc_ch.since_speech == 0.0:  # count words only, not game noise
                                 peak = max(peak, rms(block))
@@ -422,7 +460,7 @@ class Listener:
         if ch.recorder is None:
             if follow_flag.is_set():
                 follow_flag.clear()
-                # you get 10 s for more; the call only gets to finish the same sentence, so
+                # you get 5 s for more; the call only gets to finish the same sentence, so
                 # every request from the call has "Jarvis" in it
                 ch.recorder = CommandRecorder(ch.floor, is_speech=ch.speech,
                                               give_up_s=FOLLOW_UP_S if ch.name == "mic"
@@ -430,7 +468,7 @@ class Listener:
                 ch.sure = ch.follow = True
                 ch.recorder.add(block)
                 if ch.name == "mic":
-                    self.on_state("follow")  # 10 s for more, no name needed; then standby
+                    self.on_state("follow")  # 5 s for more, no name needed; then standby
                 return
             ch.floor = 0.98 * ch.floor + 0.02 * rms(block)
             ch.pre.append(block)
@@ -508,8 +546,31 @@ class Listener:
             if sure:
                 self.on_state("listening")
             return  # not for JARVIS: stay quiet
+        if source == "mic" and self._leaked_from_call(text, len(rec.audio()) / RATE):
+            log.info("mic request was the call leaking into the mic: treated as a call guest")
+            source = "pc"
         if source == "pc":
             if self.on_heard_pc is not None:
                 self.on_heard_pc(request)
             return
         self.on_heard(request)
+
+    def _leaked_from_call(self, text: str, seconds: float) -> bool:
+        """True when the same words were playing in the call while the mic heard them."""
+        import time
+
+        if not self._recent_pc:
+            return False
+        end = time.monotonic()
+        blocks = [b for t, b in list(self._recent_pc) if end - seconds - 1.0 <= t <= end + 0.2]
+        if not blocks:
+            return False
+        audio = np.concatenate(blocks)
+        if rms(audio) < 120:  # the call was quiet then
+            return False
+        call = set(re.findall(r"[a-z']+", self.transcribe(audio.astype(np.float32) / 32768.0)
+                              .lower()))
+        said = [w for w in re.findall(r"[a-z']+", text.lower()) if w not in ("jarvis",)]
+        if len(said) < 2:
+            return False
+        return sum(w in call for w in said) / len(said) >= 0.5

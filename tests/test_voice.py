@@ -509,3 +509,27 @@ def test_friend_is_heard_over_his_own_voice() -> None:
         time.monotonic = real_mono  # type: ignore[assignment]
     assert got and got[0] == "stop"
     assert [str(t).lower().strip(" .?!,") for t in got[1:]] == ["what time is it"]
+
+
+@needs_models
+def test_call_leaking_into_the_mic_is_not_the_user() -> None:
+    """Headphones leak call audio into a headset mic. If the words the mic heard were just
+    playing in the call, it was a friend, not the user: no user powers."""
+    import time
+
+    from jarvis.voice import listener as L
+    from jarvis.voice.tts import Speaker
+
+    sp = Speaker(VOICE)
+    sp.variation = False
+    a, r = sp.synth("Jarvis, open notepad and type hello.")
+    x = np.interp(np.arange(0, len(a), r / RATE), np.arange(len(a)), a)
+    pcm = (x * 32767).astype(np.int16)
+    li = L.Listener(VOICE, lambda s: None, lambda t: None)
+    now = time.monotonic()
+    n = len(pcm) // L.BLOCK
+    for i in range(n):
+        li._recent_pc.append((now - (n - i) * L.BLOCK / RATE, pcm[i * L.BLOCK:(i + 1) * L.BLOCK]))
+    seconds = len(pcm) / RATE
+    assert li._leaked_from_call("Jarvis, open notepad and type hello.", seconds)
+    assert not li._leaked_from_call("Jarvis, what's the weather tomorrow?", seconds)

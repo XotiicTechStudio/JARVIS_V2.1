@@ -189,7 +189,7 @@ public sealed class OrbWindow : Window
         _orb.Status = state switch
         {
             "listening" or "idle" => "Standby: say “Jarvis”",
-            "follow" => "Still listening (10 s)…",
+            "follow" => "Still listening (5 s)…",
             "awake" => "Yes, sir?",
             "hearing" => "Hearing you…",
             "thinking" => "Thinking…",

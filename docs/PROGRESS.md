@@ -151,3 +151,11 @@
 - Theme engine (Controls/Th.cs): every arc-blue colour is moved to the theme's hue; status colours stay. The theme file is recoloured as text and re-parsed at start (styles and templates included); colours set in code go through Th.T; XAML windows get TintTree after InitializeComponent.
 - Templates: Crimson (new default: red on near-black), Arc Blue (the old look), Emerald, Gold, Violet, Ember, Stealth. Custom colour, intensity, background tint (0 = pure black) and glow. Apply restarts JARVIS (`--after <pid>` lets the old copy close first).
 - Settings: an "Active brains" section with a dropdown per job (main, fun, coder, eyes/vision); engine `models.set_role` for coder and vision (installed models only, audited).
+
+## 2026-12-09 (late): leak fix, 5 s follow-up
+- Found from real use: with the WH-1000XM4 headset mic, call audio leaked into the mic and the new 8x auto-boost made friends' words count as the USER's requests (user powers). Fixes:
+  - leak guard: a mic request whose words were playing in the call (last 30 s of call audio kept in memory only, never saved; at least 50% word overlap) is handled as a call guest;
+  - auto-boost capped at 3x;
+  - the call ear records every output device and mixes them (Bluetooth hands-free output included when present), rescanning every 5 s.
+- Follow-up window 10 s -> 5 s (user's request), and the texts in the UI.
+- Tests: 204 pass.

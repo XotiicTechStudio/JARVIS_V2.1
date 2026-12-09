@@ -150,7 +150,7 @@ public sealed class VoicePanel : StackPanel
         (_state.Text, _state.Foreground) = state switch
         {
             "listening" => ("Standby: listening for “Jarvis” in a sentence", Ui.B("Ok")),
-            "follow" => ("Still listening for 10 s (no name needed), then standby", Ui.B("Accent")),
+            "follow" => ("Still listening for 5 s (no name needed), then standby", Ui.B("Accent")),
             "awake" => ("Yes, sir? (listening to your request)", Ui.B("Accent")),
             "hearing" => ("Hearing you… (he waits for a short pause before answering)", Ui.B("Accent")),
             "thinking" => ("Thinking…", Ui.B("Accent")),
