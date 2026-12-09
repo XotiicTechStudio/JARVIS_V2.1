@@ -167,3 +167,11 @@ async def test_model_roles(services):
     assert "error" in bad
     bad = await call(e, out, "models.set_role", {"role": "boss", "name": "x"}, rid=3)
     assert "error" in bad
+
+
+async def test_updates_need_a_check_first(services):
+    e, out = make(services)
+    r = await call(e, out, "updates.download")
+    assert "error" in r and "check for updates first" in r["error"]["message"]
+    r = await call(e, out, "updates.install", rid=2)
+    assert "error" in r

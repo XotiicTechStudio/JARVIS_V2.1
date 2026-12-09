@@ -179,3 +179,9 @@
 - After "Jarvis" you get 5 s to start talking (was 4 s).
 - The user found the mic boost (fixed 4x) was making things worse: keep it on Auto.
 - Tests: 208 pass.
+
+## 2026-12-09 (late): Updates page
+- New Updates page (nav + hub): checks the latest release of the public repo XotiicTechStudio/JARVIS-Releases on GitHub (plain GET, nothing about the user sent), shows version and notes, downloads the setup only on click into D:\JARVIS Files\Updates, size + SHA-256 must match (from a SHA256SUMS/.sha256 asset or the notes) or the file is deleted; "Install and restart" re-checks the hash, starts the setup and closes JARVIS. Only GitHub release hosts allowed; the UI can't pass its own link (the engine keeps the release from its last check). Audited.
+- Optional check at start (default on): a tray notice if a newer version is out; nothing downloads by itself.
+- Version unified to 0.2.0 (engine said 0.1.0, app 0.2.0).
+- Tests: 214 pass.

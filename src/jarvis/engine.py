@@ -23,6 +23,7 @@ import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
 from enum import Enum
+from pathlib import Path
 from typing import IO, Any
 
 from jarvis import MAKER, WEBSITE, __version__
@@ -153,6 +154,9 @@ class Engine:
             "voice.say": self.voice_say,
             "voice.stop": self.voice_stop,
             "voice.listen": self.voice_listen,
+            "updates.check": self.updates_check,
+            "updates.download": self.updates_download,
+            "updates.install": self.updates_install,
             "voice.download": self.voice_download,
             "game.status": self.game_status,
             "pc.full_control": self.full_control,
@@ -164,6 +168,8 @@ class Engine:
         self._voice_cid: int | None = None
         self._pc_cid: int | None = None
         self._pc_last = 0.0  # what friends in a call say goes here
+        self._update: dict[str, Any] | None = None  # the newer release found by the last check
+        self._update_file: Path | None = None
         from jarvis.system.gamemode import GameWatch
 
         self.game = GameWatch(self._on_game)
@@ -591,6 +597,64 @@ class Engine:
 
     async def voice_listen(self, p: dict[str, Any]) -> None:
         self.voice.listen_now()
+
+    # --- updates (public releases repo on GitHub) --------------------------------------------
+    async def updates_check(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.system import updates
+
+        current = _str(p, "current", 30)
+        r = await updates.check(current)
+        self._update = r.get("release") if r.get("newer") else None
+        self._update_file = None
+        return r
+
+    async def updates_download(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Downloads the release found by the last check (never a link from the UI).
+        Progress arrives as `updates.download` events."""
+        from jarvis.system import updates
+
+        rel = self._update
+        if rel is None:
+            raise BadRequest("check for updates first: there's no newer version to download")
+        rid = p.get("_id")
+        last = [0.0]
+        loop = asyncio.get_running_loop()
+
+        def progress(done: int, total: int) -> None:
+            if loop.time() - last[0] > 0.4:
+                last[0] = loop.time()
+                self.event("updates.download", {"request": rid, "done": done, "total": total})
+
+        async def run() -> None:
+            try:
+                path = await updates.download(rel, self.s.settings.files_dir / "Updates",
+                                              progress)
+                self._update_file = path
+                await self.s.audit.record(USER, "updates.download", "ok",
+                                          {"version": rel["version"], "sha256": rel["sha256"]})
+                self.event("updates.download", {"request": rid, "finished": True,
+                                                "file": str(path)})
+            except Exception as exc:
+                await self.s.audit.record(USER, "updates.download", "error",
+                                          {"error": str(exc)[:200]})
+                self.event("updates.download", {"request": rid, "error": str(exc)})
+
+        self.spawn(run())
+        return {"started": True}
+
+    async def updates_install(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Starts the downloaded setup (the user clicked Install). The hash is checked again
+        right before it runs."""
+        import os
+
+        from jarvis.system import updates
+
+        path, rel = self._update_file, self._update
+        if path is None or rel is None or not updates.verify(path, rel["sha256"]):
+            raise BadRequest("no checked download to install: download it again")
+        await self.s.audit.record(USER, "updates.install", "ok", {"version": rel["version"]})
+        os.startfile(path)  # type: ignore[attr-defined]  # noqa: S606 - the user's click
+        return {"started": True, "version": rel["version"]}
 
     async def voice_download(self, p: dict[str, Any]) -> dict[str, Any]:
         """Downloads missing voice files (the UI asks the user first). Progress arrives as

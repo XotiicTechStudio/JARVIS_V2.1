@@ -55,6 +55,7 @@ public static class Shell
         "activity" => new ActivityView(),
         "system" => new SystemView(),
         "settings" => new SettingsView(),
+        "updates" => new UpdatesView(),
         "agents" => FuturePages.Agents(),
         "economy" => FuturePages.Economy(),
         "tasks" => FuturePages.Tasks(),
@@ -101,6 +102,20 @@ public static class Shell
         ApplyWidgetPrefs();
         SyncOrb();
         if (!PrefsStore.Bool("setup_done", false)) OpenSetupGuide();
+        if (PrefsStore.Bool("updates_auto", true) && Snapshot.Folder is null) _ = CheckUpdatesQuietly();
+    }
+
+    /// <summary>At start: a newer JARVIS on GitHub shows a tray notice (nothing downloads).</summary>
+    private static async Task CheckUpdatesQuietly()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(20)); // let the engine and brains warm up first
+        try
+        {
+            var r = await App.Engine.Call("updates.check", new { current = UpdatesView.Version });
+            if (r?["newer"]?.GetValue<bool>() == true)
+                Tray?.Notify("J.A.R.V.I.S. update", $"Version {r["latest"]} is out. Open Updates to get it.");
+        }
+        catch (EngineException) { }
     }
 
     public static OrbWindow? Orb { get; private set; }
