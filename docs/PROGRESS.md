@@ -257,3 +257,4 @@
 - Reactor: tick ring and core pulse with his REAL voice loudness (tts.envelope -> voice.level event,
   played back in step), thinking sweep, wake-up shockwave, orbiting sparks; the speaking pulse is no
   longer a made-up sine. 249 tests pass.
+- JARVIS-Setup-0.3.2.exe SHA-256 8331aca29aa862373c17dc0e9a75f34dbb024f43773e1d083675e0eba842d114 (packed engine tested: voice loads, greeting spoken, clean stop).
