@@ -39,6 +39,38 @@ public partial class MainWindow : Window
         Navigate("home");
     }
 
+    private SystemOverviewWidget? _overview;
+    private AssistantWidget? _assistant;
+
+    /// <summary>Opens or closes the desktop widgets to match data/ui.json.</summary>
+    public void ApplyWidgetPrefs()
+    {
+        if (Services.PrefsStore.Bool("overview_widget", true))
+        {
+            if (_overview is null) { _overview = new SystemOverviewWidget(); _overview.Closed += (_, _) => _overview = null; _overview.Show(); }
+        }
+        else _overview?.Close();
+        if (Services.PrefsStore.Bool("assistant_widget", false))
+        {
+            if (_assistant is null) { _assistant = new AssistantWidget(); _assistant.Closed += (_, _) => _assistant = null; _assistant.Show(); }
+        }
+        else _assistant?.Close();
+    }
+
+    public void OpenSetupGuide()
+    {
+        var g = new SetupGuide { Owner = this };
+        g.Show();
+    }
+
+    public void BringToFront(string section)
+    {
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Show();
+        Activate();
+        Navigate(section);
+    }
+
     public HomeView Home => (HomeView)_pages["home"];
 
     public void Navigate(string key)

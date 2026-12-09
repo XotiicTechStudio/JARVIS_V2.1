@@ -57,3 +57,8 @@
 - HUD look: chamfered glowing panels, light-beam/grid backdrop, bloom reactor, chrome titles. J-COINS card removed from Home (no credits yet).
 - Engine: metrics.full/history, chat styles/delete, models list/set/refresh, activity search. 140 tests green.
 - Next: desktop widgets (System Overview, Assistant), Setup Guide window, then the code behind the later pages.
+
+## 2026-12-08: desktop widgets + Setup Guide (WPF)
+- System Overview widget (user's favourite design): CPU/GPU/RAM sparklines seeded from history, disk space, network down/up, latest real notification. Assistant widget: reactor, streamed answers, voice-wave that moves while JARVIS thinks, quick jumps. Both see-through, draggable, position saved, right-click for always-on-top/close; toggles in Settings > Desktop widgets.
+- Setup Guide (5 steps): live checks, real PC scan (smartest runnable + uncensored pick, top 15 runnable, disk warning), Start/Get Ollama, model download with confirmation and progress, Voice (M5) and Agents/permissions info, Finish choices. Opens on first run; reopen from Settings. Original reactor art (no Marvel helmet).
+- Engine: setup.scan, ollama.start, models.pull (streamed). 140 tests green.

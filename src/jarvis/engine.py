@@ -120,6 +120,9 @@ class Engine:
             "models.set": self.models_set,
             "models.set_fun": self.models_set_fun,
             "models.refresh": self.models_refresh,
+            "models.pull": self.models_pull,
+            "setup.scan": self.setup_scan,
+            "ollama.start": self.ollama_start,
             "activity.recent": self.activity,
             "notifications.recent": self.notifications,
             "notifications.read_all": self.read_all,
@@ -260,6 +263,66 @@ class Engine:
     async def models_refresh(self, p: dict[str, Any]) -> dict[str, Any]:
         await self.s.models.refresh()
         return await self.models_list(p)
+
+    async def setup_scan(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Ollama status, this PC's hardware and the models it can run, smartest first."""
+        from jarvis.models import advisor, catalog
+
+        exe = advisor.find_ollama()
+        st = await self.s.models.refresh()
+        installed = {m.name for m in self.s.models.models}
+        snap = self.s.monitor.latest
+        gpus = [(g.name, g.mem_total) for g in snap.gpus] if snap else []
+        hw = await asyncio.to_thread(advisor.scan_hardware, gpus)
+        lib = catalog.load_library(self.s.settings.data_dir / "model_library.json")
+        rated = advisor.recommend(catalog.entries(lib.models), hw, installed)
+        runnable = [r for r in rated if r.fit in advisor.RUNNABLE]
+
+        def row(r: advisor.Rated | None) -> dict[str, Any] | None:
+            if r is None:
+                return None
+            m = r.model
+            return {"name": m.name, "params_b": m.params_b, "size_gb": m.size_gb,
+                    "exact": m.exact, "kind": m.kind, "smarts": m.smarts, "fit": r.fit.value,
+                    "installed": r.installed, "note": m.note}
+
+        return {
+            "ollama": {"installed": exe is not None, "online": st.online, "version": st.version},
+            "hardware": {"gpu": hw.gpu_name, "vram_gb": hw.vram_gb, "ram_gb": hw.ram_gb,
+                         "disk_free_gb": hw.disk_free_gb, "models_dir": str(hw.models_dir)},
+            "best": row(advisor.best_pick(rated)),
+            "best_fun": row(advisor.best_pick(rated, "uncensored")),
+            "models": [row(r) for r in runnable[:40]],
+            "installed": sorted(installed),
+        }
+
+    async def ollama_start(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.models import advisor, launcher
+
+        exe = advisor.find_ollama()
+        if exe is None:
+            raise LookupError("Ollama is not installed; get it from ollama.com")
+        await asyncio.to_thread(launcher.start_ollama, exe)
+        await self.s.audit.record(USER, "ollama.start", "ok", {})
+        return {"started": True}
+
+    async def models_pull(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Download a model (the UI asks the user first). Progress arrives as `pull.progress`
+        events tagged with this request's id, then `pull.done` or `pull.error`."""
+        name = _str(p, "name", 200).strip()
+        rid = p.get("_id")
+
+        async def run() -> None:
+            try:
+                async for prog in self.s.models.pull(USER, name):
+                    self.event("pull.progress", {"request": rid, "status": prog.status,
+                                                 "fraction": prog.fraction})
+                self.event("pull.done", {"request": rid, "name": name})
+            except Exception as exc:  # reported to the UI; the router audits the outcome
+                self.event("pull.error", {"request": rid, "message": str(exc)})
+
+        self.spawn(run())
+        return {"started": True}
 
     async def models_set(self, p: dict[str, Any]) -> dict[str, Any]:
         await self.s.models.set_model(USER, _str(p, "name", 200))

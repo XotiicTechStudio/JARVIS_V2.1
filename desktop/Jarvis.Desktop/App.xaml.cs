@@ -99,6 +99,21 @@ public partial class App : Application
             await Task.Delay(key == "system" ? 5000 : 1200);
             Snapshot.Save((FrameworkElement)main.Content, main.Width, main.Height, key);
         }
+        var ov = new SystemOverviewWidget { Left = -30000, Top = -30000 };
+        ov.Show();
+        await Task.Delay(2500);
+        Snapshot.Save((FrameworkElement)ov.Content, ov.Width, ov.Height, "widget-overview");
+        ov.Close();
+        var asst = new AssistantWidget { Left = -30000, Top = -30000 };
+        asst.Show();
+        await Task.Delay(800);
+        Snapshot.Save((FrameworkElement)asst.Content, asst.Width, asst.Height, "widget-assistant");
+        asst.Close();
+        var guide = new SetupGuide { Left = -30000, Top = -30000, WindowStartupLocation = WindowStartupLocation.Manual };
+        guide.Show();
+        await Task.Delay(1500);
+        Snapshot.Save((FrameworkElement)guide.Content, guide.Width, guide.Height, "setup-1");
+        guide.Close();
         main.Close();
         Shutdown();
     }
@@ -110,6 +125,8 @@ public partial class App : Application
         _main.Closed += (_, _) => Shutdown();
         _main.Show();
         _main.Activate();
+        _main.ApplyWidgetPrefs();
+        if (!PrefsStore.Bool("setup_done", false)) _main.OpenSetupGuide();
     }
 
     protected override void OnExit(ExitEventArgs e)

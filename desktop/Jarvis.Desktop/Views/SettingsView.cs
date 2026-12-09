@@ -57,6 +57,7 @@ public sealed class SettingsView : UserControl
         _unfiltered.Click += async (_, _) => await SetStyle("unfiltered", _unfiltered);
         _funny.Click += async (_, _) => await SetStyle("funny", _funny);
         right.Children.Add(Ui.Section("Chat style", style, glyph: ""));
+        right.Children.Add(Ui.Section("Desktop widgets", WidgetsPanel(), glyph: ""));
         right.Children.Add(Ui.Section("Startup and sounds", StartupPanel(), glyph: ""));
         right.Children.Add(Ui.Section("About", About(), glyph: ""));
         var rs = Ui.Scroll(right);
@@ -128,22 +129,22 @@ public sealed class SettingsView : UserControl
     }
 
     // ---- start-up & sounds (data/ui.json, shared with the engine) ---------------------------
-    private string PrefsPath => Path.Combine(App.Home, "data", "ui.json");
+    private static void WritePref(string key, JsonNode value) => PrefsStore.Write(key, value);
 
-    private JsonObject ReadPrefs()
+    private static UIElement WidgetsPanel()
     {
-        try { return JsonNode.Parse(File.ReadAllText(PrefsPath)) as JsonObject ?? new JsonObject(); }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new JsonObject(); }
-    }
-
-    private void WritePref(string key, JsonNode value)
-    {
-        var j = ReadPrefs();
-        j[key] = value;
-        Directory.CreateDirectory(Path.GetDirectoryName(PrefsPath)!);
-        var tmp = PrefsPath + ".tmp";
-        File.WriteAllText(tmp, j.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(tmp, PrefsPath, overwrite: true);
+        var st = new StackPanel();
+        foreach (var (key, label, fallback) in new[] { ("overview_widget", "System Overview", true), ("assistant_widget", "JARVIS Assistant", false) })
+        {
+            var cb = new CheckBox { Content = label, IsChecked = PrefsStore.Bool(key, fallback), Margin = new Thickness(0, 4, 0, 4) };
+            cb.Click += (_, _) => { PrefsStore.Write(key, cb.IsChecked == true); (Application.Current.MainWindow as MainWindow)?.ApplyWidgetPrefs(); };
+            st.Children.Add(cb);
+        }
+        var guide = Ui.Button("Open Setup Guide", "", click: (_, _) => (Application.Current.MainWindow as MainWindow)?.OpenSetupGuide());
+        guide.HorizontalAlignment = HorizontalAlignment.Left;
+        guide.Margin = new Thickness(0, 10, 0, 0);
+        st.Children.Add(guide);
+        return st;
     }
 
     private UIElement StartupPanel()

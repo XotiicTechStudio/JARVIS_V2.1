@@ -29,6 +29,13 @@ class UiPrefs:
     pet_size: int = 150           # px, 90-260
     pet_x: int = -1               # -1 = not placed yet (bottom-right of the main screen)
     pet_y: int = -1
+    setup_done: bool = False      # first-run Setup Guide finished
+    overview_widget: bool = True  # System Overview on the desktop (new UI)
+    assistant_widget: bool = False
+    overview_x: int = -1
+    overview_y: int = -1
+    assistant_x: int = -1
+    assistant_y: int = -1
     hotkey: str = "Ctrl+Alt+J"    # opens the quick command bar from anywhere; "" = off
 
     def clamp(self) -> UiPrefs:
