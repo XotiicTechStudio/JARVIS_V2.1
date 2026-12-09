@@ -89,4 +89,4 @@
   - not possible: deleting files, installing, running other programs, reading pages/screen.
 - Chat loop: model -> tool call -> permission check -> result -> answer (max 3 rounds); falls back to no tools if a model can't use them. Chat shows "[Opening the app…]" while a tool runs. The persona's ability list is generated from the real tools.
 - Reference: the old projects' pc_control/app_launcher ideas, rebuilt with an allow-list and permissions.
-- 172 tests green (FakeOS, nothing opened for real). Live model check pending: the user was gaming (GPU 100%), so it was paused.
+- 166 tests green (FakeOS, nothing opened for real). Live model check pending: the user was gaming (GPU 100%), so it was paused.
