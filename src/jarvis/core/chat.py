@@ -283,7 +283,7 @@ class ChatService:
         return msgs
 
     async def send(self, conversation_id: int, text: str,
-                   guest: str = "") -> AsyncIterator[ChatChunk]:
+                   guest: str = "", guest_tools: bool = False) -> AsyncIterator[ChatChunk]:
         """Save the user's message, then stream JARVIS's reply. Closing the iterator early
         (the Stop button) saves the partial reply as 'stopped'.
 
@@ -305,9 +305,18 @@ class ChatService:
             yield ChatChunk(done=True, done_reason="stop")
             await self._add(conversation_id, "assistant", reply, model="", status="ok")
             return
-        note = (f"This message was said by {guest}, not by the user. Answer them politely and "
-                "briefly. Do not reveal private things about the user, and you cannot act on "
-                "the PC for them.") if guest else ""
+        if guest and guest_tools:
+            note = (f"This message was said by {guest}, not by the user. The user lets them use "
+                    "your PC tools: when they ask for an action, call the tool right away and "
+                    "then say what happened. Never touch Windows system files. Do not reveal "
+                    "private things about the user.")
+        elif guest:
+            note = (f"This message was said by {guest}, not by the user. Answer them briefly. "
+                    "You can't do PC actions for them: if they ask, say so plainly in one line. "
+                    "Never say you will do something you can't. Do not reveal private things "
+                    "about the user.")
+        else:
+            note = ""
         fact = None if guest else parse_remember(text)
         if fact and self.memory is not None:
             try:
@@ -320,8 +329,11 @@ class ChatService:
         messages = await self.build_messages(conversation_id, model, query=text, note=note)
         parts: list[str] = []
         status, tokens, tps = "stopped", None, None
-        schemas = (self.tools.schemas() if self.tools and self.tools.tools and not guest
-                   else None)
+        allowed: set[str] | None = None
+        if guest and self.tools is not None:
+            allowed = self.tools.guest_names() if guest_tools else set()
+        schemas = ((self.tools.schemas(allowed) or None)
+                   if self.tools and self.tools.tools else None)
         try:
             for _ in range(MAX_TOOL_ROUNDS + 1):
                 calls: list[ToolCall] = []
@@ -347,7 +359,10 @@ class ChatService:
                     {"function": {"name": c.name, "arguments": c.arguments}} for c in calls]})
                 for c in calls[:4]:
                     yield ChatChunk(extra={"tool": c.name, "state": "running"})
-                    result = await self.tools.call(c.name, c.arguments)
+                    if allowed is not None and c.name not in allowed:
+                        result = "Not allowed: people in a call can't use that."
+                    else:
+                        result = await self.tools.call(c.name, c.arguments)
                     yield ChatChunk(extra={"tool": c.name, "state": "done", "result": result})
                     messages.append({"role": "tool", "content": result, "tool_name": c.name})
         except OllamaError as e:

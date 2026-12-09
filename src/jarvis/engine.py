@@ -460,7 +460,8 @@ class Engine:
             if self._voice_cid is None:
                 self._voice_cid = await self.s.chat.new_conversation()
             cid = self._voice_cid
-        async for chunk in self.s.chat.send(cid, text, guest=guest):
+        allow = bool(guest) and self.voice.prefs().pc_guest_tools
+        async for chunk in self.s.chat.send(cid, text, guest=guest, guest_tools=allow):
             if chunk.extra.get("tool"):
                 self.event("voice.tool", {"conversation_id": cid, **chunk.extra})
             if chunk.extra.get("style"):
@@ -533,7 +534,7 @@ class Engine:
 
     async def voice_set(self, p: dict[str, Any]) -> dict[str, Any]:
         known = {"voice_enabled", "wake_enabled", "speak_chat", "voice_volume", "voice_speed",
-                 "interrupt_enabled", "hear_pc_audio"}
+                 "interrupt_enabled", "hear_pc_audio", "pc_guest_tools"}
         changes = {k: v for k, v in p.items() if k in known}
         if not changes:
             raise BadRequest("nothing to change")

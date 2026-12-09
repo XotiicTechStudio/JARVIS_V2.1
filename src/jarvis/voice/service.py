@@ -83,7 +83,7 @@ class VoiceService:
     def update(self, changes: dict[str, object]) -> uiprefs.UiPrefs:
         p = self.prefs()
         for key in ("voice_enabled", "wake_enabled", "speak_chat", "interrupt_enabled",
-                    "hear_pc_audio"):
+                    "hear_pc_audio", "pc_guest_tools"):
             if key in changes:
                 if not isinstance(changes[key], bool):
                     raise ValueError(f"'{key}' must be true or false")
@@ -106,6 +106,7 @@ class VoiceService:
             "voice_enabled": p.voice_enabled, "wake_enabled": p.wake_enabled,
             "speak_chat": p.speak_chat, "voice_volume": p.voice_volume,
             "interrupt_enabled": p.interrupt_enabled, "hear_pc_audio": p.hear_pc_audio,
+            "pc_guest_tools": p.pc_guest_tools,
             "voice_speed": p.voice_speed, "state": self.state, "error": self.listener.error,
         }
 

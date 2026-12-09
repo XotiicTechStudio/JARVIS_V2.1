@@ -257,22 +257,32 @@ public sealed class SettingsView : UserControl
         var sp = new StackPanel();
         var box = new CheckBox { Content = "Full PC control (keyboard, mouse, apps, Discord)" };
         sp.Children.Add(box);
+        var pcState = Ui.Text("", "Small", brush: "Accent");
+        sp.Children.Add(pcState);
         sp.Children.Add(Ui.Text("When on, JARVIS does these without asking (all logged in Activity). Only your own voice and typed chat can use them; people in a Discord call never can. Emergency stop: say “Jarvis”, click the orb, or push the mouse into the top-left corner of the screen. Shutdown/restart still need your click. Files he makes go on D: (folders JARVIS Files and JARVIS Code).", "Small", brush: "Muted", wrap: true));
         bool loading = true;
         async Task Reload()
         {
             loading = true;
-            try { box.IsChecked = (await App.Engine.Call("pc.full_control"))?["on"]?.GetValue<bool>() == true; }
-            catch (EngineException) { }
+            try
+            {
+                box.IsChecked = (await App.Engine.Call("pc.full_control"))?["on"]?.GetValue<bool>() == true;
+                pcState.Text = box.IsChecked == true ? "ON: JARVIS can use the keyboard, mouse, apps and Discord." : "Off.";
+            }
+            catch (Exception ex) { pcState.Text = "Engine not ready: " + ex.Message; }
             finally { loading = false; }
         }
         box.Click += async (_, _) =>
         {
             if (loading) return;
-            if (box.IsChecked == true && MessageBox.Show("Give JARVIS full control of this PC?" + Environment.NewLine + Environment.NewLine + "He can type, click, take screenshots, open any app and send Discord messages as you, without asking each time. You can turn it off here any time.", "J.A.R.V.I.S.", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
-            { box.IsChecked = false; return; }
-            try { await App.Engine.Call("pc.full_control", new { on = box.IsChecked == true }); }
-            catch (EngineException ex) { box.IsChecked = !box.IsChecked; MessageBox.Show(ex.Message, "J.A.R.V.I.S."); }
+            try
+            {
+                var r = await App.Engine.Call("pc.full_control", new { on = box.IsChecked == true });
+                var on = r?["on"]?.GetValue<bool>() == true;
+                box.IsChecked = on;
+                pcState.Text = on ? "ON: JARVIS can use the keyboard, mouse, apps and Discord." : "Off.";
+            }
+            catch (Exception ex) { box.IsChecked = !box.IsChecked; pcState.Text = "Couldn't switch: " + ex.Message; }
         };
         sp.Loaded += async (_, _) => await Reload();
         Ui.Refresh(sp, Reload, "pc");

@@ -100,8 +100,14 @@ class ToolBox:
             raise ValueError(f"tool {tool.name!r} is already registered with other rules")
         self.tools[tool.name] = tool
 
-    def schemas(self) -> list[dict[str, Any]]:
-        return [t.schema() for t in self.tools.values()]
+    def schemas(self, names: set[str] | None = None) -> list[dict[str, Any]]:
+        return [t.schema() for t in self.tools.values() if names is None or t.name in names]
+
+    def guest_names(self) -> set[str]:
+        """Tools people heard in a call may use (when the user allows it): no approval-only or
+        destructive tools and nothing that changes JARVIS himself."""
+        return {t.name for t in self.tools.values()
+                if t.risk < Risk.ASK and not t.tags and t.name != "propose_self_fix"}
 
     def abilities(self) -> str:
         """The persona's "what you can do" section, written from the real tool list."""

@@ -21,7 +21,8 @@ public sealed class VoicePanel : StackPanel
     private readonly CheckBox _wake = new() { Content = "Always listen for “Jarvis”", Margin = new Thickness(0, 4, 0, 4), ToolTip = "Uses your microphone. Listening happens on this PC only; audio is never saved or sent anywhere." };
     private readonly CheckBox _chat = new() { Content = "Also read typed chat replies aloud", Margin = new Thickness(0, 4, 0, 4) };
     private readonly CheckBox _interrupt = new() { Content = "Say “Jarvis” to interrupt him while he talks", Margin = new Thickness(0, 4, 0, 4), ToolTip = "Works best with headphones. You can also click the orb, or press the stop button." };
-    private readonly CheckBox _pc = new() { Content = "Also hear PC audio (Discord calls)", Margin = new Thickness(0, 4, 0, 4), ToolTip = "Friends in a call can say “Jarvis, …” and he answers out loud. They can't use PC tools or change his memory. Let your friends know he's listening." };
+    private readonly CheckBox _guestTools = new() { Content = "Let people in the call use his PC tools", Margin = new Thickness(24, 0, 0, 4), ToolTip = "Open apps, type, click, notes, Discord messages, code… for anyone he hears in the call. Never: Windows system files, shutdown, deleting, running scripts or changing JARVIS himself (those need your click)." };
+    private readonly CheckBox _pc = new() { Content = "Also hear PC audio (Discord calls)", Margin = new Thickness(0, 4, 0, 4), ToolTip = "Friends in a call can say “Jarvis, …” and he answers out loud. They can't change his memory; PC tools only if you allow it below. Let your friends know he's listening." };
     private readonly Slider _volume = new() { Minimum = 0, Maximum = 100, VerticalAlignment = VerticalAlignment.Center };
     private readonly Slider _speed = new() { Minimum = 70, Maximum = 140, VerticalAlignment = VerticalAlignment.Center };
     private readonly ProgressBarLite _bar = new() { Height = 6, Margin = new Thickness(0, 8, 0, 2), Visibility = Visibility.Collapsed };
@@ -45,6 +46,7 @@ public sealed class VoicePanel : StackPanel
         Children.Add(_chat);
         Children.Add(_interrupt);
         Children.Add(_pc);
+        Children.Add(_guestTools);
         Children.Add(SliderRow("Volume", _volume, v => $"{v}%"));
         Children.Add(SliderRow("Speed", _speed, v => $"{v}%"));
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
@@ -60,6 +62,7 @@ public sealed class VoicePanel : StackPanel
         _chat.Click += async (_, _) => await Set(new JsonObject { ["speak_chat"] = _chat.IsChecked == true });
         _interrupt.Click += async (_, _) => await Set(new JsonObject { ["interrupt_enabled"] = _interrupt.IsChecked == true });
         _pc.Click += async (_, _) => await Set(new JsonObject { ["hear_pc_audio"] = _pc.IsChecked == true });
+        _guestTools.Click += async (_, _) => await Set(new JsonObject { ["pc_guest_tools"] = _guestTools.IsChecked == true });
         _volume.PreviewMouseUp += async (_, _) => await Set(new JsonObject { ["voice_volume"] = (int)_volume.Value });
         _speed.PreviewMouseUp += async (_, _) => await Set(new JsonObject { ["voice_speed"] = (int)_speed.Value });
 
@@ -115,6 +118,8 @@ public sealed class VoicePanel : StackPanel
         _chat.IsChecked = B(s["speak_chat"]);
         _interrupt.IsChecked = B(s["interrupt_enabled"]);
         _pc.IsChecked = B(s["hear_pc_audio"]);
+        _guestTools.IsChecked = B(s["pc_guest_tools"]);
+        _guestTools.IsEnabled = _pc.IsChecked == true;
         _volume.Value = s["voice_volume"]?.GetValue<int>() ?? 80;
         _speed.Value = s["voice_speed"]?.GetValue<int>() ?? 100;
         _loading = false;

@@ -25,7 +25,7 @@ from jarvis.models.ollama import OllamaClient
 from jarvis.models.router import ModelRouter
 from jarvis.security.audit import AuditLog, VerifyResult
 from jarvis.system.monitor import MetricsUpdated, SystemMonitor, pressure_reason
-from jarvis.tools import control, pc
+from jarvis.tools import code, control, pc
 from jarvis.tools.base import ToolBox
 
 log = logging.getLogger(__name__)
@@ -147,6 +147,19 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
         return bool(await prefs.get(FULL_CONTROL, False))
 
     control.install(toolbox, full_control, settings.files_dir)
+
+    async def generate(system: str, prompt: str) -> str:
+        """The coding brain (qwen2.5-coder when installed, else the main model)."""
+        use = code.CODER_MODEL if models.installed(code.CODER_MODEL) else None
+        out = []
+        async for c in models.chat([{"role": "system", "content": system},
+                                    {"role": "user", "content": prompt}],
+                                   model=use, source="coder",
+                                   options={"num_ctx": 16384, "temperature": 0.2}):
+            out.append(c.content)
+        return "".join(out)
+
+    code.install(toolbox, generate, settings.code_dir)
     chat = ChatService(db, models, audit, num_ctx=settings.num_ctx, memory=memory, tools=toolbox)
     step("monitor", "System monitor live")
     problems = (not check.ok) + (not st.ready)

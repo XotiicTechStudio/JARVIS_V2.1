@@ -28,7 +28,12 @@ public sealed class OrbWindow : Window
         Topmost = true;
         ResizeMode = ResizeMode.NoResize;
         Title = "J.A.R.V.I.S. orb";
-        Content = _orb;
+        var root = new DockPanel { LastChildFill = true };
+        var bar = Buttons();
+        DockPanel.SetDock(bar, Dock.Bottom);
+        root.Children.Add(bar);
+        root.Children.Add(_orb);
+        Content = root;
         ApplySize(PrefsStore.Int("pet_size", 150));
         var x = PrefsStore.Int("pet_x", -1);
         var y = PrefsStore.Int("pet_y", -1);
@@ -63,7 +68,48 @@ public sealed class OrbWindow : Window
     {
         _orb.Radius = size * 0.4;
         Width = size * 1.45;
-        Height = size * 1.45 + 48;
+        Height = size * 1.45 + 48 + 34;
+    }
+
+    /// <summary>Always-visible buttons under the orb (no right-click needed).</summary>
+    private StackPanel Buttons()
+    {
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Height = 34 };
+        void Add(string glyph, string tip, Action act)
+        {
+            var b = new Button
+            {
+                Content = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(0x9F, 0xDD, 0xFF)) },
+                ToolTip = tip, Width = 28, Height = 28, Margin = new Thickness(2, 3, 2, 3), Cursor = Cursors.Hand,
+                Background = new SolidColorBrush(Color.FromArgb(190, 4, 16, 34)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x90, 0x38, 0xB6, 0xFF)), BorderThickness = new Thickness(1),
+            };
+            b.Template = RoundTemplate();
+            b.Click += (_, _) => act();
+            bar.Children.Add(b);
+        }
+        Add("", "Stop talking", () => _ = Interrupt());
+        Add("", "Open chat", () => Shell.Open("chat"));
+        Add("", "Assistant", () => Shell.Open("assistant"));
+        Add("", "Reactor hub", Shell.ShowReactor);
+        Add("", "More (size, hide…)", ShowMenu);
+        return bar;
+    }
+
+    private static ControlTemplate RoundTemplate()
+    {
+        var t = new ControlTemplate(typeof(Button));
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(14));
+        border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        border.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        border.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+        cp.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        cp.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(cp);
+        t.VisualTree = border;
+        return t;
     }
 
     private void SavePos()

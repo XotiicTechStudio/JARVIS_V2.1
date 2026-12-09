@@ -312,7 +312,8 @@ def test_pc_audio_is_a_separate_ear(monkeypatch: pytest.MonkeyPatch) -> None:
     li = L.Listener(VOICE, lambda s: None, mine.append, None, theirs.append)
     li.hear_pc.set()
     li._run()
-    assert mine == [] and [t.lower().strip(" .?!,") for t in theirs] == ["open notepad"]
+    assert mine == [] and [t.lower().strip(" .?!,").replace(" ", "") for t in theirs] == [
+        "opennotepad"]  # Whisper sometimes drops the space
 
 
 def _game_noise(seconds: float) -> np.ndarray:
@@ -398,3 +399,67 @@ async def test_pc_requests_are_dropped_while_busy(tmp_path) -> None:
     v._busy = True
     await v._handle("open notepad", from_pc=True)
     assert ("voice.heard", {"text": "open notepad", "source": "pc", "skipped": True}) in events
+
+
+@needs_models
+def test_the_call_can_interrupt_him(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sounddevice as sd
+
+    from jarvis.voice import listener as L
+    from jarvis.voice.tts import Speaker
+
+    sp = Speaker(VOICE)
+    sp.variation = False
+
+    def pcm_of(text: str) -> np.ndarray:
+        a, r = sp.synth(text)
+        return np.interp(np.arange(0, len(a), r / RATE), np.arange(len(a)), a)
+
+    pcm = (np.concatenate([np.zeros(RATE // 2), pcm_of("Jarvis."), np.zeros(RATE // 2),
+                           pcm_of("What time is it?"), np.zeros(RATE * 3)]) * 32767
+           ).astype(np.int16)
+    blocks = [pcm[i:i + L.BLOCK] for i in range(0, len(pcm) - L.BLOCK, L.BLOCK)]
+    theirs: list[str] = []
+    mine: list[str] = []
+    stops: list[int] = []
+    li: L.Listener
+
+    class FakeMic:
+        n = 0
+
+        def __init__(self, **_: object) -> None: ...
+        def __enter__(self) -> FakeMic:
+            return self
+
+        def __exit__(self, *_: object) -> None: ...
+        def read(self, n: int) -> tuple[np.ndarray, bool]:
+            self.n += 1
+            if self.n > len(blocks) + 5:
+                li._stop.set()
+            return np.zeros((n, 1), np.int16), False
+
+    class FakePc:
+        error = None
+        device = "Headphones"
+
+        def __init__(self) -> None:
+            self.left = list(blocks)
+
+        def start(self) -> None: ...
+        def stop(self) -> None: ...
+        def drain(self) -> list[np.ndarray]:
+            return [self.left.pop(0)] if self.left else []
+
+    def interrupted() -> None:
+        stops.append(1)
+        li.muted.clear()
+
+    monkeypatch.setattr(sd, "InputStream", FakeMic)
+    monkeypatch.setattr(L, "PcAudio", FakePc)
+    li = L.Listener(VOICE, lambda s: None, mine.append, interrupted, theirs.append)
+    li.hear_pc.set()
+    li.muted.set()
+    li.barge.set()
+    li._run()
+    assert stops == [1] and mine == []
+    assert [t.lower().strip(" .?!,") for t in theirs] == ["what time is it"]

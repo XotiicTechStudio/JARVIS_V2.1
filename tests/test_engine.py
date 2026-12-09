@@ -140,3 +140,12 @@ async def test_changes_tell_every_window_to_refresh(services):
     before = len([m for m in lines(out) if m.get("event") == "changed"])
     await call(e, out, "status", rid=3)                      # reads don't
     assert len([m for m in lines(out) if m.get("event") == "changed"]) == before
+
+
+async def test_full_control_switch(services):
+    e, out = make(services)
+    assert (await call(e, out, "pc.full_control"))["result"] == {"on": False}
+    r = await call(e, out, "pc.full_control", {"on": True}, rid=2)
+    assert r.get("result") == {"on": True}, r
+    assert (await call(e, out, "pc.full_control", rid=3))["result"] == {"on": True}
+    assert "error" in await call(e, out, "pc.full_control", {"on": "yes"}, rid=4)

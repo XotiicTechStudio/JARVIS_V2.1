@@ -117,3 +117,11 @@
 - Storage goes on D: (settings `files_dir` = D:\JARVIS Files, `code_dir` = D:\JARVIS Code).
 - Tool rounds per message raised from 3 to 8 for multi-step jobs.
 - Tests: 187 pass. The real keyboard, mouse and Discord sending were tested only through a fake desktop and still need a live check.
+
+## 2026-12-09 (later): coding brain, call tools, call interrupt, orb buttons
+- qwen2.5-coder:7b installed (Ollama models stay on C:, the user's choice). New coding tools: list/read own code (read-only, no .env/data), write_code (into D:\JARVIS Code, never overwrites), propose_self_fix (diff proposal), apply_self_fix and run_code (need approval).
+- People in a Discord call: optional "Let people in the call use his PC tools" switch (Voice panel). It gives a safe subset only (no approval-needing, destructive or self-changing tools). With it off he says plainly that he can't, instead of promising.
+- The call can say "Jarvis" to interrupt him (barge-in on the PC ear) and the next words become the request.
+- Orb: always-visible buttons (stop, chat, assistant, hub, more).
+- PC control switch fix: the confirm pop-up opened behind the topmost windows, so the switch never saved. Removed it; the switch shows its state.
+- Tests: 193 pass.

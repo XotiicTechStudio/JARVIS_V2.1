@@ -11,6 +11,7 @@ from fakes import fake_ollama
 from jarvis.core.actors import USER
 from jarvis.core.chat import ChatService
 from jarvis.core.event_bus import EventBus
+from jarvis.core.permissions import Risk
 from jarvis.core.prefs import Prefs
 from jarvis.db.database import Database
 from jarvis.models.ollama import OllamaClient
@@ -195,5 +196,9 @@ async def test_guest_voices_get_no_tools_and_no_memory(tmp_path, services) -> No
     assert await memory.search("password") == []
     _ = [c async for c in chat.send(cid, "open notepad")]
     assert bodies[-1].get("tools")                     # the user still gets tools
+    _ = [c async for c in chat.send(cid, "open notepad", guest="a friend", guest_tools=True)]
+    names = {t["function"]["name"] for t in bodies[-1]["tools"]}
+    assert "open_app" in names and "power" not in names   # safe subset only
+    assert all(not b.tools[n].tags and b.tools[n].risk < Risk.ASK for n in names)
     await router.stop()
     db.close()

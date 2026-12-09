@@ -314,13 +314,15 @@ class Listener:
         if self.muted.is_set():  # JARVIS is talking (and the PC ear hears him loudest)
             ch.recorder = None
             ch.pre.clear()
-            if (ch.name == "mic" and self.barge.is_set() and self.on_interrupt is not None):
+            # Your mic or the call can say "Jarvis" to cut him off. His own voice also reaches
+            # the PC ear, so barge is only armed for sentences without "Jarvis" in them.
+            if self.barge.is_set() and self.on_interrupt is not None:
                 score = max(ch.model.predict(block).values(), default=0.0)
                 if score >= BARGE_THRESHOLD:
                     ch.model.reset()
                     self.barge.clear()
                     self.on_interrupt()
-                    self._follow.set()  # what is said next is the new request
+                    follow_flag.set()  # what is said next (on that ear) is the new request
                     self.on_state("awake")
             return
         if ch.recorder is None:
