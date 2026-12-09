@@ -48,7 +48,7 @@ def test_recorder_ends_after_speech_then_silence() -> None:
 
 def test_recorder_gives_up_without_speech_and_caps_length() -> None:
     quiet = CommandRecorder(noise_floor=100)
-    assert any(quiet.add(_block(10)) for _ in range(60)) and not quiet.heard_speech
+    assert any(quiet.add(_block(10)) for _ in range(70)) and not quiet.heard_speech
     loud = CommandRecorder(noise_floor=100)
     steps = 0
     while not loud.add(_block(3000)):
@@ -523,6 +523,9 @@ def test_friend_is_heard_over_his_own_voice() -> None:
     mix[:len(real)] += real
     mix[RATE:RATE + len(friend)] += friend * 0.6
     pcm = (np.clip(mix, -1, 1) * 32767).astype(np.int16)
+    only_friend = np.zeros(len(mix))
+    only_friend[RATE:RATE + len(friend)] += friend * 0.6
+    after_stop = (np.clip(only_friend, -1, 1) * 32767).astype(np.int16)  # he went quiet
     got: list[object] = []
     li = L.Listener(VOICE, lambda s: None, lambda t: None,
                     lambda: (got.append("stop"), li.muted.clear()), lambda t: got.append(t))
@@ -538,7 +541,8 @@ def test_friend_is_heard_over_his_own_voice() -> None:
     try:
         for i in range(0, len(pcm) - L.BLOCK, L.BLOCK):
             clock[0] = start + (i + L.BLOCK) / RATE
-            li._step(ch, pcm[i:i + L.BLOCK])
+            li._step(ch, (after_stop if got else pcm)[i:i + L.BLOCK])
+        li._pc_flush(force=True)
     finally:
         time.monotonic = real_mono  # type: ignore[assignment]
     assert got and got[0] == "stop"
@@ -567,3 +571,59 @@ def test_call_leaking_into_the_mic_is_not_the_user() -> None:
     seconds = len(pcm) / RATE
     assert li._leaked_from_call("Jarvis, open notepad and type hello.", seconds)
     assert not li._leaked_from_call("Jarvis, what's the weather tomorrow?", seconds)
+
+
+def test_call_sentence_with_a_pause_is_one_request() -> None:
+    """ "Jarvis, can you ... look up the weather" with a pause inside is ONE request, sent
+    when they stop talking; a bare "Jarvis" gets no reply until the question comes."""
+    import time
+
+    from jarvis.voice import listener as L
+
+    got: list[str] = []
+    li = L.Listener(VOICE, lambda s: None, lambda t: None, None, got.append)
+    said = iter(["Jarvis, can you", "look up the weather", "Jarvis.", "what time is it"])
+    li.transcribe = lambda a, careful=False: next(said)  # type: ignore[method-assign]
+    piece = np.full(RATE, 3000, np.int16)
+    now = time.monotonic()
+    li._pc_heard(1, piece, now, False)
+    li._pc_heard(2, piece, now + 1.3, False)  # 0.3 s after the first piece ended
+    assert got == []
+    li._pc_flush()
+    assert got == []  # still within the sentence-end wait
+    li._pc_pending_at -= 5
+    li._pc_flush()
+    assert got == ["can you look up the weather"]
+    li._pc_heard(3, piece, now + 10, False)
+    li._pc_pending_at -= 2
+    li._pc_flush()
+    assert got == ["can you look up the weather"]  # bare "Jarvis": waits, says nothing
+    li._pc_heard(4, piece, now + 13, False)
+    li._pc_flush(force=True)
+    assert got[-1] == "what time is it"
+
+
+def test_laughter_is_not_a_follow_up() -> None:
+    from jarvis.voice.listener import worth_answering
+
+    assert not worth_answering("Hahahaha")
+    assert not worth_answering("haha lol")
+    assert not worth_answering("house.")
+    assert worth_answering("and tomorrow?")
+
+
+def test_second_person_saying_jarvis_starts_a_new_request() -> None:
+    import time
+
+    from jarvis.voice import listener as L
+
+    got: list[str] = []
+    li = L.Listener(VOICE, lambda s: None, lambda t: None, None, got.append)
+    said = iter(["Jarvis, what's the time", "Jarvis, play some music"])
+    li.transcribe = lambda a, careful=False: next(said)  # type: ignore[method-assign]
+    piece = np.full(RATE, 3000, np.int16)
+    now = time.monotonic()
+    li._pc_heard(1, piece, now, False)
+    li._pc_heard(2, piece, now + 1.2, False)
+    li._pc_flush(force=True)
+    assert got == ["what's the time", "play some music"]

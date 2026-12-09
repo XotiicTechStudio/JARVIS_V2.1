@@ -172,3 +172,10 @@
 - Call reading is more careful: loudness evened out, beam search 5, "Jarvis" hotword, more CPU threads, more misheard spellings of the name. ~0.5-1 s per piece on CPU (the GPU is full with the brains).
 - Click the hub core or the orb: stops him while talking OR thinking; otherwise "listen now" (no name needed). Engine: voice.stop also cancels thinking; new voice.listen.
 - Tests: 205 pass.
+
+## 2026-12-09 (late): call ear fixes from a real call
+- From the log of a real call: requests were sent at the first 0.5 s pause ("Jarvis, can you..."), a bare "Jarvis" got "Yes?" spoken over the person, laughter counted as a follow-up, and call transcription shared one Whisper model with the mic (the mic waited behind a busy call).
+- Now: a call request collects words until ~1.4 s of quiet (max 8 s after the name); bare "Jarvis" waits silently up to 5 s for the question; a second "Jarvis" starts a new request; follow-ups need 2+ real words (no "hahaha"); the call ear has its own Whisper copy (beam 1, "Jarvis" hotword, loudness evened).
+- After "Jarvis" you get 5 s to start talking (was 4 s).
+- The user found the mic boost (fixed 4x) was making things worse: keep it on Auto.
+- Tests: 208 pass.

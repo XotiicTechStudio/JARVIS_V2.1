@@ -26,16 +26,25 @@ CANDIDATE = 0.04       # maybe "Jarvis" said quickly ("Jarvis, open Chrome"): Wh
 PREROLL_S = 2.0        # audio kept from before the wake word, so the name is in the recording
 MAX_COMMAND_S = 15.0
 SILENCE_END_S = 1.6    # a pause this long means you've finished (shorter cut people off)
-NO_SPEECH_GIVE_UP_S = 4.0
+NO_SPEECH_GIVE_UP_S = 5.0  # after "Jarvis", how long he waits for you to start talking
 FOLLOW_UP_S = 5.0   # after an answer, listen this long for a follow-up without the name
 SCAN_GAP = 6          # blocks of quiet (~0.5 s) that end a piece of call speech
 SCAN_MAX = 100        # longest piece (~8 s) ...
 SCAN_MAX_MUTED = 60   # ... and while he talks (~4.8 s, so a "Jarvis" cuts in fast)
+JOIN_S = 1.0          # a pause shorter than this (on top of SCAN_GAP) = same sentence
+MAX_CALL_REQUEST_S = 8.0  # words added to a call request after the name, at most
+SENTENCE_END_S = 0.9  # quiet after the last piece before a call request is sent
 PC_FOLLOW_S = 5.0   # the call also gets 5 s for a follow-up without the name
 
 _NAME = re.compile(r"^(.*?)\b(?:hey|okay|ok|hi|yo)?[ ,]*"
                    r"\b(jarvis|jarvas|javis|jervis|jarvi|jarves|jarvus|jarviz|jarvice|jarbis)\b"
                    r"[\s,.!?:;-]*", re.I)
+
+
+def worth_answering(text: str) -> bool:
+    """A follow-up without the name must be real words: not laughter or one-word noise."""
+    words = re.findall(r"[a-z']+", text.lower())
+    return len(words) >= 2 and not all(w.startswith(("ha", "lol", "lmao", "heh")) for w in words)
 
 
 def split_wake(text: str) -> tuple[bool, str]:
@@ -339,6 +348,12 @@ class Listener:
         self._pc_follow_until = 0.0
         self._pc_jobs: queue.Queue[tuple[int, np.ndarray, float, bool]] | None = None
         self._pc_done = threading.Event()
+        self._pc_pending: str | None = None  # a call request still being spoken
+        self._pc_pending_end = 0.0
+        self._pc_pending_start = 0.0
+        self._pc_pending_at = 0.0
+        self._whisper_call: Any = None
+        self._call_lock = threading.Lock()
         self._whisper_lock = threading.Lock()
         # set while JARVIS speaks a sentence without his own name: "Jarvis" then interrupts him
         self.barge = threading.Event()
@@ -390,17 +405,21 @@ class Listener:
             peak = float(np.max(np.abs(audio)))
             if 0.0 < peak < 0.9:
                 audio = audio * min(10.0, 0.9 / peak)
-        with self._whisper_lock:  # the mic and the call worker share one model
-            if self._whisper is None:
-                import os
-
+        # the mic and the call each have their own copy of the model, so a busy call never
+        # makes your own words wait
+        with self._call_lock if careful else self._whisper_lock:
+            model = self._whisper_call if careful else self._whisper
+            if model is None:
                 from faster_whisper import WhisperModel
-                self._whisper = WhisperModel(str(self.dir / "stt" / "base.en"), device="cpu",
-                                             compute_type="int8",
-                                             cpu_threads=max(4, (os.cpu_count() or 8) // 2))
-            segments, _ = self._whisper.transcribe(
-                audio, language="en", beam_size=5 if careful else 1, vad_filter=True,
-                initial_prompt="Jarvis", hotwords="Jarvis" if careful else None)
+                model = WhisperModel(str(self.dir / "stt" / "base.en"), device="cpu",
+                                     compute_type="int8", cpu_threads=4)
+                if careful:
+                    self._whisper_call = model
+                else:
+                    self._whisper = model
+            segments, _ = model.transcribe(
+                audio, language="en", beam_size=1, vad_filter=True, initial_prompt="Jarvis",
+                hotwords="Jarvis" if careful else None)
             return " ".join(s.text.strip() for s in segments).strip()
 
     def _run(self) -> None:
@@ -565,9 +584,11 @@ class Listener:
         assert jobs is not None
         while True:
             try:
-                job = jobs.get(timeout=0.3)
+                job = jobs.get(timeout=0.15)
             except queue.Empty:
-                if self._pc_done.is_set():
+                done = self._pc_done.is_set()
+                self._pc_flush(force=done)
+                if done:
                     return
                 continue
             try:
@@ -576,8 +597,9 @@ class Listener:
                 log.exception("call ear failed on a piece of speech")
 
     def _pc_heard(self, seq: int, pcm: np.ndarray, end: float, muted: bool) -> None:
-        """One piece of call speech: "Jarvis" in it = a request (and cuts him off if he's
-        talking); without the name it only counts inside a follow-up window."""
+        """One piece of call speech. "Jarvis" in it starts a request (and cuts him off if he
+        is talking); the next pieces are added until the speaker stops for a moment, so a
+        sentence with pauses in it isn't cut short."""
         import time
 
         audio = pcm.astype(np.float32) / 32768.0
@@ -586,30 +608,58 @@ class Listener:
         if len(audio) < RATE // 4:
             return
         text = self.transcribe(audio, careful=True)
-        called, request = split_wake(text)
         start = end - len(pcm) / RATE
+        if self._pc_pending is not None:
+            wait = PC_FOLLOW_S if not self._pc_pending else JOIN_S
+            again, _ = split_wake(text)
+            if again and self._pc_pending:
+                self._pc_flush(force=True)  # someone else said "Jarvis": a new request
+            elif end - self._pc_pending_start > MAX_CALL_REQUEST_S and self._pc_pending:
+                self._pc_flush(force=True)  # crosstalk kept it going: send what we have
+            elif start - self._pc_pending_end <= wait:  # the same person, still going
+                # (after a request has started, skip pieces with his own voice's tail in them)
+                if text.strip(" .,!?") and not (muted and self._pc_pending):
+                    log.info("heard (pc, more): %r", text[:80])
+                    self._pc_pending = (self._pc_pending + " " + text).strip()
+                self._pc_pending_end = end
+                return
+            self._pc_flush(force=True)
+        called, request = split_wake(text)
         following = seq >= self._pc_follow_seq and start <= self._pc_follow_until
-        if not called and not following:
+        if not called and not (following and worth_answering(text)):
             if text.strip():
                 log.info("heard (pc, no name, ignored): %r", text[:80])
             return
         log.info("heard (pc): %r", text[:80])
+        self._pc_follow_until = 0.0  # the window is used up
         if not called:
             request = text.strip(" ,.!?")
-            if not request:
-                return
-        self._pc_follow_until = 0.0  # the window is used up
         if self.muted.is_set():  # he is still talking: cut him off
             if self.on_interrupt is not None:
                 self.on_interrupt()
-            self.on_state("awake")
-            if not request:  # "Jarvis!" alone: the next piece is the request
-                self._pc_follow_seq, self._pc_follow_until = seq + 1, time.monotonic() + PC_FOLLOW_S
-                return
-            (self.on_barge_pc or self.on_heard_pc or (lambda _t: None))(request)
+        self.on_state("awake")
+        self._pc_pending, self._pc_pending_end = request.strip(" ,.!?"), end
+        self._pc_pending_start = end
+        self._pc_pending_at = time.monotonic()
+
+    def _pc_flush(self, force: bool = False) -> None:
+        """Sends the call request once its speaker has gone quiet (or gives up on a bare
+        "Jarvis" that nobody followed up)."""
+        import time
+
+        if self._pc_pending is None:
             return
-        if self.on_heard_pc is not None:
-            self.on_heard_pc(request)  # empty = just "Jarvis": he says "Yes?" and follows up
+        now = time.monotonic()
+        if not force:
+            if self._pc_pending and now - self._pc_pending_at < SENTENCE_END_S:
+                return  # still listening for the rest of the sentence
+            if not self._pc_pending and now - self._pc_pending_at < PC_FOLLOW_S:
+                return  # "Jarvis" alone: waiting for the question
+        request, self._pc_pending = self._pc_pending, None
+        if not request:
+            self.on_state("listening")
+            return
+        (self.on_heard_pc or (lambda _t: None))(request)
 
     def _finish(self, rec: CommandRecorder, sure: bool, follow: bool, source: str = "mic") -> None:
         if follow and not rec.heard_speech:
