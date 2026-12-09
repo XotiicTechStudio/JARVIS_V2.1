@@ -131,6 +131,11 @@ class VoiceService:
             asyncio.run_coroutine_threadsafe(self._handle(text), self._loop)
 
     async def _handle(self, text: str) -> None:
+        if not text:  # just "Jarvis": answer, then take the request without the name
+            self._set_state("awake")
+            await self.say("Yes, sir?", force=True)
+            self.listener.follow_up()
+            return
         self.emit("voice.heard", {"text": text})
         self._set_state("thinking")
         try:
@@ -139,3 +144,4 @@ class VoiceService:
             log.warning("voice command failed: %s", exc)
             reply = "I'm sorry, sir, something went wrong with that request."
         await self.say(reply, force=True)
+        self.listener.follow_up()  # a few seconds for a follow-up, no name needed

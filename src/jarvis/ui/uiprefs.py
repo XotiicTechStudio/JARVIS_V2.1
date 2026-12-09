@@ -30,7 +30,7 @@ class UiPrefs:
     pet_x: int = -1               # -1 = not placed yet (bottom-right of the main screen)
     pet_y: int = -1
     voice_enabled: bool = True    # JARVIS speaks (welcome, voice replies)
-    wake_enabled: bool = False    # listen for "Hey Jarvis" (microphone; off until turned on)
+    wake_enabled: bool = True     # always listening for "Jarvis" (on this PC only)
     speak_chat: bool = False      # also read typed chat replies aloud
     voice_volume: int = 80        # 0-100
     voice_speed: int = 100        # 70-140 (% of normal)

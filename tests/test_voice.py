@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from jarvis.voice import assets
-from jarvis.voice.listener import RATE, CommandRecorder
+from jarvis.voice.listener import MAX_COMMAND_S, RATE, CommandRecorder
 from jarvis.voice.service import VoiceService, greeting
 from jarvis.voice.tts import MAX_CHARS, speakable
 
@@ -53,7 +53,7 @@ def test_recorder_gives_up_without_speech_and_caps_length() -> None:
     steps = 0
     while not loud.add(_block(3000)):
         steps += 1
-    assert steps * 1280 / RATE <= 10.1
+    assert steps * 1280 / RATE <= MAX_COMMAND_S + 0.1
 
 
 def _client(body: bytes) -> httpx.Client:
@@ -90,3 +90,63 @@ def test_voice_prefs_validated_and_clamped(tmp_path: Path) -> None:
             v.update(bad)
     st = v.status()
     assert st["files"] == {"tts": False, "wake": False, "stt": False} and st["state"] == "off"
+
+
+def test_split_wake_finds_name_anywhere() -> None:
+    from jarvis.voice.listener import split_wake
+    assert split_wake("Jarvis.") == (True, "")
+    assert split_wake("Hey Jarvis, what time is it?") == (True, "what time is it")
+    assert split_wake("Open Chrome, Jarvis.") == (True, "Open Chrome")
+    assert split_wake("What's the weather?")[0] is False
+
+
+VOICE = Path("data/voice")
+needs_models = pytest.mark.skipif(not (VOICE / "stt/base.en/model.bin").is_file()
+                                  or not (VOICE / "tts/en_GB-alan-medium.onnx").is_file(),
+                                  reason="voice files not downloaded")
+
+
+@needs_models
+@pytest.mark.parametrize(("said", "expect"), [
+    ("Jarvis, open Chrome.", "open chrome"),
+    ("Hey Jarvis. What time is it?", "what time is it"),
+    ("Jarvis.", ""),
+    ("The weather is nice today, Travis.", None),
+])
+def test_listener_end_to_end_with_fake_microphone(monkeypatch: pytest.MonkeyPatch,
+                                                  said: str, expect: str | None) -> None:
+    import sounddevice as sd
+
+    from jarvis.voice.listener import BLOCK, Listener
+    from jarvis.voice.tts import Speaker
+
+    a, r = Speaker(VOICE).synth(said)
+    x = np.interp(np.arange(0, len(a), r / RATE), np.arange(len(a)), a)
+    pcm = (np.concatenate([np.zeros(RATE), x, np.zeros(RATE * 3)]) * 32767).astype(np.int16)
+    heard: list[str] = []
+    li: Listener
+
+    class FakeMic:
+        pos = 0
+
+        def __init__(self, **_: object) -> None: ...
+        def __enter__(self) -> FakeMic:
+            return self
+
+        def __exit__(self, *_: object) -> None: ...
+        def read(self, n: int) -> tuple[np.ndarray, bool]:
+            if self.pos + n > len(pcm):
+                li._stop.set()
+                return np.zeros((n, 1), np.int16), False
+            block = pcm[self.pos:self.pos + n].reshape(-1, 1)
+            self.pos += n
+            return block, False
+
+    monkeypatch.setattr(sd, "InputStream", FakeMic)
+    li = Listener(VOICE, lambda s: None, heard.append)
+    li._run()
+    assert BLOCK == 1280
+    if expect is None:
+        assert heard == []
+    else:
+        assert len(heard) == 1 and heard[0].lower().strip(" .?!,") == expect
