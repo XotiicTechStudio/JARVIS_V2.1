@@ -95,10 +95,8 @@ public static class Shell
         Dock = new DockWindow();
         Application.Current.MainWindow = Dock;
         if (!PrefsStore.Bool("reactor_hidden", false)) Dock.Show();
-        var saved = PrefsStore.Read()["modules_open"] as JsonArray;
-        var keys = saved?.Select(n => n?.ToString() ?? "").Where(k => Modules.Any(m => m.Key == k)).ToList()
-                   ?? new List<string> { "home" };
-        foreach (var k in keys) Open(k, save: false);
+        // JARVIS starts as just the arc reactor: modules open from its right-click menu or ring
+        if (Snapshot.Folder is not null) Open("home", save: false);
         ApplyWidgetPrefs();
         SyncOrb();
         if (!PrefsStore.Bool("setup_done", false)) OpenSetupGuide();
@@ -440,7 +438,7 @@ public sealed class DockWindow : Window
         {
             CompositionTarget.Rendering += Tick;
             _ = LoadVoiceState();
-            if (PrefsStore.Bool("hub_ring_open", true)) SetRing(true, focus: false);  // menu always on
+            if (PrefsStore.Bool("hub_ring_open", false)) SetRing(true, focus: false);
         };
         Closed += (_, _) => { CompositionTarget.Rendering -= Tick; App.Engine.EventReceived -= OnEvent; };
 
@@ -463,11 +461,44 @@ public sealed class DockWindow : Window
             Opacity = 0, IsHitTestVisible = false, RenderTransform = new TranslateTransform(),
         };
         b.Click += RingClick;
+        b.ToolTip = null; // our own label instead (tooltips are slow and can hide behind the hub)
+        b.MouseEnter += (_, _) => ShowTitle(b, title);
+        b.MouseLeave += (_, _) => _title.Visibility = Visibility.Collapsed;
         _buttons[key] = b;
         Light(b, Shell.IsOpen(key));
         Place(b, Center - IconSize / 2, Center - IconSize / 2);
         _ring.Add((b, 0, 0));
         return b;
+    }
+
+    private readonly Border _title = new()
+    {
+        Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x0A, 0x0A, 0x0E)), CornerRadius = new CornerRadius(6),
+        Padding = new Thickness(8, 3, 8, 3), IsHitTestVisible = false, Visibility = Visibility.Collapsed,
+        Child = new TextBlock { Foreground = Brushes.White, FontSize = 12.5 },
+    };
+
+    /// <summary>For snapshots: shows one button's title as if hovered.</summary>
+    public void PreviewTitle(string key)
+    {
+        if (_buttons.TryGetValue(key, out var b)) ShowTitle(b, Shell.Modules.FirstOrDefault(m => m.Key == key)?.Title ?? key);
+    }
+
+    /// <summary>The button's name, just inside the ring (between it and the reactor).</summary>
+    private void ShowTitle(Button b, string title)
+    {
+        var (_, x, y) = _ring.First(r => r.B == b);
+        ((TextBlock)_title.Child).Text = title;
+        _title.BorderBrush = Th.Tint(new SolidColorBrush(Color.FromRgb(0x38, 0xB6, 0xFF)));
+        _title.BorderThickness = new Thickness(1);
+        _title.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var d = Math.Sqrt(x * x + y * y);
+        var k = d > 0 ? 132 / d : 0;
+        Canvas.SetLeft(_title, Center + x * k - _title.DesiredSize.Width / 2);
+        Canvas.SetTop(_title, Center + y * k - _title.DesiredSize.Height / 2);
+        if (!_canvas.Children.Contains(_title)) _canvas.Children.Add(_title);
+        Panel.SetZIndex(_title, 1000);
+        _title.Visibility = Visibility.Visible;
     }
 
     private void LayoutRing()
@@ -641,9 +672,15 @@ public sealed class DockWindow : Window
             i.Click += (_, _) => a();
             menu.Items.Add(i);
         }
-        Add("Show modules", () => SetRing(true));
-        Add("Open Home, Chat and System", () => { Shell.Open("home"); Shell.Open("chat"); Shell.Open("system"); });
+        var ring = new MenuItem { Header = "Module ring (buttons around the reactor)", IsCheckable = true };
+        ring.Click += (_, _) => { SetRing(ring.IsChecked); PrefsStore.Write("hub_ring_open", ring.IsChecked); };
+        menu.Opened += (_, _) => ring.IsChecked = _ringOpen;
+        menu.Items.Add(ring);
+        Add("Home", () => Shell.Open("home"));
+        Add("Chat", () => Shell.Open("chat"));
+        Add("Settings", () => Shell.Open("settings"));
         Add("Close all modules", Shell.CloseAll);
+        menu.Items.Add(new Separator());
         Add("Setup Guide", Shell.OpenSetupGuide);
         var top = new MenuItem { Header = "Reactor always on top", IsCheckable = true, IsChecked = Topmost };
         top.Click += (_, _) => { Topmost = top.IsChecked; PrefsStore.Write("dock_on_top", Topmost); };

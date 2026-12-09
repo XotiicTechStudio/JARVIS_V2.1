@@ -191,3 +191,7 @@
 - Installed mode: the app finds engine\jarvis-engine.exe next to itself and keeps data in D:\JARVIS Files\App (or %LOCALAPPDATA%\JARVIS without a D: drive); uninstall keeps the data. code/files dirs fall back to Documents without D:.
 - Tested: packed engine on an empty home (DB created, Ollama reached, voice files reported missing for the setup page), staged app in installed mode (all page snapshots, 0 errors). Not yet tested: running the setup.exe itself (needs admin/UAC), voice in the packed engine.
 - Tools installed with the user's OK: PyInstaller 6.22 (venv), Inno Setup 6.7.3 (winget).
+
+## 2026-12-09 (late): just the arc reactor
+- JARVIS now starts as only the arc reactor (no module windows reopen; the Setup Guide still opens until setup is done). Right-click the reactor: Module ring (toggle, remembered), Home, Chat, Settings, Close all modules, Setup Guide, on top, hide, exit. The ring starts folded.
+- Ring buttons show their title on hover (a label just inside the ring; WPF tooltips were slow). Snapshot `dock-title.png` checks it.
