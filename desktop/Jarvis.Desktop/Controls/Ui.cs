@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -12,6 +13,21 @@ public static class Ui
 {
     private static T R<T>(string key) => (T)Application.Current.FindResource(key);
     public static Brush B(string key) => R<Brush>(key);
+
+    /// <summary>Reloads <paramref name="owner"/> whenever the engine says something it shows
+    /// changed (by voice, chat or another window). No areas = reload on every change.</summary>
+    public static void Refresh(FrameworkElement owner, Func<Task> reload, params string[] areas)
+    {
+        void On(string name, JsonNode? data)
+        {
+            if (name != "changed" || !owner.IsLoaded) return;
+            var area = data?["area"]?.ToString() ?? "";
+            if (areas.Length > 0 && !areas.Contains(area)) return;
+            owner.Dispatcher.BeginInvoke(async () => { try { await reload(); } catch (Exception) { } });
+        }
+        owner.Loaded += (_, _) => { App.Engine.EventReceived -= On; App.Engine.EventReceived += On; };
+        owner.Unloaded += (_, _) => App.Engine.EventReceived -= On;
+    }
 
     public static TextBlock Text(string text, string style = "Body", double? size = null, string? brush = null, bool wrap = false, FontWeight? weight = null)
     {

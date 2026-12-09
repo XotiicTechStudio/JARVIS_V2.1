@@ -66,6 +66,7 @@ public sealed class FriendsView : UserControl
 
         App.Engine.EventReceived += OnEvent;
         Loaded += async (_, _) => await LoadFriends();
+        Ui.Refresh(this, LoadFriends, "friends");
         ShowPairing();
     }
 

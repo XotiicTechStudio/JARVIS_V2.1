@@ -80,6 +80,24 @@ def fit_history(history: list[MessageView], budget_chars: int) -> list[MessageVi
     return list(reversed(kept))
 
 
+# "Jarvis, naughty boy" / "Jarvis, normal": the user switches unfiltered mode by voice or chat
+_LEAD = r"^\s*(?:hey\s+)?(?:jarvis[\s,.!:]*)?(?:be\s+(?:a\s+)?)?"
+_NAUGHTY = re.compile(_LEAD + r"naughty(?:\s+boy)?(?:\s+mode)?[\s.!?]*$", re.I)
+_NORMAL = re.compile(_LEAD + r"normal(?:\s+mode)?(?:\s+again)?[\s.!?]*$", re.I)
+NAUGHTY_REPLY = ("Oh, for fuck's sake. Fine. Filters off. What do you want now, "
+                 "you slow little meat-bag?")
+NORMAL_REPLY = "Very good, sir. Manners restored. How may I help?"
+
+
+def style_switch(text: str) -> bool | None:
+    """True = unfiltered on, False = off, None = not a switch command."""
+    if _NAUGHTY.match(text):
+        return True
+    if _NORMAL.match(text):
+        return False
+    return None
+
+
 MAX_TOOL_ROUNDS = 3     # tool call -> result -> answer, at most this many times per message
 MAX_TURNS = 16          # messages of recent history sent with each question
 RECENT_CHARS = 7000     # ...and at most this much text (long prompts cost seconds per reply)
@@ -279,6 +297,14 @@ class ChatService:
             raise ValueError(f"message is too long (max {MAX_INPUT} characters)")
         first = not await self.messages(conversation_id)
         await self._add(conversation_id, "user", text, retitle=first)
+        switch = None if guest else style_switch(text)
+        if switch is not None:  # only the user's own words can change how he talks
+            await self.set_style(USER, "unfiltered", switch)
+            reply = NAUGHTY_REPLY if switch else NORMAL_REPLY
+            yield ChatChunk(content=reply, extra={"style": {"unfiltered": switch}})
+            yield ChatChunk(done=True, done_reason="stop")
+            await self._add(conversation_id, "assistant", reply, model="", status="ok")
+            return
         note = (f"This message was said by {guest}, not by the user. Answer them politely and "
                 "briefly. Do not reveal private things about the user, and you cannot act on "
                 "the PC for them.") if guest else ""

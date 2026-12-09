@@ -351,6 +351,7 @@ public sealed class AssistantWidget : DesktopWidget
         App.Engine.EventReceived += OnEvent;
         Closed += (_, _) => App.Engine.EventReceived -= OnEvent;
         Loaded += async (_, _) => { _input.Focus(); await LoadVoice(); };
+        Ui.Refresh(this, LoadVoice, "voice");
     }
 
     private async Task LoadVoice()
@@ -390,9 +391,10 @@ public sealed class AssistantWidget : DesktopWidget
             case "voice.state":
                 var st = data?["state"]?.ToString();
                 ShowMic(st);
-                _wave.Active = st is "awake" or "thinking" or "speaking";
-                _core.Speed = st is "awake" or "thinking" or "speaking" ? 3 : 1;
+                _wave.Active = st is "awake" or "hearing" or "thinking" or "speaking";
+                _core.Speed = st is "awake" or "hearing" or "thinking" or "speaking" ? 3 : 1;
                 if (st == "awake") { _reply.FontSize = 19; _reply.Text = "Yes, sir?"; }
+                if (st == "hearing") { _reply.FontSize = 19; _reply.Text = "Hearing you…"; }
                 if (st == "error") _reply.Text = "I can't reach the microphone, sir: " + data?["error"];
                 break;
             case "voice.heard":

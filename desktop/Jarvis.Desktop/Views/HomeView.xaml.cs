@@ -33,6 +33,7 @@ public partial class HomeView : UserControl
         App.Engine.EventReceived += OnEvent;
         _timer.Tick += async (_, _) => await LoadActivity();
         Loaded += async (_, _) => { _timer.Start(); await LoadAsync(); };
+        Controls.Ui.Refresh(this, LoadActivity);
         Unloaded += (_, _) => _timer.Stop();
     }
 

@@ -57,6 +57,7 @@ public sealed class VoicePanel : StackPanel
         App.Engine.EventReceived += OnEvent;
         Unloaded += (_, _) => App.Engine.EventReceived -= OnEvent;
         Loaded += async (_, _) => { App.Engine.EventReceived -= OnEvent; App.Engine.EventReceived += OnEvent; await Load(); };
+        Ui.Refresh(this, Load, "voice");
     }
 
     private static UIElement SliderRow(string label, Slider slider, Func<int, string> fmt)
@@ -132,6 +133,7 @@ public sealed class VoicePanel : StackPanel
         {
             "listening" => ("Listening for “Jarvis”…", Ui.B("Ok")),
             "awake" => ("Yes, sir? (listening to your request)", Ui.B("Accent")),
+            "hearing" => ("Hearing you… (he waits for a short pause before answering)", Ui.B("Accent")),
             "thinking" => ("Thinking…", Ui.B("Accent")),
             "speaking" => ("Speaking…", Ui.B("Accent")),
             "error" => ("Microphone problem: " + error, Ui.B("Bad")),

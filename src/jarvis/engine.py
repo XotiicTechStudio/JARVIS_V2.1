@@ -105,6 +105,15 @@ def _int(params: dict[str, Any], key: str, default: int | None = None) -> int:
     return v
 
 
+# Methods that change something the UI shows: after each, a "changed" event goes out.
+CHANGES = frozenset({
+    "chat.set_style", "chat.new", "chat.delete", "models.set", "models.set_fun",
+    "models.refresh", "memory.add", "memory.delete", "voice.set", "game.set",
+    "approvals.decide", "notifications.read_all", "friends.me", "friends.auto",
+    "friends.forget",
+})
+
+
 class Engine:
     def __init__(self, services: Services, out: IO[str]) -> None:
         self.s = services
@@ -196,6 +205,9 @@ class Engine:
     def event(self, name: str, data: Any) -> None:
         self.emit({"event": name, "data": to_json(data)})
 
+    def changed(self, method: str) -> None:
+        self.event("changed", {"area": method.split(".")[0], "method": method})
+
     async def handle_line(self, line: str) -> None:
         rid: Any = None
         try:
@@ -213,6 +225,8 @@ class Engine:
                 raise BadRequest("params must be an object")
             result = await self.handlers[method](params | {"_id": rid})
             self.emit({"id": rid, "result": to_json(result)})
+            if method in CHANGES:  # every open window showing this reloads it
+                self.changed(method)
         except Exception as exc:  # every failure becomes an error reply, never a crash
             if not isinstance(exc, (BadRequest, PermissionError, ValueError, LookupError)):
                 log.exception("engine request failed")
@@ -434,6 +448,8 @@ class Engine:
                 async for chunk in self.s.chat.send(cid, text):
                     if chunk.extra.get("tool"):
                         self.event("chat.tool", {"request": rid, **chunk.extra})
+                    if chunk.extra.get("style"):
+                        self.changed("chat.set_style")
                     if chunk.content:
                         self.event("chat.chunk", {"request": rid, "text": chunk.content})
                         if speak is not None:
@@ -458,6 +474,8 @@ class Engine:
         async for chunk in self.s.chat.send(self._voice_cid, text, guest=guest):
             if chunk.extra.get("tool"):
                 self.event("voice.tool", {"conversation_id": self._voice_cid, **chunk.extra})
+            if chunk.extra.get("style"):
+                self.changed("chat.set_style")
             if chunk.content:
                 self.event("voice.chunk", {"conversation_id": self._voice_cid,
                                            "text": chunk.content})

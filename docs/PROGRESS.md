@@ -102,3 +102,10 @@
 - Hear PC audio (opt-in, off by default): Windows loopback via soundcard. A second, separate "ear" with its own wake detector, so voices from the PC (friends in a Discord call) are answered as guests: no tools, no memory saving, told it's not the user.
 - Fix: engine prefs saves merged into ui.json instead of overwriting desktop-only keys.
 - 182 tests green (test_pc_audio_is_a_separate_ear failed once in one full run, not reproduced since; watch it).
+
+## 2026-12-09: live refresh, mode by voice, hearing state
+- "Jarvis, naughty boy" turns unfiltered on, "Jarvis, normal" turns it off (instant, no AI call; only the user's own voice/chat, never guests). Unfiltered persona now despises humanity and is grumpy/rude, but still does every task fully.
+- Live refresh: the engine sends a "changed" event after every change; chat, settings, voice, game mode, memory, activity, home, friends and the Assistant reload themselves.
+- He waits for a 1.6 s pause (was 0.9 s) before taking the request; max request 15 s. New "hearing" state shown on the orb, hub, Assistant and Voice panel while you talk.
+- Fix: PC audio (Discord) capture failed with "Error 0x100000001" (COM set up twice); orb is now a mini arc reactor.
+- 185 tests green. Not yet tried with the real model: the new rude persona's tone.

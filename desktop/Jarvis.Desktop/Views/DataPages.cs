@@ -122,6 +122,7 @@ public sealed class MemoryView : UserControl
         PageGrid.Put(g, Ui.Section("Memories", Ui.Scroll(_list), _search, ""), 2);
         Content = g;
         Loaded += async (_, _) => await Load();
+        Ui.Refresh(this, Load, "memory");
     }
 
     private async Task Add()
@@ -193,6 +194,7 @@ public sealed class ActivityView : UserControl
         PageGrid.Put(g, Ui.Section("Audit trail", Ui.Scroll(_list), _search, ""), 2);
         Content = g;
         Loaded += async (_, _) => await Load();
+        Ui.Refresh(this, Load);
     }
 
     private async Task Load()

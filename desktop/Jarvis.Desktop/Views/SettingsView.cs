@@ -68,6 +68,8 @@ public sealed class SettingsView : UserControl
         PageGrid.Put(g, cols, 2);
         Content = g;
         Loaded += async (_, _) => { await LoadModels(false); await LoadStyles(); };
+        Ui.Refresh(this, () => LoadModels(false), "models");
+        Ui.Refresh(this, LoadStyles, "chat");
     }
 
     // ---- AI brain -------------------------------------------------------------------------
@@ -232,8 +234,9 @@ public sealed class SettingsView : UserControl
             }
             catch (EngineException ex) { box.IsChecked = !box.IsChecked; MessageBox.Show(ex.Message, "J.A.R.V.I.S."); }
         };
-        sp.Loaded += async (_, _) =>
+        async Task Reload()
         {
+            loading = true;
             try
             {
                 var r = await App.Engine.Call("game.status");
@@ -242,7 +245,9 @@ public sealed class SettingsView : UserControl
             }
             catch (EngineException) { }
             finally { loading = false; }
-        };
+        }
+        sp.Loaded += async (_, _) => await Reload();
+        Ui.Refresh(sp, Reload, "game");
         return sp;
     }
 }

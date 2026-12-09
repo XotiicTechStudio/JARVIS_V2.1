@@ -262,3 +262,26 @@ def test_parse_facts() -> None:
     assert parse_facts("1. The user has a dog named Rex.\nNONE\n- The user likes Roblox.\nhi") == [
         "The user has a dog named Rex", "The user likes Roblox"]
     assert parse_facts("NONE") == []
+
+
+def test_style_switch_phrases() -> None:
+    from jarvis.core.chat import style_switch
+    for on in ("naughty boy", "Jarvis, naughty boy!", "jarvis naughty", "Hey Jarvis be naughty."):
+        assert style_switch(on) is True, on
+    for off in ("normal", "Jarvis normal", "Jarvis, normal mode.", "be normal again"):
+        assert style_switch(off) is False, off
+    for no in ("what is a normal distribution", "he was a naughty boy today", "hello"):
+        assert style_switch(no) is None, no
+
+
+async def test_saying_naughty_boy_switches_mode(chat) -> None:
+    svc, seen, audit = chat
+    cid = await svc.new_conversation()
+    text = "".join([c.content async for c in svc.send(cid, "Jarvis, naughty boy")])
+    assert "Filters off" in text and (await svc.styles())["unfiltered"] is True
+    assert not any(p == "/api/chat" for p, _ in seen)          # instant, no AI call
+    _ = [c async for c in svc.send(cid, "naughty boy", guest="a friend")]
+    _ = [c async for c in svc.send(cid, "Jarvis normal")]
+    assert (await svc.styles())["unfiltered"] is False
+    _ = [c async for c in svc.send(cid, "naughty boy", guest="a friend")]   # guests can't
+    assert (await svc.styles())["unfiltered"] is False

@@ -141,6 +141,7 @@ public sealed class OrbWindow : Window
         {
             "listening" or "idle" => "Listening…",
             "awake" => "Yes, sir?",
+            "hearing" => "Hearing you…",
             "thinking" => "Thinking…",
             "speaking" => "Speaking (click to stop)",
             "error" => "Mic problem" + (error is null ? "" : ": " + error),
@@ -226,6 +227,9 @@ public sealed class OrbVisual : Grid
             case "speaking":
                 var talk = Math.Abs(Math.Sin(_t * 8.3) * Math.Sin(_t * 3.1 + 1));
                 speed = 1.7; power = 0.82 + 0.18 * talk; halo = 1.0 + 0.12 * talk;
+                break;
+            case "hearing": // you are talking to him: bright, steady, quick ripple
+                speed = 1.8; power = 0.97 + 0.05 * Math.Sin(_t * 10); halo = 1.13 + 0.03 * Math.Sin(_t * 10);
                 break;
             case "awake":
                 speed = 2.2; power = 1; halo = 1.1;

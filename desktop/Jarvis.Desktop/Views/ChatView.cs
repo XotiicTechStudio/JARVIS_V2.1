@@ -86,6 +86,7 @@ public sealed class ChatView : UserControl
 
         App.Engine.EventReceived += OnEvent;
         Loaded += async (_, _) => await Load();
+        Ui.Refresh(this, Load, "chat");
         ShowWelcome();
     }
 

@@ -128,3 +128,15 @@ async def test_voice_status_and_settings_via_engine(services):
     st = (await call(e, out, "voice.set", {"speak_chat": True}, rid=4))["result"]
     assert st["speak_chat"] is True
     await e.close()
+
+
+async def test_changes_tell_every_window_to_refresh(services):
+    e, out = make(services)
+    await call(e, out, "memory.add", {"text": "I like tea", "kind": "fact"})
+    want = {"area": "memory", "method": "memory.add"}
+    assert any(m.get("event") == "changed" and m["data"] == want for m in lines(out))
+    await call(e, out, "chat.set_style", {"name": "funny", "on": True}, rid=2)
+    assert any(m.get("event") == "changed" and m["data"]["area"] == "chat" for m in lines(out))
+    before = len([m for m in lines(out) if m.get("event") == "changed"])
+    await call(e, out, "status", rid=3)                      # reads don't
+    assert len([m for m in lines(out) if m.get("event") == "changed"]) == before

@@ -24,8 +24,8 @@ WAKE_THRESHOLD = 0.5   # sure it was "Jarvis"
 BARGE_THRESHOLD = 0.75  # while JARVIS talks (his voice is in the room too): be stricter
 CANDIDATE = 0.04       # maybe "Jarvis" said quickly ("Jarvis, open Chrome"): Whisper confirms
 PREROLL_S = 2.0        # audio kept from before the wake word, so the name is in the recording
-MAX_COMMAND_S = 12.0
-SILENCE_END_S = 0.9
+MAX_COMMAND_S = 15.0
+SILENCE_END_S = 1.6    # a pause this long means you've finished (shorter cut people off)
 NO_SPEECH_GIVE_UP_S = 4.0
 FOLLOW_UP_S = 6.0      # after an answer, listen this long for a follow-up without the name
 
@@ -58,6 +58,7 @@ class CommandRecorder:
         self.silent_s = 0.0
         self.elapsed = 0.0
         self.give_up_s = give_up_s
+        self.announced = False
 
     def add(self, block: np.ndarray) -> bool:
         """Returns True when the command is complete."""
@@ -121,9 +122,8 @@ class PcAudio:
     def _run(self) -> None:
         try:
             import ctypes
-            import warnings
-
             import sys
+            import warnings
 
             if "soundcard" in sys.modules:
                 # soundcard sets up Windows audio (COM) only for the thread that first imports
@@ -287,9 +287,14 @@ class Listener:
                 if ch.sure:
                     self.on_state("awake")
             return
-        if ch.recorder.add(block):
-            done, ch.recorder = ch.recorder, None
+        rec = ch.recorder
+        if rec.add(block):
+            done, ch.recorder = rec, None
             self._finish(done, ch.sure, ch.follow, ch.name)
+        elif (ch.name == "mic" and (ch.sure or ch.follow) and not rec.announced
+              and rec.silent_s == 0.0 and rec.elapsed > 0.3):
+            rec.announced = True
+            self.on_state("hearing")  # show that he's taking in what you say
 
     def _finish(self, rec: CommandRecorder, sure: bool, follow: bool, source: str = "mic") -> None:
         if follow and not rec.heard_speech:
