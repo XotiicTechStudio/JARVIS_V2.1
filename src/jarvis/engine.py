@@ -107,6 +107,7 @@ class Engine:
         self.s = services
         self.out = out
         self._write = threading.Lock()
+        self._closed_pipe = False
         self._tasks: set[asyncio.Task[None]] = set()
         self.handlers: dict[str, Handler] = {
             "hello": self.hello,
@@ -159,8 +160,13 @@ class Engine:
     def emit(self, obj: dict[str, Any]) -> None:
         line = json.dumps(obj, ensure_ascii=False, default=str)
         with self._write:
-            self.out.write(line + "\n")
-            self.out.flush()
+            if self._closed_pipe:
+                return
+            try:
+                self.out.write(line + "\n")
+                self.out.flush()
+            except (OSError, ValueError):  # the app closed the pipe (shutting down): stay quiet
+                self._closed_pipe = True
 
     def event(self, name: str, data: Any) -> None:
         self.emit({"event": name, "data": to_json(data)})
