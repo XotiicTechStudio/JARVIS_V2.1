@@ -37,6 +37,7 @@ class Speaker:
     """Loads the voice on first use; `say` blocks until done (run it in a thread)."""
 
     def __init__(self, voice_dir: Path) -> None:
+        self.dir = voice_dir
         self.path = voice_dir / VOICE
         self._voice: object | None = None
         self._load = threading.Lock()
@@ -45,6 +46,17 @@ class Speaker:
         self.on_play: Callable[[np.ndarray, int], None] | None = None
         self.speed = 1.0
         self.variation = True  # natural variation between readings (off = repeatable, for tests)
+
+    def use(self, voice: str) -> bool:
+        """Switches to another installed voice (id like en_US-amy-medium). False if its file
+        isn't downloaded: the current voice stays."""
+        path = self.dir / "tts" / f"{voice}.onnx"
+        if not path.is_file():
+            return False
+        with self._load:
+            if path != self.path:
+                self.path, self._voice = path, None
+        return True
 
     @property
     def available(self) -> bool:

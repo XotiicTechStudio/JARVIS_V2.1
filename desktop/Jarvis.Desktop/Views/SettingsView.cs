@@ -60,6 +60,7 @@ public sealed class SettingsView : UserControl
         style.Children.Add(note);
         _unfiltered.Click += async (_, _) => await SetStyle("unfiltered", _unfiltered);
         _funny.Click += async (_, _) => await SetStyle("funny", _funny);
+        right.Children.Add(Ui.Section("Assistant: name, personality, voice", new PersonaPanel(), glyph: ""));
         right.Children.Add(Ui.Section("Appearance", AppearancePanel(), glyph: ""));
         right.Children.Add(Ui.Section("Voice", new VoicePanel(), glyph: ""));
         right.Children.Add(Ui.Section("PC control", ControlPanel(), glyph: ""));

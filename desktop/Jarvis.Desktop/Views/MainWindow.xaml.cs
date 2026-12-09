@@ -7,11 +7,13 @@ namespace Jarvis.Desktop.Views;
 
 public partial class MainWindow : Window
 {
+    // Economy, Bot Lab and Stock Lab were taken out (2026-12-09, the user: "too much"). Their pages
+    // still exist (FuturePages); see docs/ideas/READD_ECONOMY_BOTS_STOCKS.md to put them back.
     public static readonly (string Key, string Title, string Glyph)[] Sections =
     {
         ("home", "Home", ""), ("chat", "Chat", ""), ("approvals", "Approvals", ""),
-        ("agents", "Agent HQ", ""), ("economy", "Economy", ""), ("tasks", "Tasks", ""),
-        ("research", "Research", ""), ("bots", "Bot Lab", ""), ("stocks", "Stock Lab", ""),
+        ("agents", "Agent HQ", ""), ("tasks", "Tasks", ""),
+        ("research", "Research", ""),
         ("automations", "Automations", ""), ("system", "System Monitor", ""),
         ("files", "File Manager", ""), ("memory", "Memory", ""),
         ("activity", "Activity Log", ""), ("settings", "Settings", ""), ("updates", "Updates", ""),

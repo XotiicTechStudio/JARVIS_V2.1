@@ -207,3 +207,18 @@
 - Settings: Discord bot section (status, channel, people, last heard, leave, setup steps). Token/owner id from .env only (DISCORD_TOKEN, DISCORD_OWNER_ID; blank = off).
 - User chose: run inside JARVIS on the PC (not Discloud).
 - Tests: 222 pass. Not yet tested against real Discord (needs the user's bot token).
+
+## 2026-12-09 (late): custom assistant + Discord setup inside JARVIS; 3 pages removed
+- Settings → "Assistant: name, personality, voice": templates (J.A.R.V.I.S., Friendly buddy/Nova,
+  Straight to the point/Atlas, Chill gamer/Echo) or fully custom: name, wake word (any one word;
+  "Jarvis" keeps the instant wake model, other names are found by reading speech), what he calls
+  you, personality text, voice (7 Piper voices, 63 MB each, downloaded on click). Validated in the
+  engine (persona.get / persona.set / voice.get_voice); only the user's UI can change it, no AI tool.
+- Discord bot section: paste the token (hidden PasswordBox) + your user ID, Save and connect;
+  written to .env by config/envfile.py (keeps other lines, atomic), bot restarts; Remove bot.
+  Full setup guide shown until it's connected.
+- Removed Economy, Bot Lab, Stock Lab from the sidebar/home/widget (code kept). Prompt to bring them
+  back: docs/ideas/READD_ECONOMY_BOTS_STOCKS.md.
+- User's big wishlist saved: docs/ideas/USER_WISHLIST_2026-12-09.md (voice changer, AI music
+  producer/DAW, holographic web command center, JARVIS 2.0 cross-platform + Neural Link).
+- Tests: 236 pass; ruff, mypy clean; Release build + snapshot checked.

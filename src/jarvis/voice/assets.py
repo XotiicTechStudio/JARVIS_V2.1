@@ -47,6 +47,34 @@ ASSETS: tuple[Asset, ...] = (
 )
 
 
+# Voices the user can pick (Piper, free, from rhasspy/piper-voices). id -> (folder, label)
+VOICES: dict[str, tuple[str, str]] = {
+    "en_GB-alan-medium": ("en/en_GB/alan/medium", "Alan: British man (J.A.R.V.I.S.)"),
+    "en_GB-northern_english_male-medium": ("en/en_GB/northern_english_male/medium",
+                                           "Northern English man"),
+    "en_GB-jenny_dioco-medium": ("en/en_GB/jenny_dioco/medium", "Jenny: British woman"),
+    "en_US-ryan-medium": ("en/en_US/ryan/medium", "Ryan: American man"),
+    "en_US-joe-medium": ("en/en_US/joe/medium", "Joe: American man, deeper"),
+    "en_US-amy-medium": ("en/en_US/amy/medium", "Amy: American woman"),
+    "en_US-lessac-medium": ("en/en_US/lessac/medium", "Lessac: American, neutral"),
+}
+
+
+def voice_assets(voice: str) -> list[Asset]:
+    """The two files of one voice (the model and its settings)."""
+    folder, _label = VOICES[voice]
+    base = f"{HF}/rhasspy/piper-voices/resolve/main/{folder}/{voice}"
+    return [Asset(f"voice_{voice}", f"{base}.onnx", f"tts/{voice}.onnx", 15_000_000, "tts"),
+            Asset(f"voice_{voice}_cfg", f"{base}.onnx.json", f"tts/{voice}.onnx.json", 1_000,
+                  "tts")]
+
+
+def voice_missing(data_dir: Path, voice: str) -> list[Asset]:
+    root = voice_dir(data_dir)
+    return [a for a in voice_assets(voice)
+            if not ((root / a.rel).is_file() and (root / a.rel).stat().st_size >= a.min_bytes)]
+
+
 def voice_dir(data_dir: Path) -> Path:
     return data_dir / "voice"
 

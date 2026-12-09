@@ -47,11 +47,13 @@ def pop_sentences(buf: str, min_len: int = 12) -> tuple[list[str], str]:
     return out, buf
 
 
-def greeting(now: dt.datetime, ai_ready: bool) -> str:
+def greeting(now: dt.datetime, ai_ready: bool, name: str = "JARVIS",
+             address: str = "sir") -> str:
     part = "morning" if now.hour < 12 else "afternoon" if now.hour < 18 else "evening"
+    to = f", {address}" if address else ""
     if ai_ready:
-        return f"Good {part}, sir. JARVIS online. All systems operational."
-    return f"Good {part}, sir. Core systems online, but the AI brain is offline."
+        return f"Good {part}{to}. {name} online. All systems operational."
+    return f"Good {part}{to}. Core systems online, but the AI brain is offline."
 
 
 class VoiceService:
@@ -67,6 +69,7 @@ class VoiceService:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._busy = False
         self.bot_in_call = False  # the Discord bot hears the call: ignore the PC-audio ear
+        self.address = "sir"  # what he calls the user (persona)
         self._current: asyncio.Task[None] | None = None
         self._crowd: deque[float] = deque(maxlen=10)
         self._crowd_said = 0.0
@@ -125,6 +128,15 @@ class VoiceService:
         }
 
     # --- lifecycle --------------------------------------------------------------------------
+    def apply_persona(self, call_name: str, address: str, voice: str) -> bool:
+        """Name people say, how he addresses you, and his voice. False if the voice isn't
+        downloaded yet (the old one stays)."""
+        from jarvis.voice import listener
+
+        listener.set_call_name(call_name)
+        self.address = address
+        return self.speaker.use(voice)
+
     async def start(self) -> None:
         self._loop = asyncio.get_running_loop()
         await self.sync_listener()
@@ -320,7 +332,8 @@ class VoiceService:
     async def _handle_now(self, text: str, from_pc: bool) -> None:
         if not text:  # just "Jarvis": answer, then take the request without the name
             self._set_state("awake")
-            await self.say("Yes?" if from_pc else "Yes, sir?", force=True)
+            await self.say("Yes?" if from_pc or not self.address else f"Yes, {self.address}?",
+                           force=True)
             if from_pc:
                 self.listener.follow_up_pc()
             else:
@@ -336,5 +349,5 @@ class VoiceService:
             await self.say_stream(self.on_command(text))
         except Exception as exc:
             log.warning("voice command failed: %s", exc)
-            await self.say("I'm sorry, sir, something went wrong with that request.", force=True)
+            await self.say("Sorry, something went wrong with that request.", force=True)
         self.listener.follow_up()  # a few seconds for a follow-up, no name needed

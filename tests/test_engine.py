@@ -4,7 +4,9 @@ import asyncio
 import io
 import json
 
-from jarvis.engine import Engine, metrics_json, to_json
+import pytest
+
+from jarvis.engine import BadRequest, Engine, metrics_json, to_json
 from jarvis.models.ollama import ChatChunk
 
 
@@ -198,3 +200,23 @@ async def test_bot_call_is_deleted_when_it_leaves(services):
     await services.prefs.set(CALL_PREF, left)
     await e._delete_leftover_call()
     assert all(c.id != left for c in await services.chat.conversations())
+
+
+async def test_persona_set_and_template(services):
+    e, out = make(services)
+    r = await e.persona_set({"template": "friendly"})
+    assert r["persona"]["name"] == "Nova" and r["persona"]["template"] == "friendly"
+    r = await e.persona_set({"custom": True, "name": "Friday", "call_name": "Friday"})
+    assert r["persona"]["name"] == "Friday" and r["persona"]["template"] == "custom"
+    assert len(r["voices"]) >= 5
+    with pytest.raises(BadRequest):
+        await e.persona_set({"custom": True, "call_name": "not one word"})
+    await e.persona_set({"template": "jarvis"})
+
+
+async def test_discord_configure_validates(services):
+    e, out = make(services)
+    with pytest.raises(BadRequest):
+        await e.discord_configure({"token": "short"})
+    with pytest.raises(BadRequest):
+        await e.discord_configure({"owner_id": "abc"})

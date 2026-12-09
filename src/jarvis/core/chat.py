@@ -312,10 +312,13 @@ class ChatService:
         known = ""  # people memory is kept but not put in prompts (it confused him in calls)
         parts = (prompt_block(remembered), known, variety_note(history), note)
         extra = "\n\n".join(p for p in parts if p)
+        from jarvis.core.persona import PERSONA_PREF, persona_from
+
+        persona = persona_from(await self.router.prefs.get(PERSONA_PREF, None))
         msgs: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt(
                 model or self.router.model, extra=extra, unfiltered=style["unfiltered"],
-                funny=style["funny"],
+                funny=style["funny"], persona=persona,
                 abilities=self.tools.abilities() if self.tools and self.tools.tools else NO_TOOLS)}]
         msgs += [{"role": m.role, "content": m.content} for m in history]
         return msgs

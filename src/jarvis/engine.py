@@ -18,6 +18,7 @@ import dataclasses
 import json
 import logging
 import os
+import re
 import sys
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -163,6 +164,10 @@ class Engine:
             "voice.listen": self.voice_listen,
             "updates.check": self.updates_check,
             "discord.status": self.discord_status,
+            "discord.configure": self.discord_configure,
+            "persona.get": self.persona_get,
+            "persona.set": self.persona_set,
+            "voice.get_voice": self.voice_get_voice,
             "discord.leave": self.discord_leave,
             "updates.download": self.updates_download,
             "updates.install": self.updates_install,
@@ -268,7 +273,8 @@ class Engine:
 
         await asyncio.sleep(1.5)
         ready = self.s.models.status.ready
-        await self.voice.say(greeting(datetime.now(), ready))
+        p = await self._persona()
+        await self.voice.say(greeting(datetime.now(), ready, p.call_name, p.address))
 
     async def hello(self, p: dict[str, Any]) -> dict[str, Any]:
         return {"name": "J.A.R.V.I.S.", "version": __version__, "maker": MAKER,
@@ -722,6 +728,127 @@ class Engine:
     async def memory_delete(self, p: dict[str, Any]) -> None:
         await self.s.memory.delete(USER, _int(p, "id"))
 
+    # --- persona: name, personality, voice (user only) ----------------------------------------
+    async def _persona(self) -> Any:
+        from jarvis.core.persona import PERSONA_PREF, persona_from
+
+        return persona_from(await self.s.prefs.get(PERSONA_PREF, None))
+
+    async def apply_persona(self) -> None:
+        p = await self._persona()
+        self.voice.apply_persona(p.call_name, p.address, p.voice)
+
+    async def persona_get(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.core.persona import TEMPLATES
+        from jarvis.voice import assets
+
+        cur = await self._persona()
+        data = self.s.settings.data_dir
+        return {"persona": cur.to_dict(),
+                "templates": {k: {**t} for k, t in TEMPLATES.items()},
+                "voices": [{"id": v, "label": label,
+                            "installed": not assets.voice_missing(data, v)}
+                           for v, (_f, label) in assets.VOICES.items()]}
+
+    async def persona_set(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Saves the persona (a template key, or custom fields). Only the user's UI calls
+        this; JARVIS has no tool for it, so he can't rename or rewrite himself."""
+        from jarvis.core.persona import PERSONA_PREF, TEMPLATES, Persona
+        from jarvis.voice import assets
+
+        template = p.get("template")
+        if isinstance(template, str) and template in TEMPLATES and not p.get("custom"):
+            new = Persona.from_template(template)
+        else:
+            cur = await self._persona()
+            fields = {k: p[k] for k in ("name", "call_name", "address", "manner", "voice")
+                      if isinstance(p.get(k), str)}
+            new = Persona(**{**cur.to_dict(), **fields, "template": "custom"})
+        try:
+            new = new.checked()
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
+        if new.voice not in assets.VOICES:
+            raise BadRequest("unknown voice")
+        await self.s.prefs.set(PERSONA_PREF, new.to_dict())
+        await self.s.audit.record(USER, "persona.set", "ok",
+                                  {"name": new.name, "call_name": new.call_name,
+                                   "template": new.template, "voice": new.voice})
+        await self.apply_persona()
+        self.changed("persona.set")
+        return await self.persona_get(p)
+
+    async def voice_get_voice(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Downloads one voice (the user clicked Download). Progress: `voice.download`."""
+        from jarvis.voice import assets
+
+        voice = _str(p, "voice", 80)
+        if voice not in assets.VOICES:
+            raise BadRequest("unknown voice")
+        todo = assets.voice_missing(self.s.settings.data_dir, voice)
+        rid = p.get("_id")
+        if not todo:
+            return {"started": False}
+        loop = asyncio.get_running_loop()
+
+        def progress(key: str, done: int, total: int) -> None:
+            loop.call_soon_threadsafe(self.event, "voice.download", {
+                "request": rid, "file": key, "done": done, "total": total})
+
+        async def run() -> None:
+            try:
+                await asyncio.to_thread(assets.download, self.s.settings.data_dir, todo, progress)
+                await self.s.audit.record(USER, "voice.download", "ok", {"voice": voice})
+                await self.apply_persona()
+                self.event("voice.download", {"request": rid, "finished": True, "voice": voice})
+            except Exception as exc:
+                self.event("voice.download", {"request": rid, "error": str(exc)})
+
+        self.spawn(run())
+        return {"started": True}
+
+    async def discord_configure(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Saves the bot token and owner id into .env (never shown back), then restarts the
+        bot. Empty token = keep the current one; "clear" = remove the bot."""
+        from jarvis.config.envfile import set_values
+
+        token = p.get("token")
+        owner = p.get("owner_id")
+        values: dict[str, str | None] = {}
+        if p.get("clear"):
+            values = {"DISCORD_TOKEN": None, "DISCORD_OWNER_ID": None}
+        else:
+            if isinstance(token, str) and token.strip():
+                t = token.strip()
+                if not re.fullmatch(r"[A-Za-z0-9_.\-]{50,100}", t):
+                    raise BadRequest("that doesn't look like a Discord bot token")
+                values["DISCORD_TOKEN"] = t
+            if owner not in (None, ""):
+                if not re.fullmatch(r"\d{15,21}", str(owner).strip()):
+                    raise BadRequest("your Discord user id is a 15-21 digit number")
+                values["DISCORD_OWNER_ID"] = str(owner).strip()
+        if not values:
+            raise BadRequest("nothing to save")
+        env = self.s.settings.base_dir / ".env"
+        await asyncio.to_thread(set_values, env, values)
+        await self.s.audit.record(USER, "discord.configure", "ok",
+                                  {"saved": sorted(k for k, v in values.items() if v),
+                                   "removed": sorted(k for k, v in values.items() if not v)})
+        await self.restart_discord_bot()
+        return await self.discord_status(p)
+
+    async def restart_discord_bot(self) -> None:
+        from jarvis.config.settings import load_settings
+
+        if self.bot is not None:
+            with contextlib.suppress(Exception):
+                await self.bot.close()
+            self.bot = None
+        fresh = load_settings()
+        self.s.settings.discord_token = fresh.discord_token
+        self.s.settings.discord_owner_id = fresh.discord_owner_id
+        self.start_discord_bot()
+
     # --- the Discord bot ---------------------------------------------------------------------
     def start_discord_bot(self) -> None:
         """Starts the bot when DISCORD_TOKEN is in .env (and the voice files are there)."""
@@ -766,11 +893,12 @@ class Engine:
         await self.s.prefs.set(CALL_PREF, None)
 
     async def discord_status(self, p: dict[str, Any]) -> dict[str, Any]:
+        owner = str(self.s.settings.discord_owner_id or "")  # not secret; the token never leaves
         if self.bot is None:
             configured = self.s.settings.discord_token is not None
-            return {"state": "off", "configured": configured,
-                    "error": "" if configured else "No DISCORD_TOKEN in .env"}
-        return {**self.bot.status(), "configured": True}
+            return {"state": "off", "configured": configured, "owner_id": owner,
+                    "error": "" if configured else "No bot token saved yet"}
+        return {**self.bot.status(), "configured": True, "owner_id": owner}
 
     async def discord_leave(self, p: dict[str, Any]) -> dict[str, Any]:
         if self.bot is not None:
@@ -812,6 +940,7 @@ async def serve(stdin: IO[str], stdout: IO[str]) -> int:
     engine = Engine(services, out)
     hello = await engine.hello({})
     engine.event("ready", hello)
+    await engine.apply_persona()
     await engine.voice.start()
     engine.game.enabled = engine.voice.prefs().game_mode
     engine.game.start()

@@ -27,7 +27,6 @@ public partial class HomeView : UserControl
         foreach (var (glyph, title, sub, key) in new[]
                  {
                      ("", "Open Chat", "Talk to JARVIS", "chat"), ("", "Agent HQ", "Manage agents", "agents"),
-                     ("", "Bot Lab", "Run bots", "bots"), ("", "Stock Lab", "Paper trading", "stocks"),
                      ("", "Settings", "Customize", "settings"),
                  })
             Quick.Children.Add(Tile(glyph, title, sub, key));

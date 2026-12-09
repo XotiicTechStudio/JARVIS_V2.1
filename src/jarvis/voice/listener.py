@@ -36,9 +36,34 @@ MAX_CALL_REQUEST_S = 8.0  # words added to a call request after the name, at mos
 SENTENCE_END_S = 0.9  # quiet after the last piece before a call request is sent
 PC_FOLLOW_S = 5.0   # the call also gets 5 s for a follow-up without the name
 
-_NAME = re.compile(r"^(.*?)\b(?:hey|okay|ok|hi|yo)?[ ,]*"
-                   r"\b(jarvis|jarvas|javis|jervis|jarvi|jarves|jarvus|jarviz|jarvice|jarbis)\b"
-                   r"[\s,.!?:;-]*", re.I)
+JARVIS_SPELLINGS = ("jarvis", "jarvas", "javis", "jervis", "jarvi", "jarves", "jarvus",
+                    "jarviz", "jarvice", "jarbis")
+
+
+def name_pattern(call_name: str) -> re.Pattern[str]:
+    """The regex that finds the assistant's name in what was heard (plus common mishearings
+    of "Jarvis")."""
+    name = call_name.strip().lower()
+    words = JARVIS_SPELLINGS if name == "jarvis" else (re.escape(name),)
+    return re.compile(r"^(.*?)\b(?:hey|okay|ok|hi|yo)?[ ,]*\b(" + "|".join(words) + r")\b"
+                      r"[\s,.!?:;-]*", re.I)
+
+
+_NAME = name_pattern("jarvis")
+CALL_NAME = "jarvis"
+
+
+def set_call_name(call_name: str) -> None:
+    """The name people say to talk to him (the user can rename him)."""
+    global _NAME, CALL_NAME
+    CALL_NAME = call_name.strip().lower() or "jarvis"
+    _NAME = name_pattern(CALL_NAME)
+
+
+def uses_wake_model() -> bool:
+    """The instant wake-word model only knows "Jarvis"; any other name is found by reading
+    the words (a little more CPU)."""
+    return CALL_NAME == "jarvis"
 
 
 def worth_answering(text: str) -> bool:
@@ -218,6 +243,8 @@ class _Channel:
         self.scan_gap = 0
         self.scan_muted = False
         self.tail: deque[np.ndarray] = deque(maxlen=4)
+        self.vad: SpeechDetector | None = None  # mic, custom name: finds speech to read
+        self.quiet_blocks = 99
 
 
 class PcAudio:
@@ -521,11 +548,19 @@ class Listener:
                 return
             ch.floor = 0.98 * ch.floor + 0.02 * rms(block)
             ch.pre.append(block)
-            score = max(ch.model.predict(block).values(), default=0.0)
+            if uses_wake_model():
+                score = max(ch.model.predict(block).values(), default=0.0)
+            else:  # a custom name: every new stretch of speech is read to look for it
+                if ch.vad is None:
+                    ch.vad = SpeechDetector()
+                talking = ch.vad.prob(block) >= 0.5
+                score = CANDIDATE if talking and ch.quiet_blocks >= 6 else 0.0
+                ch.quiet_blocks = 0 if talking else ch.quiet_blocks + 1
             if score >= CANDIDATE and ch.speech is not None and ch.since_speech > 1.0:
                 return  # PC ear: a "Jarvis"-ish sound with no words around it (game noise)
             if score >= CANDIDATE:
-                ch.model.reset()
+                if uses_wake_model():
+                    ch.model.reset()
                 ch.sure, ch.follow = score >= WAKE_THRESHOLD, False
                 ch.recorder = CommandRecorder(ch.floor, preroll=list(ch.pre),
                                               is_speech=ch.speech)
@@ -672,7 +707,7 @@ class Listener:
         if follow:
             called, request = True, (request if called else text.strip(" ,.!?"))
         if not called:  # sound-alikes ("Charvis") can score high: the name must be in the words
-            log.info("heard (%s, no name, ignored): %r", source, text[:80])
+            log.debug("speech without the name: ignored")
             if sure:
                 self.on_state("listening")
             return  # not for JARVIS: stay quiet

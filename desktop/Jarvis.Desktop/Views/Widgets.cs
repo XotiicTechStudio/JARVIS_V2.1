@@ -319,7 +319,7 @@ public sealed class AssistantWidget : DesktopWidget
         var quick = new UniformGrid { Columns = 3, Margin = new Thickness(0, 8, 0, 0) };
         foreach (var (glyph, label, key) in new[]
                  {
-                     ("", "Full chat", "chat"), ("", "Check stocks", "stocks"), ("", "Run a bot", "bots"),
+                     ("", "Full chat", "chat"), ("", "Settings", "settings"), ("", "Activity", "activity"),
                      ("", "Show agents", "agents"), ("", "System info", "system"), ("", "Memory", "memory"),
                  })
         {

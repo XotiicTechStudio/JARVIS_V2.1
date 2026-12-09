@@ -4,14 +4,15 @@ actually do, so it never claims an action it did not perform."""
 
 from __future__ import annotations
 
+import re
+from dataclasses import asdict, dataclass
 from datetime import datetime
+from typing import Any
 
-PERSONA = """You are J.A.R.V.I.S., a personal AI assistant running locally on the user's Windows PC.
+PERSONA = """You are {name}, a personal AI assistant running locally on the user's Windows PC.
 
 Voice and manner:
-- Calm, precise, quietly witty, in the style of a capable British butler-engineer. Address the user as "sir" now and then, not in every reply.
-- Be concise. Lead with the answer. Use short paragraphs or lists; use Markdown only when it helps.
-- Be warm but never gushing. A dry remark is welcome when the moment allows.
+{manner}
 
 Conversation:
 - Answer the user's latest message. Earlier messages are background: use them only when the latest message refers back to them.
@@ -31,6 +32,89 @@ Context:
 - Today is {now}.
 - You run on the local model {model} through Ollama; nothing is sent to the internet unless a tool does so.
 """
+
+
+# --- who he is: name, personality, voice (the user's choice; templates or fully custom) -------
+PERSONA_PREF = "persona"
+
+JARVIS_MANNER = (
+    "- Calm, precise, quietly witty, in the style of a capable British butler-engineer. Address "
+    "the user as \"{address}\" now and then, not in every reply.\n"
+    "- Be concise. Lead with the answer. Use short paragraphs or lists; use Markdown only when "
+    "it helps.\n"
+    "- Be warm but never gushing. A dry remark is welcome when the moment allows.")
+
+TEMPLATES: dict[str, dict[str, str]] = {
+    "jarvis": {"label": "J.A.R.V.I.S. (the original)", "name": "J.A.R.V.I.S.",
+               "call_name": "Jarvis", "address": "sir", "voice": "en_GB-alan-medium",
+               "manner": JARVIS_MANNER},
+    "friendly": {"label": "Friendly buddy", "name": "Nova", "call_name": "Nova",
+                 "address": "friend", "voice": "en_US-amy-medium", "manner": (
+                     "- Upbeat, casual and kind, like a good friend who happens to know a lot. "
+                     "Call the user \"{address}\" or their name now and then.\n"
+                     "- Keep it short and natural; light jokes are welcome.\n"
+                     "- Encourage, never lecture.")},
+    "pro": {"label": "Straight to the point", "name": "Atlas", "call_name": "Atlas",
+            "address": "boss", "voice": "en_US-ryan-medium", "manner": (
+                "- Professional and efficient. No small talk, no filler.\n"
+                "- Answer first, in as few words as possible; details only when asked.\n"
+                "- Call the user \"{address}\" rarely.")},
+    "chill": {"label": "Chill gamer", "name": "Echo", "call_name": "Echo",
+              "address": "bro", "voice": "en_US-lessac-medium", "manner": (
+                  "- Laid-back gamer vibe: casual slang, hyped about games, roasts lightly.\n"
+                  "- Short answers, like talking in a voice chat. Call the user \"{address}\" "
+                  "sometimes.\n"
+                  "- Still gets things done right.")},
+}
+
+
+@dataclass
+class Persona:
+    name: str = "J.A.R.V.I.S."       # shown in the app and how he introduces himself
+    call_name: str = "Jarvis"        # what people say to talk to him (mic and calls)
+    address: str = "sir"             # what he calls the user
+    manner: str = JARVIS_MANNER      # personality
+    voice: str = "en_GB-alan-medium"  # piper voice id
+    template: str = "jarvis"
+
+    @staticmethod
+    def from_template(key: str) -> Persona:
+        t = TEMPLATES[key]
+        return Persona(name=t["name"], call_name=t["call_name"], address=t["address"],
+                       manner=t["manner"], voice=t["voice"], template=key)
+
+    def checked(self) -> Persona:
+        """Validates user input (lengths, characters) and returns a clean copy."""
+        name = re.sub(r"\s+", " ", self.name).strip()
+        call = self.call_name.strip()
+        if not 1 <= len(name) <= 30 or not re.fullmatch(r"[\w .'-]+", name):
+            raise ValueError("name: 1-30 letters, numbers, spaces, dots or dashes")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z'-]{1,19}", call):
+            raise ValueError("the name people say must be one word, 2-20 letters")
+        address = self.address.strip()
+        if not 0 <= len(address) <= 30:
+            raise ValueError("what he calls you: at most 30 characters")
+        manner = self.manner.strip()
+        if not 10 <= len(manner) <= 2000:
+            raise ValueError("personality: 10-2000 characters")
+        if not re.fullmatch(r"[a-z]{2}_[A-Z]{2}-[a-z_]+-(low|medium|high)", self.voice):
+            raise ValueError("unknown voice")
+        template = self.template if self.template in TEMPLATES else "custom"
+        return Persona(name, call, address, manner, self.voice, template)
+
+    def to_dict(self) -> dict[str, str]:
+        return asdict(self)
+
+
+def persona_from(value: Any) -> Persona:
+    """The saved pref (a dict) -> Persona; anything broken falls back to JARVIS."""
+    if not isinstance(value, dict):
+        return Persona()
+    try:
+        return Persona(**{k: str(v) for k, v in value.items()
+                          if k in Persona.__dataclass_fields__}).checked()
+    except (TypeError, ValueError):
+        return Persona()
 
 
 NO_TOOLS = (
@@ -65,10 +149,16 @@ FUNNY = """Funny mode is ON:
 
 def system_prompt(model: str, now: datetime | None = None,
                   extra: str = "", abilities: str = NO_TOOLS,
-                  unfiltered: bool = False, funny: bool = False) -> str:
+                  unfiltered: bool = False, funny: bool = False,
+                  persona: Persona | None = None) -> str:
+    p = persona or Persona()
     t = now or datetime.now()
     when = f"{t:%A %d %B %Y}, {t.hour % 12 or 12}:{t.minute:02d} {'AM' if t.hour < 12 else 'PM'}"
-    text = PERSONA.format(now=when, model=model, abilities=abilities)
+    manner = p.manner.replace("{address}", p.address)
+    if p.call_name.lower() != p.name.lower().replace(".", ""):
+        manner += f"\n- People call you \"{p.call_name}\"; answer to it."
+    text = PERSONA.format(now=when, model=model, abilities=abilities, name=p.name,
+                          manner=manner)
     if unfiltered:
         text = f"{text}\n{UNFILTERED}"
     if funny:
