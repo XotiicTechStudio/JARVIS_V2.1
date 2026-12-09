@@ -173,6 +173,7 @@ class Engine:
 
         self.voice = VoiceService(services.settings.data_dir, self.event, self._voice_command)
         self._voice_cid: int | None = None
+        self._pc_cid: int | None = None  # what friends in a call say goes here
         from jarvis.system.gamemode import GameWatch
 
         self.game = GameWatch(self._on_game)
@@ -469,18 +470,24 @@ class Engine:
         """A spoken request: answered in its own "Voice" conversation, shown live in the UI
         and spoken sentence by sentence while it is written. guest: heard through the PC's
         audio (a Discord call), so no tools and no memory."""
-        if self._voice_cid is None:
-            self._voice_cid = await self.s.chat.new_conversation()
-        async for chunk in self.s.chat.send(self._voice_cid, text, guest=guest):
+        if guest:  # calls get their own conversation, apart from yours
+            if self._pc_cid is None:
+                self._pc_cid = await self.s.chat.new_conversation()
+            cid = self._pc_cid
+        else:
+            if self._voice_cid is None:
+                self._voice_cid = await self.s.chat.new_conversation()
+            cid = self._voice_cid
+        async for chunk in self.s.chat.send(cid, text, guest=guest):
             if chunk.extra.get("tool"):
-                self.event("voice.tool", {"conversation_id": self._voice_cid, **chunk.extra})
+                self.event("voice.tool", {"conversation_id": cid, **chunk.extra})
             if chunk.extra.get("style"):
                 self.changed("chat.set_style")
             if chunk.content:
-                self.event("voice.chunk", {"conversation_id": self._voice_cid,
+                self.event("voice.chunk", {"conversation_id": cid,
                                            "text": chunk.content})
                 yield chunk.content
-        self.event("voice.done", {"conversation_id": self._voice_cid})
+        self.event("voice.done", {"conversation_id": cid})
 
     async def _speak_queue(self, q: asyncio.Queue[str | None]) -> None:
         async def chunks() -> AsyncIterator[str]:

@@ -11,6 +11,11 @@ namespace Jarvis.Desktop.Views;
 public sealed class VoicePanel : StackPanel
 {
     private readonly TextBlock _state = Ui.Text("Checking voice…", "Body", 13.5);
+    private readonly StackPanel _earBox = new() { Margin = new Thickness(0, 6, 0, 6), Visibility = Visibility.Collapsed };
+    private readonly TextBlock _earText = Ui.Text("", "Small", 11.5, "Ok");
+    private readonly ProgressBar _earBar = new() { Height = 6, Maximum = 1, Margin = new Thickness(0, 4, 0, 4) };
+    private readonly TextBlock _earLog = Ui.Text("", "Small", 11, "Muted", wrap: true);
+    private readonly List<string> _heard = new();
     private readonly StackPanel _files = new();
     private readonly CheckBox _speak = new() { Content = "JARVIS speaks (welcome and voice answers)", Margin = new Thickness(0, 4, 0, 4) };
     private readonly CheckBox _wake = new() { Content = "Always listen for “Jarvis”", Margin = new Thickness(0, 4, 0, 4), ToolTip = "Uses your microphone. Listening happens on this PC only; audio is never saved or sent anywhere." };
@@ -27,6 +32,10 @@ public sealed class VoicePanel : StackPanel
     public VoicePanel()
     {
         Children.Add(_state);
+        _earBox.Children.Add(_earText);
+        _earBox.Children.Add(_earBar);
+        _earBox.Children.Add(_earLog);
+        Children.Add(_earBox);
         _files.Margin = new Thickness(0, 6, 0, 6);
         Children.Add(_files);
         Children.Add(_bar);
@@ -131,7 +140,8 @@ public sealed class VoicePanel : StackPanel
     {
         (_state.Text, _state.Foreground) = state switch
         {
-            "listening" => ("Listening for “Jarvis”…", Ui.B("Ok")),
+            "listening" => ("Standby: listening for “Jarvis” in a sentence", Ui.B("Ok")),
+            "follow" => ("Still listening for 10 s (no name needed), then standby", Ui.B("Accent")),
             "awake" => ("Yes, sir? (listening to your request)", Ui.B("Accent")),
             "hearing" => ("Hearing you… (he waits for a short pause before answering)", Ui.B("Accent")),
             "thinking" => ("Thinking…", Ui.B("Accent")),
@@ -158,6 +168,20 @@ public sealed class VoicePanel : StackPanel
 
     private void OnEvent(string name, JsonNode? data)
     {
+        if (name == "voice.pc")
+        {
+            var on = data?["on"]?.GetValue<bool>() == true;
+            _earBox.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            _earBar.Value = data?["level"]?.GetValue<double>() ?? 0;
+            _earText.Text = "🎧 Discord ear ON: " + data?["device"] + " (bar = voices only, game sound ignored)";
+            return;
+        }
+        if (name == "voice.heard" && data?["source"]?.ToString() == "pc")
+        {
+            _heard.Insert(0, $"{DateTime.Now:HH:mm} “{data?["text"]}”" + (data?["skipped"]?.GetValue<bool>() == true ? " (busy, skipped)" : ""));
+            if (_heard.Count > 5) _heard.RemoveAt(5);
+            _earLog.Text = "Heard from the call:" + Environment.NewLine + string.Join(Environment.NewLine, _heard);
+        }
         if (name == "voice.state") ShowState(data?["state"]?.ToString(), data?["error"]?.ToString());
         if (name != "voice.download" || data?["request"] is not JsonValue v || !v.TryGetValue<long>(out var rid) || rid != _dlReq) return;
         if (data["error"] is { } err) { _barText.Text = "Download failed: " + err; _barText.Foreground = Ui.B("Bad"); return; }

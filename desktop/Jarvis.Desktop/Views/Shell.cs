@@ -502,7 +502,7 @@ public sealed class DockWindow : Window
                 SetState(data?["state"]?.ToString() ?? "idle", announce: true, data?["error"]?.ToString());
                 break;
             case "voice.heard":
-                Say("“" + data?["text"] + "”", 4);
+                Say((data?["source"]?.ToString() == "pc" ? "🎧 " : "") + "“" + data?["text"] + "”" + (data?["skipped"]?.GetValue<bool>() == true ? " (busy, skipped)" : ""), 4);
                 break;
             case "gamemode":
                 Say(data?["active"]?.GetValue<bool>() == true ? "Game mode: GPU freed for " + data?["app"] : "Game mode off: brain loading", 6);
@@ -527,6 +527,7 @@ public sealed class DockWindow : Window
         {
             case "awake": Say("Yes, sir?"); break;
             case "hearing": Say("Hearing you…", 15); break;
+            case "follow": Say("Still listening (10 s)…", 10); break;
             case "thinking": Say("Thinking…", 2); break;
             case "error": Say("Microphone problem: " + error, 6); break;
         }

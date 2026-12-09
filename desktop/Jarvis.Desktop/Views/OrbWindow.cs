@@ -63,7 +63,7 @@ public sealed class OrbWindow : Window
     {
         _orb.Radius = size * 0.4;
         Width = size * 1.45;
-        Height = size * 1.45 + 30;
+        Height = size * 1.45 + 48;
     }
 
     private void SavePos()
@@ -127,6 +127,9 @@ public sealed class OrbWindow : Window
             case "gamemode":
                 _orb.Status = data?["active"]?.GetValue<bool>() == true ? "Game mode" : "Listening…";
                 break;
+            case "voice.pc":
+                _orb.SetEar(data?["on"]?.GetValue<bool>() == true, data?["level"]?.GetValue<double>() ?? 0, data?["device"]?.ToString() ?? "");
+                break;
         }
     }
 
@@ -139,7 +142,8 @@ public sealed class OrbWindow : Window
         if (state == "awake") _orb.Flash();
         _orb.Status = state switch
         {
-            "listening" or "idle" => "Listening…",
+            "listening" or "idle" => "Standby: say “Jarvis”",
+            "follow" => "Still listening (10 s)…",
             "awake" => "Yes, sir?",
             "hearing" => "Hearing you…",
             "thinking" => "Thinking…",
@@ -168,12 +172,21 @@ public sealed class OrbVisual : Grid
     private readonly ScaleTransform _haloScale = new(1, 1);
     private readonly TextBlock _status = new() { Foreground = Brushes.White, FontSize = 11.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Border _statusBox;
+    private readonly TextBlock _ear = new() { Foreground = new SolidColorBrush(Color.FromRgb(0x9F, 0xE8, 0xB0)), FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+
+    /// <summary>The Discord ear readout under the status: device and a words-only level.</summary>
+    public void SetEar(bool on, double level, string device)
+    {
+        _ear.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        var bars = (int)Math.Round(Math.Clamp(level, 0, 1) * 5);
+        _ear.Text = "🎧 " + (device.Length > 18 ? device[..18] + "…" : device) + "  " + new string('▮', bars) + new string('▯', 5 - bars);
+    }
     private readonly Grid _stage = new();
 
     public OrbVisual()
     {
         RowDefinitions.Add(new RowDefinition());
-        RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });
+        RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) });
         var glow = new RadialGradientBrush();
         glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x70, 0x2A, 0xA8, 0xFF), 0));
         glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x28, 0x1E, 0x7C, 0xFF), 0.55));
@@ -194,8 +207,11 @@ public sealed class OrbVisual : Grid
             Padding = new Thickness(9, 2, 9, 3), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x60, 0x38, 0xB6, 0xFF)), BorderThickness = new Thickness(1), IsHitTestVisible = false,
         };
-        SetRow(_statusBox, 1);
-        Children.Add(_statusBox);
+        var under = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        under.Children.Add(_statusBox);
+        under.Children.Add(_ear);
+        SetRow(under, 1);
+        Children.Add(under);
         Layout();
         CompositionTarget.Rendering += Tick;
         Unloaded += (_, _) => CompositionTarget.Rendering -= Tick;
@@ -236,7 +252,7 @@ public sealed class OrbVisual : Grid
                 break;
             default:
                 var breath = (Math.Sin(_t * 1.5) + 1) / 2;
-                speed = State == "listening" ? 0.9 : 0.7; power = 0.78 + 0.17 * breath; halo = 0.95 + 0.07 * breath;
+                speed = State is "listening" or "follow" ? 0.9 : 0.7; power = 0.78 + 0.17 * breath; halo = 0.95 + 0.07 * breath;
                 break;
         }
         power = Math.Min(1.2, power + 0.35 * _flash);

@@ -313,3 +313,88 @@ def test_pc_audio_is_a_separate_ear(monkeypatch: pytest.MonkeyPatch) -> None:
     li.hear_pc.set()
     li._run()
     assert mine == [] and [t.lower().strip(" .?!,") for t in theirs] == ["open notepad"]
+
+
+def _game_noise(seconds: float) -> np.ndarray:
+    t = np.arange(int(RATE * seconds)) / RATE
+    music = 0.25 * (np.sin(2 * np.pi * 220 * t) + np.sin(2 * np.pi * 277 * t)) / 2
+    rng = np.random.default_rng(7)
+    shots = np.zeros_like(t)
+    for k in range(0, len(t) - 800, 4000):
+        shots[k:k + 800] = rng.normal(0, 0.5, 800) * np.exp(-np.arange(800) / 150)
+    return music + shots
+
+
+@needs_models
+@pytest.mark.parametrize("with_words", [True, False])
+def test_pc_ear_hears_words_over_game_noise(monkeypatch: pytest.MonkeyPatch,
+                                            with_words: bool) -> None:
+    import sounddevice as sd
+
+    from jarvis.voice import listener as L
+    from jarvis.voice.tts import Speaker
+
+    noise = _game_noise(7)
+    if with_words:
+        sp = Speaker(VOICE)
+        sp.variation = False
+        a, r = sp.synth("Jarvis, what's the time?")
+        x = np.interp(np.arange(0, len(a), r / RATE), np.arange(len(a)), a)
+        noise[RATE:RATE + len(x)] = noise[RATE:RATE + len(x)] * 0.4 + x
+    pcm = (np.clip(noise, -1, 1) * 32767).astype(np.int16)
+    blocks = [pcm[i:i + L.BLOCK] for i in range(0, len(pcm) - L.BLOCK, L.BLOCK)]
+    li: L.Listener
+    levels: list[float] = []
+
+    class FakeMic:
+        n = 0
+
+        def __init__(self, **_: object) -> None: ...
+        def __enter__(self) -> FakeMic:
+            return self
+
+        def __exit__(self, *_: object) -> None: ...
+        def read(self, n: int) -> tuple[np.ndarray, bool]:
+            self.n += 1
+            if self.n > len(blocks) + 5:
+                li._stop.set()
+            return np.zeros((n, 1), np.int16), False
+
+    class FakePc:
+        error = None
+        device = "Headphones"
+
+        def __init__(self) -> None:
+            self.left = list(blocks)
+
+        def start(self) -> None: ...
+        def stop(self) -> None: ...
+        def drain(self) -> list[np.ndarray]:
+            return [self.left.pop(0)] if self.left else []
+
+    monkeypatch.setattr(sd, "InputStream", FakeMic)
+    monkeypatch.setattr(L, "PcAudio", FakePc)
+    theirs: list[str] = []
+    li = L.Listener(VOICE, lambda s: None, lambda t: None, None, theirs.append,
+                    lambda on, lvl, dev: levels.append(lvl))
+    li.hear_pc.set()
+    li._run()
+    if with_words:
+        assert [t.lower().strip(" .?!,") for t in theirs] == ["what's the time"]
+        assert max(levels) > 0
+    else:
+        assert theirs == [] and max(levels) == 0   # game noise alone: no words, no level
+
+
+async def test_pc_requests_are_dropped_while_busy(tmp_path) -> None:
+    from jarvis.voice.service import VoiceService
+
+    events: list[tuple[str, object]] = []
+
+    async def cmd(text: str, guest: str = ""):
+        yield ""
+
+    v = VoiceService(tmp_path, lambda n, d: events.append((n, d)), cmd)
+    v._busy = True
+    await v._handle("open notepad", from_pc=True)
+    assert ("voice.heard", {"text": "open notepad", "source": "pc", "skipped": True}) in events

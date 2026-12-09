@@ -399,7 +399,8 @@ public sealed class AssistantWidget : DesktopWidget
                 break;
             case "voice.heard":
                 _reply.FontSize = 14;
-                _reply.Text = "“" + data?["text"] + "”" + Environment.NewLine + Environment.NewLine;
+                if (data?["skipped"]?.GetValue<bool>() == true) break;
+                _reply.Text = (data?["source"]?.ToString() == "pc" ? "🎧 From the call: " : "") + "“" + data?["text"] + "”" + Environment.NewLine + Environment.NewLine;
                 _voiceReply = true;
                 break;
             case "voice.chunk" when _voiceReply:

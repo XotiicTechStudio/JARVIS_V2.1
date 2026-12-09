@@ -27,7 +27,7 @@ PREROLL_S = 2.0        # audio kept from before the wake word, so the name is in
 MAX_COMMAND_S = 15.0
 SILENCE_END_S = 1.6    # a pause this long means you've finished (shorter cut people off)
 NO_SPEECH_GIVE_UP_S = 4.0
-FOLLOW_UP_S = 6.0      # after an answer, listen this long for a follow-up without the name
+FOLLOW_UP_S = 10.0      # after an answer, listen this long for a follow-up without the name
 
 _NAME = re.compile(r"^(.*?)\b(?:hey|okay|ok|hi|yo)?[ ,]*"
                    r"\b(jarvis|jarvas|javis|jervis|jarvi|jarves)\b[\s,.!?:;-]*", re.I)
@@ -51,8 +51,10 @@ class CommandRecorder:
     """Collects audio blocks after the wake word until the speaker goes quiet."""
 
     def __init__(self, noise_floor: float, preroll: list[np.ndarray] | None = None,
-                 give_up_s: float = NO_SPEECH_GIVE_UP_S) -> None:
+                 give_up_s: float = NO_SPEECH_GIVE_UP_S,
+                 is_speech: Callable[[np.ndarray], bool] | None = None) -> None:
         self.threshold = max(350.0, noise_floor * 3)
+        self.is_speech = is_speech  # words only (PC audio): game sounds/music don't count
         self.blocks: list[np.ndarray] = list(preroll or [])
         self.heard_speech = bool(preroll)
         self.silent_s = 0.0
@@ -65,7 +67,8 @@ class CommandRecorder:
         step = len(block) / RATE
         self.elapsed += step
         self.blocks.append(block)
-        if rms(block) >= self.threshold:
+        loud = self.is_speech(block) if self.is_speech else rms(block) >= self.threshold
+        if loud:
             self.heard_speech, self.silent_s = True, 0.0
         else:
             self.silent_s += step
@@ -81,6 +84,26 @@ class CommandRecorder:
         return np.concatenate(self.blocks).astype(np.float32) / 32768.0
 
 
+class SpeechDetector:
+    """Silero VAD (ships with faster-whisper): how likely a block is human speech.
+    Game sounds, gunshots and music score near 0; ~0.2 ms per block."""
+
+    def __init__(self) -> None:
+        from faster_whisper.vad import get_vad_model
+        self._model = get_vad_model()
+        self._tail = np.zeros(256, np.float32)
+        self.last = 0.0
+
+    def prob(self, block: np.ndarray) -> float:
+        x = np.concatenate([self._tail, block.astype(np.float32) / 32768.0])  # 1536 = 3 x 512
+        self._tail = x[-256:]
+        self.last = float(np.max(self._model(x)))
+        return self.last
+
+    def __call__(self, block: np.ndarray) -> bool:
+        return self.last >= 0.5
+
+
 class _Channel:
     """One ear: its own wake detector, noise floor, pre-roll and recording."""
 
@@ -90,6 +113,8 @@ class _Channel:
         self.pre: deque[np.ndarray] = deque(maxlen=int(PREROLL_S * RATE / BLOCK))
         self.recorder: CommandRecorder | None = None
         self.sure = self.follow = False
+        self.speech: SpeechDetector | None = None  # set for the PC ear: words only
+        self.since_speech = 99.0                    # seconds since words were last heard
 
 
 class PcAudio:
@@ -101,6 +126,7 @@ class PcAudio:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.error: str | None = None
+        self.device = ""
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, name="jarvis-pc-audio", daemon=True)
@@ -123,7 +149,6 @@ class PcAudio:
         try:
             import ctypes
             import sys
-            import warnings
 
             if "soundcard" in sys.modules:
                 # soundcard sets up Windows audio (COM) only for the thread that first imports
@@ -133,22 +158,36 @@ class PcAudio:
                     ctypes.windll.ole32.CoInitializeEx(None, 0)  # type: ignore[attr-defined]
             import soundcard as sc
 
-            spk = sc.default_speaker()
-            loop = sc.get_microphone(id=str(spk.name), include_loopback=True)
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")  # "data discontinuity" while nothing plays
-                with loop.recorder(samplerate=RATE, channels=1, blocksize=BLOCK) as rec:
-                    while not self._stop.is_set():
-                        data = rec.record(numframes=BLOCK)
-                        block = (np.clip(data[:, 0], -1, 1) * 32767).astype(np.int16)
-                        try:
-                            self._q.put_nowait(block)
-                        except queue.Full:  # busy transcribing: drop the oldest audio
-                            with contextlib.suppress(queue.Empty):
-                                self._q.get_nowait()
-                            self._q.put_nowait(block)
+            while not self._stop.is_set():  # reopens when the default output changes
+                spk = sc.default_speaker()
+                self.device = str(spk.name)
+                self._capture(sc, spk)
         except Exception as exc:
             self.error = str(exc)
+
+    def _capture(self, sc: Any, spk: Any) -> None:
+        import time
+        import warnings
+
+        loop = sc.get_microphone(id=str(spk.name), include_loopback=True)
+        check = time.monotonic() + 5
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # "data discontinuity" while nothing plays
+            with loop.recorder(samplerate=RATE, channels=1, blocksize=BLOCK) as rec:
+                while not self._stop.is_set():
+                    if time.monotonic() > check:  # headphones <-> speakers: follow it
+                        check = time.monotonic() + 5
+                        if str(sc.default_speaker().name) != self.device:
+                            log.info("PC audio: output device changed")
+                            return
+                    data = rec.record(numframes=BLOCK)
+                    block = (np.clip(data[:, 0], -1, 1) * 32767).astype(np.int16)
+                    try:
+                        self._q.put_nowait(block)
+                    except queue.Full:  # busy transcribing: drop the oldest audio
+                        with contextlib.suppress(queue.Empty):
+                            self._q.get_nowait()
+                        self._q.put_nowait(block)
 
 
 class Listener:
@@ -159,12 +198,14 @@ class Listener:
     def __init__(self, voice_dir: Path, on_state: Callable[[str], None],
                  on_heard: Callable[[str], None],
                  on_interrupt: Callable[[], None] | None = None,
-                 on_heard_pc: Callable[[str], None] | None = None) -> None:
+                 on_heard_pc: Callable[[str], None] | None = None,
+                 on_pc_level: Callable[[bool, float, str], None] | None = None) -> None:
         self.dir = voice_dir
         self.on_state = on_state
         self.on_heard = on_heard
         self.on_interrupt = on_interrupt
         self.on_heard_pc = on_heard_pc
+        self.on_pc_level = on_pc_level  # (ear on?, loudness 0-1) about twice a second
         self.hear_pc = threading.Event()  # also listen to what the PC plays (opt-in)
         self._follow_pc = threading.Event()
         # set while JARVIS speaks a sentence without his own name: "Jarvis" then interrupts him
@@ -217,6 +258,7 @@ class Listener:
             mic_ch = _Channel("mic", self._wake_model())
             pc_ch: _Channel | None = None
             pc: PcAudio | None = None
+            peak, n_pc = 0.0, 0
             with sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=BLOCK) as mic:
                 self.on_state("listening")
                 while not self._stop.is_set():
@@ -226,15 +268,24 @@ class Listener:
                         pc = PcAudio()
                         pc.start()
                         pc_ch = _Channel("pc", self._wake_model())
+                        pc_ch.speech = SpeechDetector()
                     elif not self.hear_pc.is_set() and pc is not None:
                         pc.stop()
                         pc, pc_ch = None, None
+                        if self.on_pc_level is not None:
+                            self.on_pc_level(False, 0.0, "")
                     if pc is not None and pc_ch is not None:
                         if pc.error:
                             log.warning("PC audio stopped: %s", pc.error)
                             self.hear_pc.clear()
                         for block in pc.drain():
                             self._step(pc_ch, block)
+                            if pc_ch.since_speech == 0.0:  # count words only, not game noise
+                                peak = max(peak, rms(block))
+                            n_pc += 1
+                        if n_pc >= 6 and self.on_pc_level is not None:  # ~0.5 s
+                            self.on_pc_level(True, min(1.0, peak / 6000.0), pc.device)
+                            peak, n_pc = 0.0, 0
             if pc is not None:
                 pc.stop()
         except Exception as exc:  # no microphone, driver error, missing files...
@@ -257,6 +308,9 @@ class Listener:
     def _step(self, ch: _Channel, block: np.ndarray) -> None:
         """One 80 ms block from one ear (your mic, or the PC's audio)."""
         follow_flag = self._follow if ch.name == "mic" else self._follow_pc
+        if ch.speech is not None:
+            words = ch.speech.prob(block) >= 0.5
+            ch.since_speech = 0.0 if words else ch.since_speech + len(block) / RATE
         if self.muted.is_set():  # JARVIS is talking (and the PC ear hears him loudest)
             ch.recorder = None
             ch.pre.clear()
@@ -272,17 +326,23 @@ class Listener:
         if ch.recorder is None:
             if follow_flag.is_set():
                 follow_flag.clear()
-                ch.recorder = CommandRecorder(ch.floor, give_up_s=FOLLOW_UP_S)
+                ch.recorder = CommandRecorder(ch.floor, give_up_s=FOLLOW_UP_S,
+                                              is_speech=ch.speech)
                 ch.sure = ch.follow = True
                 ch.recorder.add(block)
+                if ch.name == "mic":
+                    self.on_state("follow")  # 10 s for more, no name needed; then standby
                 return
             ch.floor = 0.98 * ch.floor + 0.02 * rms(block)
             ch.pre.append(block)
             score = max(ch.model.predict(block).values(), default=0.0)
+            if score >= CANDIDATE and ch.speech is not None and ch.since_speech > 1.0:
+                return  # PC ear: a "Jarvis"-ish sound with no words around it (game noise)
             if score >= CANDIDATE:
                 ch.model.reset()
                 ch.sure, ch.follow = score >= WAKE_THRESHOLD, False
-                ch.recorder = CommandRecorder(ch.floor, preroll=list(ch.pre))
+                ch.recorder = CommandRecorder(ch.floor, preroll=list(ch.pre),
+                                              is_speech=ch.speech)
                 ch.pre.clear()
                 if ch.sure:
                     self.on_state("awake")
