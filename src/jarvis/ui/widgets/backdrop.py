@@ -31,11 +31,12 @@ class Backdrop(QWidget):
         pm.fill(QColor(theme.BG))
         p = QPainter(pm)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w = self.width()
-        light = QRadialGradient(QPointF(w * 0.6, -80), max(w, 600) * 0.7)
-        light.setColorAt(0.0, QColor(45, 127, 249, 22))  # faint top light, not a glow
-        light.setColorAt(1.0, QColor(10, 13, 19, 0))
-        p.fillRect(pm.rect(), light)
+        w, h = self.width(), self.height()
+        for cx, cy, r, alpha in ((0.62, -0.1, 0.75, 46), (0.1, 1.1, 0.6, 30)):
+            light = QRadialGradient(QPointF(w * cx, h * cy), max(w, h) * r)
+            light.setColorAt(0.0, QColor(31, 120, 240, alpha))  # soft ambient light
+            light.setColorAt(1.0, QColor(5, 10, 19, 0))
+            p.fillRect(pm.rect(), light)
         p.end()
         return pm
 

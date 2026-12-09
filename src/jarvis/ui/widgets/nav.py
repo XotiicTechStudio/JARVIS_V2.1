@@ -32,7 +32,7 @@ class NavRail(QWidget):
                 label.setObjectName("navGroup")
                 layout.addWidget(label)
             btn = QPushButton(section.title, self)
-            btn.setIcon(icons.icon(section.key, theme.TEXT_2, theme.ACCENT))
+            btn.setIcon(icons.icon(section.key, theme.TEXT_2, "#ffffff"))
             btn.setIconSize(QSize(18, 18))
             btn.setObjectName("navButton")
             btn.setCheckable(True)

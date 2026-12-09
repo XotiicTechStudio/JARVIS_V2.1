@@ -10,21 +10,21 @@ from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication
 
 # Surfaces, darkest to lightest.
-BG = "#0a0d13"          # window
-RAIL = "#0d1118"        # nav rail, title bar
-SURFACE = "#121722"     # cards
-SURFACE_2 = "#171d2a"   # inputs, raised controls
-SURFACE_3 = "#1d2535"   # hover
-BORDER = "#1f2735"      # hairlines
-BORDER_STRONG = "#2c3850"
+BG = "#050a13"          # window
+RAIL = "#07101d"        # nav rail, title bar
+SURFACE = "#0a1626"     # cards
+SURFACE_2 = "#0e1d32"   # inputs, raised controls
+SURFACE_3 = "#13284a"   # hover
+BORDER = "#132a47"      # hairlines
+BORDER_STRONG = "#1d4677"
 # Text.
 TEXT = "#e7ecf3"
-TEXT_2 = "#aab4c3"
-MUTED = "#6c778a"
+TEXT_2 = "#a7bbd4"
+MUTED = "#5f7898"
 # Accent: electric blue for primary actions, cyan for live state. Used sparingly.
-ACCENT = "#45c4ff"
-ACCENT_2 = "#2d7ff9"
-ACCENT_SOFT = "rgba(69, 196, 255, 0.12)"
+ACCENT = "#3cc0ff"
+ACCENT_2 = "#1f78f0"
+ACCENT_SOFT = "rgba(60, 192, 255, 0.14)"
 OK = "#3fcf8e"
 WARN = "#f2b246"
 DANGER = "#f0596c"
@@ -89,12 +89,14 @@ def stylesheet() -> str:
         margin: 1px 10px; border: none; border-radius: 6px; color: {TEXT_2};
         background: transparent; }}
     QPushButton#navButton:hover {{ color: {TEXT}; background: {SURFACE_2}; }}
-    QPushButton#navButton:checked {{ color: {TEXT}; background: {ACCENT_SOFT}; }}
+    QPushButton#navButton:checked {{ color: white; font-weight: 600;
+        background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #1f78f0, stop:1 #1660cc); }}
     QLabel#navGroup {{ font-size: 8pt; font-weight: 600; letter-spacing: 1.5px; color: {MUTED};
         padding: 14px 22px 4px 22px; }}
 
     /* cards */
-    QFrame#glass {{ background: {SURFACE}; border: 1px solid {BORDER};
+    QFrame#glass {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #0c1a2e, stop:1 {SURFACE}); border: 1px solid {BORDER_STRONG};
         border-radius: {RADIUS}px; }}
     QLabel#panelTitle {{ font-family: "{h}"; font-size: 11pt; font-weight: 600; color: {TEXT};
         background: transparent; }}
@@ -115,7 +117,7 @@ def stylesheet() -> str:
     QPushButton#link {{ background: transparent; border: none; color: {ACCENT}; padding: 2px 4px; }}
     QPushButton#link:hover {{ color: {TEXT}; }}
     QPushButton#quick {{ text-align: left; padding: 8px 14px; background: {SURFACE};
-        border: 1px solid {BORDER}; border-radius: {RADIUS}px; color: {TEXT}; }}
+        border: 1px solid {BORDER_STRONG}; border-radius: {RADIUS}px; color: {TEXT}; }}
     QPushButton#quick:hover {{ background: {SURFACE_2}; border-color: {BORDER_STRONG}; }}
     QListWidget#activityList::item {{ padding: 6px 2px; border-bottom: 1px solid {BORDER}; }}
 
