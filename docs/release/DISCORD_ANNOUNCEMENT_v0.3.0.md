@@ -8,7 +8,8 @@
 • Hears each person separately, so friends talking at once don't get mixed up
 • Say "Jarvis …" in the call and he answers out loud; anyone can cut him off
 • Works with Discord's new encrypted calls
-• Deletes everything from the call when he leaves
+• Chat in text too: @mention him, reply to him, or use `/jarvis`. He searches the web for real answers
+• Nothing from Discord goes into his memory: chats delete themselves after 5 quiet minutes, and the call data when he leaves
 • Set it up in Settings → Discord bot (step-by-step guide, no file editing)
 
 🎭 **Fully custom assistant (new)**
@@ -16,7 +17,9 @@
 • Write his personality or pick a template: J.A.R.V.I.S., Friendly buddy, Straight to the point, Chill gamer
 • 7 voices to choose from (British / American, men / women)
 
-🧹 **Cleaner menu**
+✨ **Cleaner and quicker**
+• Right-click the arc reactor to open the module ring
+• New arc-reactor app icon
 • Economy, Bot Lab and Stock Lab are taken out for now
 
 ⬇️ **Download:** https://github.com/XotiicTechStudio/JARVIS-Releases/releases/tag/v0.3.0

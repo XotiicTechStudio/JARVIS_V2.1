@@ -301,14 +301,16 @@ class ChatService:
         return self.router.model
 
     async def build_messages(self, conversation_id: int, model: str | None = None,
-                             query: str = "", note: str = "") -> list[dict[str, Any]]:
+                             query: str = "", note: str = "",
+                             recall: bool = True) -> list[dict[str, Any]]:
         history, changed = context_window(await self.messages(conversation_id), query,
                                           min(self.history_chars, RECENT_CHARS))
         if changed:
             note = ("The user just changed the subject. Answer only the new message; don't "
                     "mention or continue the earlier topic.\n" + note).strip()
         style = await self.styles()
-        remembered = await self.memory.relevant(query) if self.memory else []
+        # guests and Discord never get the user's private memories in the prompt
+        remembered = await self.memory.relevant(query) if self.memory and recall else []
         known = ""  # people memory is kept but not put in prompts (it confused him in calls)
         parts = (prompt_block(remembered), known, variety_note(history), note)
         extra = "\n\n".join(p for p in parts if p)
@@ -325,13 +327,18 @@ class ChatService:
 
     async def send(self, conversation_id: int, text: str,
                    guest: str = "", guest_tools: bool = False,
-                   voice: bool = False) -> AsyncIterator[ChatChunk]:
+                   voice: bool = False, remember: bool = True,
+                   only_tools: set[str] | None = None,
+                   context: str = "") -> AsyncIterator[ChatChunk]:
         """Save the user's message, then stream JARVIS's reply. Closing the iterator early
         (the Stop button) saves the partial reply as 'stopped'.
 
         guest: set when the words did not come from the user (e.g. a friend heard through the
         PC's audio in a Discord call). Then: no tools, nothing saved to memory, and JARVIS is
-        told who is talking."""
+        told who is talking.
+        remember=False: nothing is saved to or read from long-term memory (Discord).
+        only_tools: for guests, exactly these tools (e.g. web search for Discord text).
+        context: an extra note for this message (where it came from)."""
         text = text.strip()
         if not text:
             raise ValueError("message is empty")
@@ -359,7 +366,9 @@ class ChatService:
                     "about the user.")
         else:
             note = ""
-        fact = None if guest else parse_remember(text)
+        if context:
+            note = f"{context}\n{note}".strip()
+        fact = None if guest or not remember else parse_remember(text)
         if fact and self.memory is not None:
             try:
                 await self.memory.add(USER, fact, source="chat")
@@ -368,12 +377,15 @@ class ChatService:
             except ValueError as e:
                 note = f"Saving that to memory failed ({e}). Tell the user briefly."
         model = await self.brain()
-        messages = await self.build_messages(conversation_id, model, query=text, note=note)
+        messages = await self.build_messages(conversation_id, model, query=text, note=note,
+                                             recall=remember and not guest)
         parts: list[str] = []
         status, tokens, tps = "stopped", None, None
         allowed: set[str] | None = None
         if guest and self.tools is not None:
             allowed = self.tools.guest_names() if guest_tools else set()
+            if only_tools is not None and not guest_tools:
+                allowed = only_tools & set(self.tools.tools)
         schemas = ((self.tools.schemas(allowed) or None)
                    if self.tools and self.tools.tools else None)
         think = wants_thinking(text, voice) and await self.thinking_on()
@@ -408,7 +420,7 @@ class ChatService:
                 for c in calls[:4]:
                     yield ChatChunk(extra={"tool": c.name, "state": "running"})
                     if allowed is not None and c.name not in allowed:
-                        result = "Not allowed: people in a call can't use that."
+                        result = "Not allowed: other people can't use that."
                     else:
                         result = await self.tools.call(c.name, c.arguments)
                     yield ChatChunk(extra={"tool": c.name, "state": "done", "result": result})
@@ -420,7 +432,7 @@ class ChatService:
         finally:
             await self._add(conversation_id, "assistant", "".join(parts),
                             model=model, status=status, tokens=tokens, tps=tps)
-        if (status == "ok" and not fact and not guest and self.memory is not None
+        if (status == "ok" and not fact and not guest and remember and self.memory is not None
                 and _PERSONAL.search(text)):
             task = asyncio.create_task(self.learn_from(text, model))
             self._learning.add(task)

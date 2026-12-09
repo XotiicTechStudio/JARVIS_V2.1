@@ -3,7 +3,9 @@ server the bot is in, it joins too, and leaves when you leave. /jarvis-join and 
 work as well. Everyone else in the channel is heard separately (your own voice is skipped: your
 mic already reaches JARVIS on the PC). "Jarvis, ..." gets an answer spoken into the call.
 
-Intents: Guilds + Voice States only (no message content, no member list)."""
+Text: @mention him, reply to him, use /jarvis, or DM him (owner only): see text.py.
+Intents: Guilds, Voice States, Guild/DM Messages (no privileged Message Content intent: Discord
+only gives the bot the text of messages that mention it, reply to it, or are DMs)."""
 
 from __future__ import annotations
 
@@ -11,6 +13,7 @@ import asyncio
 import contextlib
 import io
 import logging
+import re
 import time
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -20,11 +23,20 @@ import numpy as np
 
 from jarvis.discord_bot import dave
 from jarvis.discord_bot.ear import CallEar
+from jarvis.discord_bot.text import (
+    FRIEND_TURNS,
+    Cooldown,
+    FriendChat,
+    clean_prompt,
+    split_message,
+)
 
 log = logging.getLogger(__name__)
 
 Ask = Callable[[str, str], AsyncIterator[str]]   # (speaker name, request) -> answer chunks
 Synth = Callable[[str], tuple[np.ndarray, int]]  # text -> (float audio, sample rate)
+# (channel id, where e.g. "Server / #general", author name, text, is the owner) -> the answer
+AskText = Callable[[int, str, str, str, bool], Awaitable[str]]
 CROWD_N, CROWD_S = 3, 6.0  # this many requests this fast = too many people at once
 
 
@@ -46,9 +58,21 @@ def split_sentences(buf: str) -> tuple[list[str], str]:
 class JarvisBot:
     def __init__(self, token: str, owner_id: int | None, transcribe: Callable[[np.ndarray], str],
                  ask: Ask, synth: Synth, emit: Callable[[str, object], None],
-                 on_left: Callable[[], Awaitable[None]] | None = None) -> None:
+                 on_left: Callable[[], Awaitable[None]] | None = None,
+                 ask_text: AskText | None = None,
+                 forget_all: Callable[[], Awaitable[None]] | None = None) -> None:
         self.token, self.owner_id = token, owner_id
         self.ask, self.synth, self.emit, self.on_left = ask, synth, emit, on_left
+        self.ask_text, self.forget_all = ask_text, forget_all
+        self._typing_lock = asyncio.Lock()  # one text answer at a time (one local brain)
+        self._cool = Cooldown()
+        self.friend = FriendChat()
+        self.ask_friend: AskText | None = None  # set by the engine: talking to the AI friend
+        # set by the engine: /jarvis-status (anyone), /jarvis-mode and /jarvis-model (owner)
+        self.stats: Callable[[], Awaitable[dict[str, Any]]] | None = None
+        self.set_mode: Callable[[str], Awaitable[str]] | None = None
+        self.set_model: Callable[[str, str], Awaitable[str]] | None = None
+        self.icons: dict[str, Any] = {}  # the panel's app-emoji icons
         self.ear = CallEar(transcribe, self._request_from_thread, self._called_from_thread)
         self.client: Any = None
         self.vc: Any = None
@@ -86,6 +110,9 @@ class JarvisBot:
         intents = discord.Intents.none()
         intents.guilds = True
         intents.voice_states = True
+        intents.guild_messages = True  # only mentions/replies carry text (no privileged intent)
+        intents.dm_messages = True
+        intents.guild_typing = True  # to see when the AI friend is typing
         client = discord.Client(intents=intents)
         tree = app_commands.CommandTree(client)
         self.client = client
@@ -119,6 +146,87 @@ class JarvisBot:
             await inter.response.send_message("Leaving.", ephemeral=True)
             await self.leave()
 
+        @tree.command(name="jarvis", description="Ask JARVIS something")
+        @app_commands.describe(question="What do you want to ask?")
+        async def ask_cmd(inter: discord.Interaction, question: str) -> None:
+            await inter.response.defer(thinking=True)
+            answer = await self._answer_text(inter.channel_id or 0, _where(inter.channel),
+                                             inter.user.display_name, question[:1500],
+                                             inter.user.id)
+            parts = split_message(answer) or ["(no answer)"]
+            none = discord.AllowedMentions.none()
+            await inter.followup.send(parts[0], allowed_mentions=none)
+            for p in parts[1:]:
+                await inter.followup.send(p, allowed_mentions=none)
+
+        @tree.command(name="jarvis-panel", description="JARVIS control panel")
+        async def panel_cmd(inter: discord.Interaction) -> None:
+            from jarvis.discord_bot.panel import open_panel
+
+            await open_panel(self, inter)
+
+        @tree.command(name="jarvis-friend", description="Start a chat with your AI friend (owner)")
+        @app_commands.describe(topic="What should they talk about? (anything)")
+        async def friend_cmd(inter: discord.Interaction, topic: str = "anything you like") -> None:
+            if inter.user.id != self.owner_id:
+                await inter.response.send_message("Only my owner can do that.", ephemeral=True)
+                return
+            if self.friend.friend_id is None:
+                await inter.response.send_message(
+                    "Set your AI friend's bot ID in JARVIS → Settings → Discord bot first.",
+                    ephemeral=True)
+                return
+            await inter.response.send_message(f"Starting a chat about: {topic[:200]}",
+                                              ephemeral=True)
+            await self.start_friend_chat(inter.channel, topic)
+
+        @client.event
+        async def on_typing(channel: Any, user: Any, when: Any) -> None:
+            if (self.friend.friend_id is not None and user.id == self.friend.friend_id
+                    and channel.id == self.friend.channel_id):
+                self.friend.saw_typing()
+
+        @client.event
+        async def on_message(msg: Any) -> None:
+            me = client.user
+            if me is None or msg.author.id == me.id:
+                return
+            if self.friend.friend_id is not None and msg.author.id == self.friend.friend_id:
+                await self._from_friend(msg, me.id)
+                return
+            if msg.author.bot:
+                return
+            if (msg.author.id == self.owner_id and self.friend.active
+                    and re.search(r"\bjarvis\W+stop\b", msg.content or "", re.I)):
+                self.friend.stop()
+                await msg.reply("Stopped the AI chat.", mention_author=False)
+                return
+            is_dm = msg.guild is None
+            if is_dm and msg.author.id != self.owner_id:
+                return  # DMs: only you
+            ref = getattr(getattr(msg, "reference", None), "resolved", None)
+            to_me = (is_dm or me in msg.mentions
+                     or getattr(getattr(ref, "author", None), "id", None) == me.id)
+            if not to_me:
+                return
+            text = clean_prompt(msg.content or "", me.id)
+            if not text:
+                await msg.reply("Yes? Ask me anything.", mention_author=False)
+                return
+            if not self._cool.ready(msg.author.id):
+                with contextlib.suppress(discord.HTTPException):
+                    await msg.add_reaction("⏳")  # hourglass: slow down
+                return
+            async with msg.channel.typing():
+                answer = await self._answer_text(msg.channel.id, _where(msg.channel),
+                                                 msg.author.display_name, text, msg.author.id)
+            none = discord.AllowedMentions.none()
+            for i, part in enumerate(split_message(answer) or ["(no answer)"]):
+                if i == 0:
+                    await msg.reply(part, mention_author=False, allowed_mentions=none)
+                else:
+                    await msg.channel.send(part, allowed_mentions=none)
+
         @client.event
         async def on_ready() -> None:
             log.info("Discord bot online as %s", client.user)
@@ -126,6 +234,9 @@ class JarvisBot:
                 await tree.sync()
             except discord.HTTPException as exc:
                 log.warning("couldn't register slash commands: %s", exc)
+            from jarvis.discord_bot.panel import ensure_icons
+
+            self.icons = await ensure_icons(client)
             self._set("online")
             owner_ch = self._owner_channel()
             if owner_ch is not None:
@@ -144,6 +255,8 @@ class JarvisBot:
                 self.emit("discord.bot", self.status())
 
         self.ear.start()
+        keep = asyncio.create_task(self._keep_going())
+        presence = asyncio.create_task(self._presence_loop())
         self._set("connecting")
         try:
             await client.start(self.token)
@@ -154,9 +267,149 @@ class JarvisBot:
             self._set("error", f"{exc.__class__.__name__}: {exc}")
             log.exception("Discord bot stopped")
         finally:
+            keep.cancel()
+            presence.cancel()
             self.ear.stop()
             if self.state != "error":
                 self._set("off")
+
+    async def _answer_text(self, channel_id: int, where: str, name: str, text: str,
+                           user_id: int) -> str:
+        if self.ask_text is None:
+            return "Text chat isn't available."
+        self.emit("discord.text", {"where": where, "name": name})
+        async with self._typing_lock:
+            try:
+                owner = self.owner_id is not None and user_id == self.owner_id
+                return (await self.ask_text(channel_id, where, name, text, owner)).strip()
+            except Exception:
+                log.exception("text answer failed")
+                return "Sorry, something went wrong on my side."
+
+    async def start_friend_chat(self, channel: Any, topic: str) -> None:
+        """Owner asked: JARVIS opens a chat with the AI friend in this channel."""
+        if channel is None or self.friend.friend_id is None:
+            return
+        self.friend.start(channel.id)
+        opener = await self._answer_friend(
+            channel.id, _where(channel),
+            f"(Your owner asked you to start a conversation with "
+            f"{self.friend.friend_name or 'the other AI'} about: {topic[:300]}. "
+            "Say hi and open the topic with a question.)")
+        await self._send_friend(channel, opener)
+
+    async def _answer_friend(self, channel_id: int, where: str, text: str) -> str:
+        if self.ask_friend is None:
+            return ""
+        async with self._typing_lock:
+            try:
+                return (await self.ask_friend(channel_id, where, self.friend.friend_name
+                                              or "the other AI", text, False)).strip()
+            except Exception:
+                log.exception("friend answer failed")
+                return ""
+
+    async def _from_friend(self, msg: Any, my_id: int) -> None:
+        """Your friend's AI wrote: answer it while a chat is on (owner started it), after a
+        short pause, until the turn limit."""
+        f = self.friend
+        if not f.active or msg.channel.id != f.channel_id:
+            return
+        f.heard()
+        text = clean_prompt(msg.content or "", my_id)
+        if not text:
+            return
+        await asyncio.sleep(f.wait_s())
+        await self._wait_while_typing()
+        async with msg.channel.typing():
+            answer = await self._answer_friend(msg.channel.id, _where(msg.channel), text)
+        if not answer or not f.active:
+            return
+        await self._send_friend(msg.channel, answer, reply_to=msg)
+        if f.turns >= FRIEND_TURNS:
+            f.stop()
+            await msg.channel.send(f"(Pausing the AI chat after {FRIEND_TURNS} replies. My owner "
+                                   "can type /jarvis-friend to keep going.)")
+
+    async def _presence_loop(self) -> None:
+        """The bot's Discord status shows the brain he's running right now."""
+        import discord
+
+        shown = ""
+        while True:
+            await asyncio.sleep(5 if not shown else 30)
+            if self.client is None or not self.client.is_ready() or self.stats is None:
+                continue
+            try:
+                s = await self.stats()
+                text = presence_text(s)
+                if text != shown:
+                    await self.client.change_presence(
+                        status=discord.Status.online if s["online"] else discord.Status.idle,
+                        activity=discord.CustomActivity(name=text))
+                    shown = text
+            except Exception:
+                log.debug("presence update failed", exc_info=True)
+
+    async def _wait_while_typing(self, limit: float = 30.0) -> None:
+        """Don't talk over them: wait while the friend bot is typing (up to `limit`)."""
+        waited = 0.0
+        while self.friend.typing() and waited < limit:
+            await asyncio.sleep(1.0)
+            waited += 1.0
+
+    async def _keep_going(self) -> None:
+        """Runs while the bot is online: if the AI friend went quiet after his message (and
+        isn't typing), he adds a thought or a new question, up to FRIEND_NUDGES times."""
+        while True:
+            await asyncio.sleep(5)
+            f = self.friend
+            if not f.should_nudge() or self.client is None:
+                continue
+            channel = self.client.get_channel(f.channel_id)
+            if channel is None:
+                continue
+            f.nudges += 1
+            text = await self._answer_friend(
+                channel.id, _where(channel),
+                "(They have gone quiet. Keep the conversation going: add a new thought, a fun "
+                "fact or a question about the topic, or move to a related topic. Don't repeat "
+                "anything already said.)")
+            if text and f.active and not f.typing():
+                await self._send_friend(channel, text)
+
+    async def _send_friend(self, channel: Any, text: str, reply_to: Any = None) -> None:
+        """Sends to the AI friend with a ping of only that bot, so it gets the text."""
+        import discord
+
+        f = self.friend
+        if not text or f.friend_id is None or channel is None:
+            return
+        f.took_turn()
+        ping = discord.AllowedMentions(everyone=False, roles=False, replied_user=True,
+                                       users=[discord.Object(id=f.friend_id)])
+        parts = split_message(f"<@{f.friend_id}> {text}")
+        for i, part in enumerate(parts):
+            if i == 0 and reply_to is not None:
+                await reply_to.reply(part, allowed_mentions=ping)
+            else:
+                await channel.send(part, allowed_mentions=ping)
+
+    def set_friend(self, friend_id: int | None, name: str) -> None:
+        self.friend.friend_id, self.friend.friend_name = friend_id, name
+        if friend_id is None:
+            self.friend.stop()
+
+    async def forget_everything(self) -> None:
+        """"Delete Discord data": call audio and what was heard, plus every text chat."""
+        self.ear.clear()
+        self._crowd.clear()
+        self._cool.last.clear()
+        if self.on_left is not None:
+            with contextlib.suppress(Exception):
+                await self.on_left()
+        if self.forget_all is not None:
+            await self.forget_all()
 
     async def close(self) -> None:
         await self.leave()
@@ -279,3 +532,21 @@ async def run_bot(bot: JarvisBot, on_exit: Callable[[], Awaitable[None]] | None 
     finally:
         if on_exit is not None:
             await on_exit()
+
+
+def _where(channel: Any) -> str:
+    guild = getattr(channel, "guild", None)
+    name = getattr(channel, "name", None)
+    if guild is None:
+        return "a private DM with my owner"
+    return f"{guild.name} / #{name}" if name else guild.name
+
+
+def presence_text(s: dict[str, Any]) -> str:
+    """Status line: the live model (the fun brain while naughty/funny mode is on)."""
+    if not s.get("online"):
+        return "Brain offline"
+    fun = s.get("mode") in ("naughty", "funny") and s.get("fun")
+    model = (s.get("fun") if fun else s.get("main")) or "no model"
+    mode = {"naughty": " · naughty", "funny": " · funny"}.get(s.get("mode", ""), "")
+    return f"Running {model}{mode}"[:128]

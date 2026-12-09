@@ -25,6 +25,9 @@ public sealed class DiscordBotPanel : StackPanel
     private readonly PasswordBox _token = new() { Height = 30, MaxLength = 100, Margin = new Thickness(0, 2, 0, 6), ToolTip = "Bot token (hidden)" };
     private readonly TextBox _owner = Ui.Input("Your Discord user ID (numbers)", 21);
     private readonly TextBlock _saveNote = Ui.Text("", "Small", 11.5, "Muted", wrap: true);
+    private readonly TextBox _friendId = Ui.Input("AI friend's bot ID (numbers)", 21);
+    private readonly TextBox _friendName = Ui.Input("AI friend's name, e.g. Friday", 40);
+    private readonly TextBlock _friendNote = Ui.Text("", "Small", 11.5, "Muted", wrap: true);
 
     public DiscordBotPanel()
     {
@@ -48,8 +51,34 @@ public sealed class DiscordBotPanel : StackPanel
                 await SaveConfig(true);
         });
         remove.Margin = new Thickness(8, 0, 0, 0);
-        Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 4), Children = { save, remove } });
+        var wipe = Ui.Button("Delete Discord data", click: async (_, _) =>
+        {
+            try
+            {
+                var r = await App.Engine.Call("discord.forget");
+                _saveNote.Text = r?["message"]?.ToString() ?? "Deleted.";
+                await Load();
+            }
+            catch (EngineException ex) { _saveNote.Text = ex.Message; }
+        }, tip: "Deletes every Discord chat, call conversation and anything heard. Also: say or type \"delete Discord data\".");
+        wipe.Margin = new Thickness(8, 0, 0, 0);
+        Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 4), Children = { save, remove, wipe } });
         Children.Add(_saveNote);
+
+        var head = Ui.Text("AI friend (another AI bot to chat with)", "Body", 13.5);
+        head.Margin = new Thickness(0, 14, 0, 2);
+        Children.Add(head);
+        Children.Add(Ui.Text("In Discord, right-click your friend's bot → Copy User ID (Developer Mode on). Then in a channel both bots can see, type /jarvis-friend with a topic. They keep talking (JARVIS waits while the other bot is typing and picks the chat back up if it goes quiet), up to 30 replies; /jarvis-friend-stop or \"jarvis stop\" ends it. Only you can start or stop it.", "Small", 11, "Muted", wrap: true));
+        Children.Add(Ui.Text("Bot ID", "Small", 12));
+        Children.Add(_friendId);
+        Children.Add(Ui.Text("Name", "Small", 12));
+        Children.Add(_friendName);
+        var setFriend = Ui.Button("Save AI friend", primary: true, click: async (_, _) => await SaveFriend(_friendId.Text, _friendName.Text));
+        var clearFriend = Ui.Button("Remove", click: async (_, _) => { _friendId.Text = ""; _friendName.Text = ""; await SaveFriend("", ""); });
+        clearFriend.Margin = new Thickness(8, 0, 0, 0);
+        Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 4), Children = { setFriend, clearFriend } });
+        Children.Add(_friendNote);
+        Children.Add(Ui.Text("Text: @mention the bot, reply to it, or use /jarvis. Your own Discord account gets full JARVIS (same as at the PC; approvals still need your click here); everyone else gets answers with web search. Nothing from Discord goes into his memory, and chats are deleted after 5 quiet minutes.", "Small", 11, "Muted", wrap: true));
         Children.Add(Ui.Text("Each person is heard separately, so people talking at once don't get mixed up. Your own voice is skipped (your mic already reaches JARVIS). The token stays in .env and is never shown here.", "Small", 11, "Muted", wrap: true));
         App.Engine.EventReceived += OnEvent;
         Unloaded += (_, _) => App.Engine.EventReceived -= OnEvent;
@@ -70,6 +99,16 @@ public sealed class DiscordBotPanel : StackPanel
         catch (EngineException ex) { _saveNote.Text = "Not saved: " + ex.Message; }
     }
 
+    private async Task SaveFriend(string id, string name)
+    {
+        try
+        {
+            var r = await App.Engine.Call("discord.friend", new JsonObject { ["id"] = id.Trim(), ["name"] = name.Trim() });
+            _friendNote.Text = r?["friend"] is null ? "AI friend removed." : $"Saved: {r["friend"]?["name"]}. Use /jarvis-friend in Discord to start.";
+        }
+        catch (EngineException ex) { _friendNote.Text = "Not saved: " + ex.Message; }
+    }
+
     private void OnEvent(string name, JsonNode? d)
     {
         if (name is "discord.bot" or "discord.heard") Dispatcher.Invoke(async () => await Load());
@@ -85,6 +124,12 @@ public sealed class DiscordBotPanel : StackPanel
         var error = r?["error"]?.ToString() ?? "";
         _setup.Visibility = configured && state != "error" ? Visibility.Collapsed : Visibility.Visible;
         if (r?["owner_id"]?.ToString() is { Length: > 0 } oid && _owner.Text.Length == 0) _owner.Text = oid;
+        if (r?["friend"] is JsonObject fr && _friendId.Text.Length == 0)
+        {
+            _friendId.Text = fr["id"]?.ToString() ?? "";
+            _friendName.Text = fr["name"]?.ToString() ?? "";
+        }
+        if (r?["friend_chat"]?.GetValue<bool>() == true) _friendNote.Text = "Chatting with your AI friend right now.";
         _leave.Visibility = state == "in-call" ? Visibility.Visible : Visibility.Collapsed;
         (_state.Text, _state.Foreground) = state switch
         {

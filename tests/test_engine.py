@@ -220,3 +220,67 @@ async def test_discord_configure_validates(services):
         await e.discord_configure({"token": "short"})
     with pytest.raises(BadRequest):
         await e.discord_configure({"owner_id": "abc"})
+
+
+def test_forget_discord_phrases():
+    from jarvis.engine import FORGET_DISCORD
+
+    for s in ("delete discord data", "Jarvis, wipe all my Discord chats",
+              "clear the discord history please"):
+        assert FORGET_DISCORD.search(s), s
+    for s in ("what is discord", "delete this file", "discord data is cool"):
+        assert not FORGET_DISCORD.search(s), s
+
+
+async def test_discord_text_and_forget(services):
+    from jarvis.engine import TEXT_PREF
+
+    e, out = make(services)
+    calls = []
+
+    async def fake_send(cid, text, **kw):
+        calls.append((text, kw))
+        yield ChatChunk(content="hi there")
+
+    services.chat.send = fake_send
+    assert await e._bot_text(7, "S / #general", "Sam", "hello", False) == "hi there"
+    text, kw = calls[-1]
+    assert text == "Sam: hello" and kw["remember"] is False and "web_search" in kw["only_tools"]
+    await e._bot_text(7, "S / #general", "Me", "open chrome", True)
+    text, kw = calls[-1]
+    assert text == "open chrome" and kw["remember"] is False and "guest" not in kw
+    cid = e._text_cids[7][0]
+    assert await services.prefs.get(TEXT_PREF, None) == [cid]
+    said = await e._bot_text(7, "S / #general", "Me", "delete discord data", True)
+    assert "deleted" in said and not e._text_cids
+    assert all(c.id != cid for c in await services.chat.conversations())
+
+
+async def test_discord_friend_setting(services):
+    from jarvis.engine import FRIEND_PREF
+
+    e, out = make(services)
+    r = await e.discord_friend({"id": "123456789012345678", "name": "Friday<script>"})
+    assert r["friend"] == {"id": "123456789012345678", "name": "Fridayscript"}
+    assert (await services.prefs.get(FRIEND_PREF, None))["id"] == 123456789012345678
+    with pytest.raises(BadRequest):
+        await e.discord_friend({"id": "abc"})
+    assert (await e.discord_friend({"id": ""}))["friend"] is None
+    st = await e.discord_status({})
+    assert st["friend"] is None
+
+
+async def test_friend_reply_has_no_pc_tools(services):
+    e, out = make(services)
+    seen = []
+
+    async def fake_send(cid, text, **kw):
+        seen.append((text, kw))
+        yield ChatChunk(content="Nice! What about you?")
+
+    services.chat.send = fake_send
+    said = await e._bot_friend(5, "S / #ai", "Friday", "hi jarvis", False)
+    text, kw = seen[-1]
+    assert said == "Nice! What about you?" and text == "Friday: hi jarvis"
+    assert kw["remember"] is False and kw["guest"] and kw["only_tools"] == {
+        "web_search", "read_webpage", "get_time"}

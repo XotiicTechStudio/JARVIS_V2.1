@@ -113,3 +113,60 @@ def test_ear_clear_forgets_everything() -> None:
     ear.people[1].pending = "something"
     ear.clear()
     assert not ear.people and not ear.heard and ear._jobs.empty()
+
+
+def test_text_helpers() -> None:
+    from jarvis.discord_bot.text import Cooldown, clean_prompt, split_message
+
+    assert clean_prompt("<@123> what's  the time <@!456> in <#9>", 123) == (
+        "what's the time @someone in #channel")
+    long = ("word " * 300 + "\n\n") * 3
+    parts = split_message(long)
+    assert all(len(p) <= 2000 for p in parts) and len(parts) >= 2
+    code = "```py\n" + "x = 1\n" * 500 + "```"
+    assert all(p.count("```") % 2 == 0 for p in split_message(code))
+    cd = Cooldown(4)
+    assert cd.ready(1, 0) and not cd.ready(1, 2) and cd.ready(1, 5) and cd.ready(2, 2)
+
+
+def test_friend_chat_rules() -> None:
+    from jarvis.discord_bot.text import FRIEND_NUDGES, FRIEND_TURNS, FriendChat
+
+    f = FriendChat(friend_id=42, friend_name="Friday")
+    assert not f.active
+    f.start(7)
+    assert f.active and f.wait_s(10) == 0
+    f.took_turn(100)
+    assert f.wait_s(102) == 3.0
+    # they went quiet: keep it going after 40 s, but not while they're typing
+    assert not f.should_nudge(120) and f.should_nudge(141)
+    f.saw_typing(140)
+    assert f.typing(145) and not f.should_nudge(145)
+    f.heard(150)  # they answered: no nudge, counter reset
+    assert not f.should_nudge(300) and f.nudges == 0
+    f.took_turn(160)
+    f.nudges = FRIEND_NUDGES
+    assert not f.should_nudge(400)  # gave up after 3 nudges in a row
+    f.turns = FRIEND_TURNS
+    assert not f.active  # turn limit
+    f.start(7)
+    assert f.active and f.turns == 0
+
+
+def test_presence_and_panel_embed() -> None:
+    from jarvis.discord_bot.bot import JarvisBot, presence_text
+    from jarvis.discord_bot.panel import build_embed, load_bar, scan_bar
+
+    s = {"online": True, "mode": "normal", "main": "qwen3:8b", "fun": "uncensored:8b",
+         "coder": "coder:7b", "vision": "eyes:4b", "voice": "en_GB-alan-medium",
+         "version": "0.3.0", "name": "J.A.R.V.I.S.",
+         "loaded": [{"name": "qwen3:8b", "gb": 5.1, "gpu": True}], "installed": ["qwen3:8b"]}
+    assert presence_text(s) == "Running qwen3:8b"
+    assert presence_text({**s, "mode": "naughty"}) == "Running uncensored:8b · naughty"
+    assert presence_text({**s, "online": False}) == "Brain offline"
+    assert len(scan_bar(3)) == 12 and load_bar(0.5).count("▰") == 6
+    bot = JarvisBot("t", 1, lambda a: "", None, None, lambda n, d: None)  # type: ignore[arg-type]
+    e = build_embed(s, bot, busy="loading", progress=0.5)
+    fields = {f.name: f.value for f in e.fields}
+    assert fields["Main brain"] == "`qwen3:8b`" and "5.1 GB" in fields["Loaded in memory"]
+    assert "not set" in fields["AI friend"] and "Working" in fields
