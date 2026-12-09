@@ -42,7 +42,7 @@ def test_page_factories_replace_planned_pages(qtbot):
 
 
 def test_core_chip_without_services():
-    assert core_chip(None) == ("CORE OFFLINE", "bad")
+    assert core_chip(None) == ("Core offline", "bad")
 
 
 def test_stylesheet_builds(qtbot):

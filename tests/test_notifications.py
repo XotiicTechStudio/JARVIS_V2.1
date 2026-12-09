@@ -70,7 +70,7 @@ async def test_approval_request_notifies_and_badges(services, qtbot):
     await window.refresh_badges()
     assert window.nav.buttons["approvals"].text() == "Approvals   1"
     await window.alerts.reload()
-    assert window.alerts.text() == "ALERTS · 1"
+    assert window.alerts.text() == "Alerts   1"
     assert window.alerts.property("state") == "warn"
     assert "install 7zip" in window.alerts.items[0].body
     window.alerts.open_popup()
@@ -78,7 +78,7 @@ async def test_approval_request_notifies_and_badges(services, qtbot):
     window.alerts.popup.close()
     await window.alerts.mark_all_read()
     await window.alerts.reload()
-    assert window.alerts.text() == "ALERTS"
+    assert window.alerts.text() == "Alerts"
     await services.approvals.decide(USER, aid, False)
     await window.refresh_badges()
     assert window.nav.buttons["approvals"].text() == "Approvals"

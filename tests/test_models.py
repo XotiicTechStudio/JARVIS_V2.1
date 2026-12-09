@@ -146,7 +146,7 @@ async def test_settings_page_and_chip(services, qtbot):
         assert state in ("bad", "warn") and page.table.rowCount() >= 0
     window = MainWindow(services)
     qtbot.addWidget(window)
-    assert window.model_chip.text() == text
+    assert window.model_chip.plain == text
 
 
 async def test_live_ollama_answers(services):

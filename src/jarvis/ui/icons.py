@@ -182,7 +182,17 @@ def _plus(p: QPainter) -> None:
     p.drawPath(_path((5, 12), (19, 12)))
 
 
+def _reactor(p: QPainter) -> None:
+    p.drawEllipse(QPointF(12, 12), 9, 9)
+    p.drawEllipse(QPointF(12, 12), 3.2, 3.2)
+    for i in range(8):
+        a = math.pi * 2 * i / 8
+        p.drawLine(QPointF(12 + 5 * math.cos(a), 12 + 5 * math.sin(a)),
+                   QPointF(12 + 6.8 * math.cos(a), 12 + 6.8 * math.sin(a)))
+
+
 ICONS: dict[str, Draw] = {
+    "reactor": _reactor,
     "home": _home, "chat": _chat, "approvals": _shield, "agents": _agents, "economy": _coins,
     "tasks": _tasks, "research": _search, "bots": _bot, "stocks": _chart,
     "automations": _bolt, "system": _pulse, "files": _folder, "memory": _memory,

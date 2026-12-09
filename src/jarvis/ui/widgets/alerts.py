@@ -52,11 +52,11 @@ class AlertsPopup(QFrame):
         col = QVBoxLayout(self)
         col.setContentsMargins(14, 12, 14, 12)
         head = QHBoxLayout()
-        title = QLabel("NOTIFICATIONS", self)
+        title = QLabel("Notifications", self)
         title.setObjectName("panelTitle")
         head.addWidget(title)
         head.addStretch(1)
-        self.mark_read = QPushButton("MARK ALL READ", self)
+        self.mark_read = QPushButton("Mark all read", self)
         head.addWidget(self.mark_read)
         col.addLayout(head)
         self.list = QListWidget(self)
@@ -84,7 +84,7 @@ class AlertsPopup(QFrame):
 class AlertsButton(QPushButton):
     def __init__(self, service: NotificationService | None, parent: QWidget | None = None,
                  ) -> None:
-        super().__init__("ALERTS", parent)
+        super().__init__("Alerts", parent)
         self.setObjectName("alerts")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.service = service
@@ -118,7 +118,7 @@ class AlertsButton(QPushButton):
     def apply(self, items: list[NotificationView]) -> None:
         self.items = items
         count, state = button_state(items)
-        self.setText(f"ALERTS · {count}" if count else "ALERTS")
+        self.setText(f"Alerts   {count}" if count else "Alerts")
         self.setProperty("state", state)
         self.style().unpolish(self)
         self.style().polish(self)

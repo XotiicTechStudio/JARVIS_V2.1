@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from jarvis import MAKER, WEBSITE, __version__
 from jarvis.core.actors import USER
 from jarvis.models.ollama import LoadedModel, OllamaError
 from jarvis.models.router import ModelStatusChanged
@@ -43,16 +44,17 @@ class SettingsPage(QWidget):
         grid.setContentsMargins(24, 20, 24, 20)
         grid.setSpacing(16)
         self.tabs = QTabWidget(self)
-        self.tabs.addTab(self._models_panel(), "INSTALLED MODELS")
+        self.tabs.addTab(self._models_panel(), "Installed models")
         setup = GlassPanel("Setup & recommendations", self)
         self.setup = ModelSetup(services, setup)
         setup.body.addWidget(self.setup, 1)
-        self.tabs.addTab(setup, "SETUP && SCAN")
+        self.tabs.addTab(setup, "Setup && scan")
         grid.addWidget(self.tabs, 0, 0)
         side = QVBoxLayout()
         side.setSpacing(16)
         side.addWidget(self._chat_panel())
         side.addWidget(self._later_panel(), 1)
+        side.addWidget(self._about_panel())
         grid.addLayout(side, 0, 1)
         grid.setColumnStretch(0, 3)
         grid.setColumnStretch(1, 1)
@@ -79,16 +81,16 @@ class SettingsPage(QWidget):
         p.body.addWidget(self.table, 1)
 
         row = QHBoxLayout()
-        self.refresh_btn = QPushButton("REFRESH", p)
-        self.use_btn = QPushButton("MAIN BRAIN", p)
+        self.refresh_btn = QPushButton("Refresh", p)
+        self.use_btn = QPushButton("Use as main brain", p)
         self.use_btn.setToolTip("Use the selected model for normal chat and work.")
-        self.fun_btn = QPushButton("FUN BRAIN", p)
+        self.fun_btn = QPushButton("Use as fun brain", p)
         self.fun_btn.setToolTip("Use the selected model when Unfiltered or Funny mode is on.")
         self.fun_btn.clicked.connect(lambda: schedule(self.use_selected_as_fun()))
-        self.clear_fun_btn = QPushButton("NO FUN BRAIN", p)
+        self.clear_fun_btn = QPushButton("No fun brain", p)
         self.clear_fun_btn.setToolTip("Unfiltered/Funny chat uses the main brain too.")
         self.clear_fun_btn.clicked.connect(lambda: schedule(self.clear_fun()))
-        self.test_btn = QPushButton("TEST ACTIVE MODEL", p)
+        self.test_btn = QPushButton("Test model", p)
         self.refresh_btn.clicked.connect(lambda: schedule(self.reload()))
         self.use_btn.clicked.connect(lambda: schedule(self.use_selected()))
         self.test_btn.clicked.connect(lambda: schedule(self.run_test()))
@@ -161,6 +163,21 @@ class SettingsPage(QWidget):
             lab.setWordWrap(True)
             p.body.addWidget(lab)
         p.body.addStretch(1)
+        return p
+
+    def _about_panel(self) -> GlassPanel:
+        p = GlassPanel("About", self)
+        name = QLabel(f"JARVIS {__version__}", p)
+        name.setObjectName("panelTitle")
+        maker = QLabel(f'Made by {MAKER} · <a href="{WEBSITE}" style="color:{theme.ACCENT};'
+                       f'text-decoration:none">{WEBSITE.removeprefix("https://")}</a>', p)
+        maker.setTextFormat(Qt.TextFormat.RichText)
+        maker.setOpenExternalLinks(True)
+        note = QLabel("Runs locally. Paper trading only; J-COINS are simulated.", p)
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        for w in (name, maker, note):
+            p.body.addWidget(w)
         return p
 
     # --- behaviour ------------------------------------------------------------------

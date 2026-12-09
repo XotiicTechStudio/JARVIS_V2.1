@@ -86,9 +86,10 @@ class ApprovalCard(QFrame):
             col.addWidget(details)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.reject = QPushButton("REJECT", self)
+        self.reject = QPushButton("Reject", self)
         self.reject.setObjectName("danger")
-        self.approve = QPushButton("APPROVE", self)
+        self.approve = QPushButton("Approve", self)
+        self.approve.setObjectName("primary")
         for b, yes in ((self.reject, False), (self.approve, True)):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _=False, y=yes: schedule(page.decide(view.id, y)))

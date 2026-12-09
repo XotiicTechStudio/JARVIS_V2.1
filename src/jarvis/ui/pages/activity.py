@@ -57,7 +57,7 @@ class ActivityPage(QWidget):
         self.chain = QLabel("chain not checked yet", panel)
         self.chain.setObjectName("chip")
         panel.header.addWidget(self.chain)
-        self.verify_btn = QPushButton("VERIFY CHAIN", panel)
+        self.verify_btn = QPushButton("Verify chain", panel)
         self.verify_btn.clicked.connect(lambda: schedule(self.verify()))
         panel.header.addWidget(self.verify_btn)
 

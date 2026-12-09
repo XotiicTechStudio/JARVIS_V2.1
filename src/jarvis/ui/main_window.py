@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
 from jarvis import __version__
 from jarvis.core.events import ApprovalDecided, ApprovalRequested
 from jarvis.models.router import ModelStatusChanged
+from jarvis.ui import icons, theme
 from jarvis.ui.asyncutil import schedule
 from jarvis.ui.pages.planned import PlannedPage
 from jarvis.ui.sections import SECTIONS
@@ -35,23 +37,45 @@ PageFactory = Callable[["Services | None"], QWidget]
 def core_chip(services: Services | None) -> tuple[str, str]:
     """Text and state for the core status chip."""
     if services is None:
-        return "CORE OFFLINE", "bad"
+        return "Core offline", "bad"
     if not services.audit_check.ok:
-        return f"AUDIT CHAIN BROKEN @ {services.audit_check.first_bad_id}", "bad"
-    return "CORE ONLINE · AUDIT VERIFIED", "ok"
+        return f"Audit chain broken at entry {services.audit_check.first_bad_id}", "bad"
+    return "Core online · audit verified", "ok"
 
 
 def model_chip(services: Services | None) -> tuple[str, str]:
     """Text and state for the model chip, from the router's real status."""
     if services is None:
-        return "MODEL · OFFLINE", "bad"
+        return "Model offline", "bad"
     st = services.models.status
-    name = st.model.upper()
+    name = st.model
     if st.ready:
-        return f"MODEL {name} · ONLINE", "ok"
+        return f"{name} · ready", "ok"
     if st.online:
-        return f"MODEL {name} · NOT INSTALLED", "warn"
-    return f"MODEL {name} · OLLAMA OFFLINE", "bad"
+        return f"{name} · not installed", "warn"
+    return f"{name} · Ollama offline", "bad"
+
+
+STATE_COLOR = {"ok": theme.OK, "warn": theme.WARN, "bad": theme.DANGER}
+
+
+class StatusChip(QLabel):
+    """A quiet status pill: coloured dot + plain text."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("chip")
+        self.setTextFormat(Qt.TextFormat.RichText)
+        self.plain = ""
+
+    def set_status(self, text: str, state: str) -> None:
+        self.plain = text
+        color = STATE_COLOR.get(state, theme.MUTED)
+        self.setText(f'<span style="color:{color}">●</span>&nbsp; '
+                     f'<span style="color:{theme.TEXT_2}">{html.escape(text)}</span>')
+        self.setProperty("state", state)
+        self.style().unpolish(self)
+        self.style().polish(self)
 
 
 def status_text(services: Services | None) -> str:
@@ -105,11 +129,7 @@ class MainWindow(QMainWindow):
         self.refresh_model_chip()
 
     def refresh_model_chip(self) -> None:
-        text, state = model_chip(self.services)
-        self.model_chip.setText(text)
-        self.model_chip.setProperty("state", state)
-        self.model_chip.style().unpolish(self.model_chip)
-        self.model_chip.style().polish(self.model_chip)
+        self.model_chip.set_status(*model_chip(self.services))
 
     async def _approvals_changed(self, _e: object) -> None:
         await self.refresh_badges()
@@ -125,10 +145,14 @@ class MainWindow(QMainWindow):
         header.setFixedHeight(56)
         row = QHBoxLayout(header)
         row.setContentsMargins(22, 8, 22, 8)
-        brand = QLabel("J.A.R.V.I.S.", header)
+        mark = QLabel(header)
+        mark.setPixmap(icons.pixmap("reactor", theme.ACCENT, 22))
+        row.addWidget(mark)
+        row.addSpacing(8)
+        brand = QLabel("JARVIS", header)
         brand.setObjectName("brand")
         row.addWidget(brand)
-        row.addSpacing(18)
+        row.addSpacing(20)
 
         text, state = core_chip(self.services)
         self.core_chip = self._chip(header, text, state)
@@ -151,14 +175,13 @@ class MainWindow(QMainWindow):
         return header
 
     @staticmethod
-    def _chip(parent: QWidget, text: str, state: str) -> QLabel:
-        chip = QLabel(text, parent)
-        chip.setObjectName("chip")
-        chip.setProperty("state", state)
+    def _chip(parent: QWidget, text: str, state: str) -> StatusChip:
+        chip = StatusChip(parent)
+        chip.set_status(text, state)
         return chip
 
     def _tick(self) -> None:
-        self.clock.setText(QDateTime.currentDateTime().toString("ddd dd MMM  h:mm:ss AP").upper())
+        self.clock.setText(QDateTime.currentDateTime().toString("ddd d MMM   h:mm AP"))
 
     def show_section(self, key: str) -> None:
         self.stack.setCurrentWidget(self.pages[key])
