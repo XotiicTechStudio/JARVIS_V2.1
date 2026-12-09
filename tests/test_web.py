@@ -62,8 +62,9 @@ async def test_page_needs_the_launch_secret() -> None:
             r = await s.get(srv.origin + "/")
             assert r.status == 200 and "J.A.R.V.I.S." in await r.text()
             assert "frame-ancestors 'none'" in r.headers["Content-Security-Policy"]
-            r = await s.get(srv.origin + "/static/app.js")
-            assert r.status == 200
+            for name in ("app.js", "avatar.js", "style.css"):
+                r = await s.get(srv.origin + "/static/" + name)
+                assert r.status == 200, name
             r = await s.get(srv.origin + "/static/..%2F__init__.py")
             assert r.status in (403, 404)
     finally:

@@ -36,6 +36,10 @@
     <div class="home">
       <div class="reactor-wrap">
         <canvas id="reactor" width="520" height="520" title="Click to talk"></canvas>
+        <div class="view-switch" role="group" aria-label="What to show">
+          <button type="button" data-view="reactor">Reactor</button>
+          <button type="button" data-view="face">Face</button>
+        </div>
         <div id="status-line" class="status-line"></div>
       </div>
       <div class="home-side">
@@ -114,6 +118,7 @@
 </main>
 
 <div id="toast" class="toast hidden"></div>
+<script src="/static/avatar.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

@@ -287,3 +287,11 @@
   AppImage, smoke test, SHA-256). The same recipe built and ran on Windows.
 - How-to: `docs/MAC_LINUX.md`. Report: `docs/MORNING_REPORT_2026-12-10.md`.
 - Tests: 259 passed (Windows). Mac/Linux CI hasn't run yet (needs the push).
+
+## 2026-12-10: talking avatar (command center)
+- Home has a **Reactor / Face** switch (remembered per browser). The face is an original
+  holographic wireframe head: it sways, blinks, glances aside while thinking, lifts its brows
+  when woken, and its jaw/mouth open with his real voice loudness (`voice.level`). Projector
+  base, beam and rising particles. `src/jarvis/web/static/avatar.js`.
+- Checked in the browser with a test voice signal: mouth opens and closes, idle face is calm.
+- The Mac/Linux workflow now also runs by itself on every push to main.

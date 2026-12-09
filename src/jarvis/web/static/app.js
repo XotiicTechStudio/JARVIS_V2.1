@@ -153,6 +153,16 @@ function drawReactor(cv, size, small) {
   g.fillStyle = core; g.beginPath(); g.arc(c, c, cr, 0, 7); g.fill();
 }
 
+// Reactor or talking face on Home (remembered in this browser)
+let view = localStorage.getItem("jarvis.view") === "face" ? "face" : "reactor";
+function setView(v) {
+  view = v === "face" ? "face" : "reactor";
+  localStorage.setItem("jarvis.view", view);
+  document.querySelectorAll(".view-switch button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+}
+document.querySelectorAll(".view-switch button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
+setView(view);
+
 let last = 0;
 function frame(now) {
   const dt = last ? Math.min(0.1, (now - last) / 1000) : 0; last = now;
@@ -163,7 +173,11 @@ function frame(now) {
   R.think += ((R.state === "thinking" ? 1 : 0) - R.think) * Math.min(1, dt * 4);
   R.flash = Math.max(0, R.flash - dt * 1.4);
   if (R.wave >= 0) { R.wave += dt * 1.1; if (R.wave >= 1) R.wave = -1; }
-  if (page === "home") drawReactor($("reactor"), $("reactor").clientWidth || 520, false);
+  if (page === "home") {
+    const cv = $("reactor"), size = cv.clientWidth || 520;
+    if (view === "face" && typeof drawAvatar === "function") drawAvatar(cv, size, R, online, dt);
+    else drawReactor(cv, size, false);
+  }
   drawReactor($("brand-reactor"), 28, true);
   requestAnimationFrame(frame);
 }
