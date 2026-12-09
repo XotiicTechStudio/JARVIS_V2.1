@@ -43,3 +43,9 @@
 - Ctrl+Alt+J (ui.json "hotkey", validated; "" = off) opens a launcher-style bar over any app: type to jump to any section, or Enter to ask JARVIS (answer appears in the desktop bubble). Arrow keys, Esc, click-away closes. Tray menu: "Quick command".
 - Windows RegisterHotKey via a native event filter; a combo owned by another app is reported, not crashed.
 - 132 tests green; verified live (hotkey sent, bar shown, "open sys" -> System Monitor).
+
+## 2026-12-08: new WPF interface (step 1: shell + boot + Home)
+- User: the PySide UI is ugly; rebuild like CrimsonCheck (WPF) and copy the reference image. Decision in DECISIONS.md.
+- desktop/Jarvis.Desktop (.NET 8 WPF, no NuGet packages): starts the Python engine over a stdin/stdout pipe; glowing theme; own Reactor, RingGauge, Sparkline controls; see-through boot screen driven by real start-up steps (same sounds/prefs as before); frameless main window with title bar, sidebar, Home (hero + live rings, J-COINS card (simulated, 0 until M6), agents, real activity, quick tiles). Other pages show an honest "being rebuilt" note.
+- `run-desktop.bat` builds and starts it. `JARVIS.exe --snapshot <dir>` renders its own windows to PNG (never the screen).
+- Next: Chat page, System Overview desktop widget, Assistant window, Setup Guide, then the remaining pages.

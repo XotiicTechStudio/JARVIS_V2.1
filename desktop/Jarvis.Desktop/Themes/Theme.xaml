@@ -1,0 +1,279 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Colours: deep navy, electric blue edges with glow, white text. -->
+    <Color x:Key="BgColor">#02060F</Color>
+    <Color x:Key="PanelColor">#060E1E</Color>
+    <Color x:Key="Panel2Color">#0A1830</Color>
+    <Color x:Key="EdgeColor">#1A62C8</Color>
+    <Color x:Key="EdgeBrightColor">#2E8BFF</Color>
+    <Color x:Key="AccentColor">#38B6FF</Color>
+    <Color x:Key="GlowColor">#1E90FF</Color>
+
+    <SolidColorBrush x:Key="Bg" Color="{StaticResource BgColor}"/>
+    <SolidColorBrush x:Key="Panel" Color="#E0060E1E"/>
+    <SolidColorBrush x:Key="Panel2" Color="{StaticResource Panel2Color}"/>
+    <SolidColorBrush x:Key="Edge" Color="#E02677E8"/>
+    <SolidColorBrush x:Key="EdgeSoft" Color="#552E6BC0"/>
+    <SolidColorBrush x:Key="Accent" Color="{StaticResource AccentColor}"/>
+    <SolidColorBrush x:Key="Text" Color="#F2F7FF"/>
+    <SolidColorBrush x:Key="Text2" Color="#A9BEDD"/>
+    <SolidColorBrush x:Key="Muted" Color="#6681A8"/>
+    <SolidColorBrush x:Key="Ok" Color="#2EE08A"/>
+    <SolidColorBrush x:Key="Warn" Color="#FFB547"/>
+    <SolidColorBrush x:Key="Bad" Color="#FF5A6E"/>
+    <SolidColorBrush x:Key="CpuBrush" Color="#3DA5FF"/>
+    <SolidColorBrush x:Key="GpuBrush" Color="#33E07A"/>
+    <SolidColorBrush x:Key="RamBrush" Color="#B266FF"/>
+    <SolidColorBrush x:Key="DiskBrush" Color="#38D8F0"/>
+
+    <LinearGradientBrush x:Key="SelectedNav" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#1F78F0" Offset="0"/>
+        <GradientStop Color="#1556C0" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="PrimaryFill" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#2A8BFF" Offset="0"/>
+        <GradientStop Color="#1660D8" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="PanelFill" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#E00A1730" Offset="0"/>
+        <GradientStop Color="#E0050C1A" Offset="1"/>
+    </LinearGradientBrush>
+
+    <DropShadowEffect x:Key="EdgeGlow" Color="{StaticResource GlowColor}" BlurRadius="26"
+                      ShadowDepth="0" Opacity="0.8"/>
+    <DropShadowEffect x:Key="TextGlow" Color="{StaticResource GlowColor}" BlurRadius="14"
+                      ShadowDepth="0" Opacity="0.9"/>
+    <DropShadowEffect x:Key="SoftGlow" Color="{StaticResource GlowColor}" BlurRadius="10"
+                      ShadowDepth="0" Opacity="0.45"/>
+
+    <FontFamily x:Key="Ui">Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="Display">Segoe UI Variable Display, Segoe UI</FontFamily>
+    <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+    <!-- Glowing panel: dark fill, bright thin edge, soft blue glow behind. -->
+    <Style x:Key="GlowPanel" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource PanelFill}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Edge}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="10"/>
+        <Setter Property="Padding" Value="18,14"/>
+        <Setter Property="Effect" Value="{StaticResource EdgeGlow}"/>
+    </Style>
+
+    <Style x:Key="PanelTitle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Ui}"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{StaticResource Text}"/>
+    </Style>
+    <Style x:Key="Body" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Ui}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Foreground" Value="{StaticResource Text}"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+    <Style x:Key="Small" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="Foreground" Value="{StaticResource Text2}"/>
+    </Style>
+    <Style x:Key="Icon" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Icons}"/>
+        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="Foreground" Value="{StaticResource Text2}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <!-- Sidebar navigation item (RadioButton so one is selected). Tag = icon glyph. -->
+    <Style x:Key="NavItem" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{StaticResource Text2}"/>
+        <Setter Property="FontFamily" Value="{StaticResource Ui}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Margin" Value="0,2"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="bg" CornerRadius="6" Padding="12,8" Background="Transparent"
+                            BorderThickness="1" BorderBrush="Transparent">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="ic" Text="{TemplateBinding Tag}" Style="{StaticResource Icon}"
+                                       FontSize="15" Width="22" Foreground="{TemplateBinding Foreground}"/>
+                            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="bg" Property="Background" Value="#3315306A"/>
+                            <Setter Property="Foreground" Value="{StaticResource Text}"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="bg" Property="Background" Value="{StaticResource SelectedNav}"/>
+                            <Setter TargetName="bg" Property="BorderBrush" Value="#802E8BFF"/>
+                            <Setter TargetName="bg" Property="Effect" Value="{StaticResource SoftGlow}"/>
+                            <Setter Property="Foreground" Value="White"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Plain glowing button. -->
+    <Style x:Key="GlowButton" TargetType="Button">
+        <Setter Property="Foreground" Value="{StaticResource Text}"/>
+        <Setter Property="FontFamily" Value="{StaticResource Ui}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Padding" Value="14,7"/>
+        <Setter Property="Background" Value="#CC0A1A36"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Edge}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="bg" CornerRadius="7" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="bg" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                            <Setter TargetName="bg" Property="Effect" Value="{StaticResource SoftGlow}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="bg" Property="Background" Value="#CC123060"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource GlowButton}">
+        <Setter Property="Background" Value="{StaticResource PrimaryFill}"/>
+        <Setter Property="BorderBrush" Value="#802E8BFF"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="White"/>
+    </Style>
+
+    <!-- Big quick-action tile: icon + title + subtitle. Tag = glyph, Content = title, ToolTip = subtitle. -->
+    <Style x:Key="QuickTile" TargetType="Button" BasedOn="{StaticResource GlowButton}">
+        <Setter Property="Padding" Value="14,10"/>
+        <Setter Property="HorizontalContentAlignment" Value="Left"/>
+        <Setter Property="Background" Value="{StaticResource PanelFill}"/>
+        <Setter Property="Effect" Value="{StaticResource EdgeGlow}"/>
+    </Style>
+
+    <!-- Title bar caption buttons (min / max / close). -->
+    <Style x:Key="CaptionButton" TargetType="Button">
+        <Setter Property="Width" Value="44"/>
+        <Setter Property="Height" Value="34"/>
+        <Setter Property="Foreground" Value="{StaticResource Text2}"/>
+        <Setter Property="FontFamily" Value="{StaticResource Icons}"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="bg" Background="Transparent" CornerRadius="5">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="bg" Property="Background" Value="#3315306A"/>
+                            <Setter Property="Foreground" Value="White"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="CloseButton" TargetType="Button" BasedOn="{StaticResource CaptionButton}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="bg" Background="Transparent" CornerRadius="5">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="bg" Property="Background" Value="#C42B3B"/>
+                            <Setter Property="Foreground" Value="White"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="LinkButton" TargetType="Button">
+        <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+        <Setter Property="FontFamily" Value="{StaticResource Ui}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="White"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style TargetType="TextBox" x:Key="GlowInput">
+        <Setter Property="Foreground" Value="{StaticResource Text}"/>
+        <Setter Property="CaretBrush" Value="{StaticResource Accent}"/>
+        <Setter Property="FontFamily" Value="{StaticResource Ui}"/>
+        <Setter Property="FontSize" Value="13.5"/>
+        <Setter Property="Background" Value="#CC050C1A"/>
+        <Setter Property="BorderBrush" Value="{StaticResource EdgeSoft}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="10,8"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Border x:Name="bd" CornerRadius="7" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Thin dark scrollbars. -->
+    <Style TargetType="ScrollBar">
+        <Setter Property="Width" Value="6"/>
+        <Setter Property="MinWidth" Value="6"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ScrollBar">
+                    <Track x:Name="PART_Track" IsDirectionReversed="True">
+                        <Track.Thumb>
+                            <Thumb>
+                                <Thumb.Template>
+                                    <ControlTemplate TargetType="Thumb">
+                                        <Border CornerRadius="3" Background="#552E6BC0"/>
+                                    </ControlTemplate>
+                                </Thumb.Template>
+                            </Thumb>
+                        </Track.Thumb>
+                    </Track>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

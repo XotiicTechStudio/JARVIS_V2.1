@@ -1,0 +1,121 @@
+using System.IO;
+using System.Text.Json.Nodes;
+using System.Windows;
+using Jarvis.Desktop.Controls;
+using Jarvis.Desktop.Services;
+using Jarvis.Desktop.Views;
+
+namespace Jarvis.Desktop;
+
+public partial class App : Application
+{
+    public static EngineClient Engine { get; private set; } = null!;
+    public static string Home { get; private set; } = "";
+    public static Prefs Prefs { get; private set; } = new();
+    /// <summary>Last "hello" from the engine (name, version, maker, website).</summary>
+    public static JsonNode? Info { get; private set; }
+
+    private BootWindow? _boot;
+    private MainWindow? _main;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        DispatcherUnhandledException += (_, ex) =>
+        {
+            Log("UI error: " + ex.Exception);
+            ex.Handled = true;
+        };
+        var home = EngineClient.FindHome();
+        if (home is null)
+        {
+            MessageBox.Show("JARVIS could not find its engine (the project folder with .venv and src\\jarvis).\n\n" +
+                            "Run install.bat first, or set JARVIS_HOME to the JARVIS folder.", "J.A.R.V.I.S.",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
+            return;
+        }
+        Home = home;
+        var snap = Array.IndexOf(e.Args, "--snapshot");
+        if (snap >= 0 && snap + 1 < e.Args.Length) Snapshot.Folder = e.Args[snap + 1];
+        Prefs = Prefs.Load(home);
+        Reactor.ReducedMotion = Prefs.ReducedMotion;
+        Engine = new EngineClient(home);
+        Engine.EventReceived += OnEngineEvent;
+        Engine.Exited += _ => { if (_main is null) _boot?.Fail("The engine stopped during start-up. See data\\logs\\jarvis.log."); };
+
+        if (Snapshot.Folder is not null) _boot = new BootWindow(); // rendered off-screen, never shown
+        else if (Prefs.BootEnabled)
+        {
+            _boot = new BootWindow();
+            _boot.Show();
+        }
+        try
+        {
+            Engine.Start();
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            MessageBox.Show("Could not start the JARVIS engine: " + ex.Message, "J.A.R.V.I.S.", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
+        }
+    }
+
+    private async void OnEngineEvent(string name, JsonNode? data)
+    {
+        switch (name)
+        {
+            case "boot":
+                _boot?.Step(data?["step"]?.ToString() ?? "", data?["text"]?.ToString() ?? "", data?["ok"]?.GetValue<bool>() ?? false);
+                break;
+            case "ready" when Snapshot.Folder is not null:
+                Info = data?.DeepClone();
+                await TakeSnapshots();
+                break;
+            case "ready":
+                Info = data?.DeepClone();
+                if (_boot is not null) await _boot.FinishAsync();
+                _boot = null;
+                ShowMain();
+                break;
+        }
+    }
+
+    private async Task TakeSnapshots()
+    {
+        _boot!.Root.Opacity = 1;
+        _boot.Core.Power = 1;
+        Snapshot.Save((FrameworkElement)_boot.Content, _boot.Width, _boot.Height, "boot");
+        var main = new MainWindow();
+        await main.Home.LoadAsync();
+        await Task.Delay(3500); // a few live metric updates
+        Snapshot.Save((FrameworkElement)main.Content, main.Width, main.Height, "main");
+        Shutdown();
+    }
+
+    private void ShowMain()
+    {
+        _main = new MainWindow();
+        MainWindow = _main;
+        _main.Closed += (_, _) => Shutdown();
+        _main.Show();
+        _main.Activate();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        Engine?.Dispose();
+        base.OnExit(e);
+    }
+
+    public static void Log(string text)
+    {
+        try
+        {
+            var dir = Path.Combine(Home.Length > 0 ? Home : AppContext.BaseDirectory, "data", "logs");
+            Directory.CreateDirectory(dir);
+            File.AppendAllText(Path.Combine(dir, "desktop.log"), $"{DateTime.Now:s} {text}{Environment.NewLine}");
+        }
+        catch (IOException) { }
+    }
+}

@@ -1,0 +1,77 @@
+<Window x:Class="Jarvis.Desktop.Views.BootWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:Jarvis.Desktop.Controls"
+        Title="J.A.R.V.I.S." Width="1060" Height="640" WindowStyle="None" AllowsTransparency="True"
+        Background="Transparent" ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
+        Topmost="True" ShowInTaskbar="True">
+    <Grid x:Name="Root" Opacity="0">
+        <!-- soft dark halo so text reads over any wallpaper; the rest is see-through -->
+        <Ellipse>
+            <Ellipse.Fill>
+                <RadialGradientBrush>
+                    <GradientStop Color="#F2020712" Offset="0"/>
+                    <GradientStop Color="#D0020712" Offset="0.55"/>
+                    <GradientStop Color="#00020712" Offset="1"/>
+                </RadialGradientBrush>
+            </Ellipse.Fill>
+        </Ellipse>
+        <Grid Margin="120,40,120,40">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <c:Reactor x:Name="Core" Width="250" Height="250" HorizontalAlignment="Center" Progress="0" Power="0.2" Speed="1.4"/>
+            <StackPanel Grid.Row="1" HorizontalAlignment="Center" Margin="0,4,0,0">
+                <TextBlock x:Name="BootTitle" Text="J.A.R.V.I.S." FontFamily="{StaticResource Display}" FontSize="64"
+                           FontWeight="Bold" HorizontalAlignment="Center" Effect="{StaticResource TextGlow}">
+                    <TextBlock.Foreground>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#FFFFFF" Offset="0"/>
+                            <GradientStop Color="#DCE8F8" Offset="0.45"/>
+                            <GradientStop Color="#8FA9CC" Offset="0.55"/>
+                            <GradientStop Color="#C9DAF0" Offset="1"/>
+                        </LinearGradientBrush>
+                    </TextBlock.Foreground>
+                    <TextBlock.RenderTransform><ScaleTransform x:Name="TitleScale" ScaleX="1.08" ScaleY="1.08" CenterX="200" CenterY="40"/></TextBlock.RenderTransform>
+                </TextBlock>
+                <TextBlock Text="Just A Rather Very Intelligent System" FontSize="18" Foreground="#CFE3FF"
+                           HorizontalAlignment="Center" FontFamily="{StaticResource Ui}" Margin="0,2,0,0"/>
+            </StackPanel>
+            <Grid Grid.Row="2" Margin="0,18,0,0" HorizontalAlignment="Center" Width="560">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <UniformGrid x:Name="Checklist" Columns="2" VerticalAlignment="Top"/>
+                <Grid Grid.Row="1" Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="56"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Height="8" CornerRadius="4" Background="#33204A80" BorderBrush="#552E6BC0" BorderThickness="1">
+                        <Border x:Name="Bar" HorizontalAlignment="Left" Width="0" CornerRadius="4" Effect="{StaticResource SoftGlow}">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#1F78F0" Offset="0"/>
+                                    <GradientStop Color="#5CCBFF" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                    </Border>
+                    <TextBlock x:Name="Percent" Grid.Column="1" Text="0%" Style="{StaticResource Body}" FontSize="15"
+                               HorizontalAlignment="Right"/>
+                </Grid>
+                <TextBlock x:Name="Status" Grid.Row="2" Text="Starting up…" Style="{StaticResource Body}" FontSize="14"
+                           HorizontalAlignment="Center" Margin="0,10,0,0" Foreground="#DDEBFF"/>
+            </Grid>
+            <Grid Grid.Row="3">
+                <TextBlock x:Name="Version" Text="runs locally" Style="{StaticResource Small}" Foreground="#7F98BE"/>
+                <TextBlock Text="XotiicTech · xotiictech.net" Style="{StaticResource Small}" Foreground="#7F98BE" HorizontalAlignment="Right"/>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

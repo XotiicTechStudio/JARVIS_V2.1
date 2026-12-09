@@ -26,3 +26,7 @@ Thumbs.db
 .DS_Store
 .vscode/
 .idea/
+
+# WPF build output
+desktop/**/bin/
+desktop/**/obj/
