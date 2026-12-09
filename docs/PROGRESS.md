@@ -145,7 +145,7 @@
 - `look_at_screen`: screenshot (downscaled to 1600 px), described by gemma4:e4b (vision). Checked on a synthetic image (correct, about 30 s cold). The prompt has a hard rule never to claim to see the screen otherwise. People in a call can't use it.
 - People: `people` table (migration 0008), PeopleService, `remember_person`/`recall_person` tools (always allowed for people in the call). Known people are added to the prompt. "Jarvis, my name is Sam, …" in a call: he remembers Sam and labels the line "Sam: …" so several people don't get mixed up.
 - The user's identity (Jordyn, online name Xotiic) is saved in their local JARVIS memory (data only, not in code).
-- Tests: 205 pass.
+- Tests: 203 pass (all collected).
 
 ## 2026-12-09 (late): themes + clearer Settings
 - Theme engine (Controls/Th.cs): every arc-blue colour is moved to the theme's hue; status colours stay. The theme file is recoloured as text and re-parsed at start (styles and templates included); colours set in code go through Th.T; XAML windows get TintTree after InitializeComponent.
