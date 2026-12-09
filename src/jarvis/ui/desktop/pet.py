@@ -307,6 +307,12 @@ class DesktopPet(QWidget):
         self.bubble.activateWindow()
         self.bubble.input.setFocus()
 
+    def ask(self, text: str) -> None:
+        """Open the bubble and ask JARVIS (used by the command bar)."""
+        self.show_bubble()
+        self.bubble.input.setText(text)
+        schedule(self.bubble.ask())
+
     def set_on_top(self, on: bool) -> None:
         self.prefs.pet_on_top = on
         pos = self.pos()

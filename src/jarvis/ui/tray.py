@@ -81,6 +81,13 @@ class Tray(QSystemTrayIcon):
         if bus is not None:
             bus.subscribe(NotificationPosted, self._on_notification)
 
+    def attach_command_bar(self, popup: Callable[[], None], shortcut: str) -> None:
+        act = QAction(f"Quick command   {shortcut}" if shortcut else "Quick command", self)
+        act.triggered.connect(popup)
+        menu = self.contextMenu()
+        menu.insertAction(self.actions_["approvals"], act)
+        self.actions_["command"] = act
+
     def attach_pet(self, visible: bool, toggle: Callable[[bool], None]) -> None:
         act = self.actions_["pet"]
         act.setChecked(visible)

@@ -15,6 +15,8 @@ from jarvis.services import Services, start_services, stop_services
 from jarvis.ui import uiprefs
 from jarvis.ui.asyncutil import cancel_all
 from jarvis.ui.boot import BootScreen
+from jarvis.ui.desktop.command_bar import CommandBar
+from jarvis.ui.desktop.hotkey import GlobalHotkey
 from jarvis.ui.desktop.pet import DesktopPet
 from jarvis.ui.main_window import MainWindow
 from jarvis.ui.pages.registry import page_factories
@@ -72,6 +74,13 @@ async def boot_and_start(settings: Settings, boot: BootScreen | None) -> Service
     return services
 
 
+def open_app(window: MainWindow, section: str) -> None:
+    window.showNormal()
+    window.raise_()
+    window.activateWindow()
+    window.show_section(section)
+
+
 def start_pet(app: QApplication, services: Services, window: MainWindow,
               tray: Tray) -> DesktopPet:
     """The floating desktop JARVIS. While it is on screen, closing the main window only hides
@@ -79,13 +88,7 @@ def start_pet(app: QApplication, services: Services, window: MainWindow,
     path = services.settings.data_dir / "ui.json"
     prefs = uiprefs.load(path)
 
-    def open_app(section: str) -> None:
-        window.showNormal()
-        window.raise_()
-        window.activateWindow()
-        window.show_section(section)
-
-    pet = DesktopPet(services, prefs, path, open_app, app.quit)
+    pet = DesktopPet(services, prefs, path, lambda key: open_app(window, key), app.quit)
 
     def set_visible(on: bool) -> None:
         if on != pet.isVisible():
@@ -112,10 +115,19 @@ async def run_ui(app: QApplication, services: Services) -> None:
     tray = Tray(window, services.bus, services.settings.toast_level, window.show_section)
     tray.show()
     pet = start_pet(app, services, window, tray)
+    bar = CommandBar(lambda key: open_app(window, key), pet.ask)
+    hotkey = GlobalHotkey()
+    hotkey.activated.connect(bar.popup)
+    combo = uiprefs.load(services.settings.data_dir / "ui.json").hotkey
+    if combo and not hotkey.register(combo):
+        log.warning("quick command bar shortcut: %s", hotkey.error)
+    tray.attach_command_bar(bar.popup, combo if hotkey.registered else "")
     closed = asyncio.Event()
     app.aboutToQuit.connect(closed.set)
     await closed.wait()
     tray.hide()
+    hotkey.close()
+    bar.close()
     pet.close()
     await cancel_all()
 

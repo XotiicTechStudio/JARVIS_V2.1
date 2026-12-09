@@ -136,6 +136,11 @@ def stylesheet() -> str:
     QPushButton#chipButton {{ font-size: 9pt; padding: 4px 10px; border-radius: 12px;
         color: {TEXT_2}; background: {SURFACE_2}; }}
     QPushButton#chipButton:hover {{ color: {TEXT}; border-color: {ACCENT}; }}
+    QLineEdit#commandInput {{ font-size: 13pt; padding: 8px 10px; background: transparent;
+        border: none; }}
+    QListWidget#commandList {{ background: transparent; border: none; outline: none; }}
+    QListWidget#commandList::item {{ padding: 6px 8px; border-radius: 8px; color: {TEXT_2}; }}
+    QListWidget#commandList::item:selected {{ background: {ACCENT_SOFT}; color: {TEXT}; }}
     QLabel#bubbleReply {{ color: {TEXT}; font-size: 10.5pt; padding: 2px; }}
     QPushButton#danger {{ color: {DANGER}; border-color: rgba(240,89,108,0.45); }}
     QPushButton#danger:hover {{ background: rgba(240,89,108,0.12); }}

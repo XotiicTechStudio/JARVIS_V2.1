@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
+SAFE_TEXT = re.compile(r"[A-Za-z0-9_+]{0,30}")
 log = logging.getLogger(__name__)
 
 
@@ -27,6 +29,7 @@ class UiPrefs:
     pet_size: int = 150           # px, 90-260
     pet_x: int = -1               # -1 = not placed yet (bottom-right of the main screen)
     pet_y: int = -1
+    hotkey: str = "Ctrl+Alt+J"    # opens the quick command bar from anywhere; "" = off
 
     def clamp(self) -> UiPrefs:
         self.volume = max(0, min(100, int(self.volume)))
@@ -50,8 +53,8 @@ def load(path: Path) -> UiPrefs:
                 setattr(prefs, f.name, value)
             elif isinstance(value, int) and not isinstance(value, bool) and f.type in ("int", int):
                 setattr(prefs, f.name, value)
-            elif (isinstance(value, str) and f.type in ("str", str) and len(value) <= 30
-                  and value.isidentifier()):
+            elif (isinstance(value, str) and f.type in ("str", str)
+                  and SAFE_TEXT.fullmatch(value)):
                 setattr(prefs, f.name, value)
     return prefs.clamp()
 

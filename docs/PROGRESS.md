@@ -38,3 +38,8 @@
 - Reactor painting shared with the boot screen (ui/reactor_paint.py).
 - 127 tests, ruff, mypy green; live launch checked (pet visible bottom-right over other windows).
 - Next: global hotkey (quick command bar), System Overview widget, more widgets.
+
+## 2026-12-08: D4 quick command bar + global hotkey
+- Ctrl+Alt+J (ui.json "hotkey", validated; "" = off) opens a launcher-style bar over any app: type to jump to any section, or Enter to ask JARVIS (answer appears in the desktop bubble). Arrow keys, Esc, click-away closes. Tray menu: "Quick command".
+- Windows RegisterHotKey via a native event filter; a combo owned by another app is reported, not crashed.
+- 132 tests green; verified live (hotkey sent, bar shown, "open sys" -> System Monitor).
