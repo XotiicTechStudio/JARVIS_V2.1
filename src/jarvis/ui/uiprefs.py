@@ -41,6 +41,7 @@ class UiPrefs:
     overview_y: int = -1
     assistant_x: int = -1
     assistant_y: int = -1
+    game_mode: bool = True        # free the GPU while a full-screen game/app is in front
     hotkey: str = "Ctrl+Alt+J"    # opens the quick command bar from anywhere; "" = off
 
     def clamp(self) -> UiPrefs:

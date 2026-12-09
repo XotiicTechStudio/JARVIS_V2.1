@@ -22,6 +22,8 @@ dependencies = [
     "openwakeword>=0.6,<0.7",
     "faster-whisper>=1.2,<2",
     "sounddevice>=0.5,<0.6",
+    # friends (M6): end-to-end encryption of messages through the relay
+    "cryptography>=44,<47",
 ]
 
 [project.optional-dependencies]

@@ -134,3 +134,45 @@ class Memory(Base):
     pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class Friend(Base):
+    """A paired friend (friend code). The shared secret is protected with Windows DPAPI
+    (only this Windows account can read it), never stored in plain text."""
+
+    __tablename__ = "friends"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(60), nullable=False)       # what the user calls them
+    their_name: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    secret: Mapped[str] = mapped_column(Text, nullable=False)           # DPAPI-protected, base64
+    topic: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
+    auto_reply: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    last_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class FriendMessage(Base):
+    __tablename__ = "friend_messages"
+    __table_args__ = (UniqueConstraint("friend_id", "msg_id", name="uq_friend_msg"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    friend_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    msg_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    # me | friend | my_jarvis | their_jarvis | info
+    author: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class FriendMemory(Base):
+    """What JARVIS remembers about one friend. Kept apart from the user's own memories, which
+    are never used in friend chats."""
+
+    __tablename__ = "friend_memories"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    friend_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
