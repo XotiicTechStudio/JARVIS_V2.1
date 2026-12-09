@@ -357,7 +357,7 @@ public sealed class DockWindow : Window
 {
     private const double Size = 480, Center = Size / 2, CoreSize = 176, RingRadius = 196, IconSize = 46;
     private readonly Canvas _canvas = new() { Width = Size, Height = Size };
-    private readonly GlowReactor _core = new() { Width = CoreSize, Height = CoreSize };
+    private readonly GlowReactor _core = new() { Width = CoreSize, Height = CoreSize, Sparks = true };
     private readonly System.Windows.Shapes.Ellipse _halo = new() { Width = 250, Height = 250, IsHitTestVisible = false };
     private readonly ScaleTransform _haloScale = new(1, 1, 125, 125);
     private readonly TextBlock _status = new() { FontSize = 12.5, Foreground = Brushes.White, Opacity = 0, IsHitTestVisible = false, TextAlignment = TextAlignment.Center, Width = 220 };
@@ -397,6 +397,10 @@ public sealed class DockWindow : Window
         var custom = AddRingItem("customize", "", "Customize assistant: name, personality, voice");
         custom.Click -= RingClick;
         custom.Click += (_, _) => PersonaPanel.Open();
+        _mute = AddRingItem("mute", "\uEC54", "Mute my mic (Discord still heard)");
+        _mute.Click -= RingClick;
+        _mute.Click += async (_, _) => await ToggleMute();
+        _mute.MouseEnter += (_, _) => ShowTitle(_mute, _muteTitle);
         AddRingItem("assistant", "", "Assistant (talk or type)");
         AddRingItem("overview", "", "System Overview widget");
         var more = AddRingItem("menu", "", "More: Setup Guide, close all, exit");
@@ -590,6 +594,17 @@ public sealed class DockWindow : Window
             case "voice.heard":
                 Say((data?["source"]?.ToString() == "pc" ? "🎧 " : "") + "“" + data?["text"] + "”" + (data?["skipped"]?.GetValue<bool>() == true ? " (busy, skipped)" : ""), 4);
                 break;
+            case "voice.level":
+                if (data?["env"] is JsonArray env)
+                {
+                    _env = env.Select(v => v?.GetValue<float>() ?? 0f).ToArray();
+                    _envStep = data?["step"]?.GetValue<double>() ?? 0.05;
+                    _envStart = _t;
+                }
+                break;
+            case "voice.mute":
+                ShowMute(data?["muted"]?.GetValue<bool>() == true);
+                break;
             case "gamemode":
                 Say(data?["active"]?.GetValue<bool>() == true ? "Game mode: GPU freed for " + data?["app"] : "Game mode off: brain loading", 6);
                 break;
@@ -611,7 +626,7 @@ public sealed class DockWindow : Window
 
     private void SetState(string state, bool announce, string? error = null)
     {
-        if (state == "awake") _flash = 1;
+        if (state == "awake") { _flash = 1; _wave = 0; }
         _state = state;
         if (!announce) return;
         switch (state)
@@ -623,6 +638,31 @@ public sealed class DockWindow : Window
             case "error": Say("Microphone problem: " + error, 6); break;
         }
     }
+
+    private Button? _mute;
+    // his real voice loudness (from the engine), played back in step with the audio
+    private float[] _env = Array.Empty<float>();
+    private double _envStep = 0.05, _envStart, _level, _think, _wave = -1;
+
+    /// <summary>Mute / unmute your mic (the ring's mic button, the tray, or click to talk).</summary>
+    public static async Task ToggleMute()
+    {
+        try { await App.Engine.Call("voice.mute"); }
+        catch (EngineException) { }
+    }
+
+    private void ShowMute(bool muted)
+    {
+        if (_mute is not null)
+        {
+            Light(_mute, muted);
+            _mute.Content = "\uEC54";  // mic off (lit while muted)
+        }
+        _muteTitle = muted ? "Unmute my mic" : "Mute my mic (Discord still heard)";
+        Say(muted ? "Mic muted: I only hear Discord" : "Mic on", 4);
+    }
+
+    private string _muteTitle = "Mute my mic (Discord still heard)";
 
     private void Say(string text, double seconds = 3)
     {
@@ -646,7 +686,7 @@ public sealed class DockWindow : Window
                 speed = 3.4; power = 0.95 + 0.05 * Math.Sin(_t * 7); halo = 1.08 + 0.04 * Math.Sin(_t * 7);
                 break;
             case "speaking":
-                var talk = Math.Abs(Math.Sin(_t * 8.3) * Math.Sin(_t * 3.1 + 1));
+                var talk = _level; // his real loudness
                 speed = 1.7; power = 0.82 + 0.18 * talk; halo = 1.0 + 0.12 * talk;
                 break;
             case "hearing": // you are talking to him: bright, steady, quick ripple
@@ -664,6 +704,16 @@ public sealed class DockWindow : Window
         halo += 0.25 * _flash;
         if (!_online) { speed = 0.25; power = 0.45; halo = 0.85; }
         if (calm) { power = Math.Max(power, 0.85); halo = 1; }
+        // live voice level (smoothed), thinking sweep fade, wake shockwave
+        var idx = (int)((_t - _envStart) / _envStep);
+        var target = idx >= 0 && idx < _env.Length ? _env[idx] : 0.0;
+        _level += (target - _level) * Math.Min(1, dt * (target > _level ? 25 : 8));
+        _think += ((_state == "thinking" ? 1.0 : 0.0) - _think) * Math.Min(1, dt * 4);
+        if (_wave >= 0) { _wave += dt * 1.1; if (_wave >= 1) _wave = -1; }
+        if (_level > 0.05) { power = Math.Min(1.2, power + 0.25 * _level); halo += 0.18 * _level; }
+        _core.Level = calm ? 0 : _level;
+        _core.Think = calm ? 0 : _think;
+        _core.Wave = calm ? -1 : _wave;
         _core.Speed = speed;
         _core.Power = power;
         _core.Color = _online ? Th.T(Color.FromRgb(0x45, 0xC8, 0xFF)) : Th.T(Color.FromRgb(0xFF, 0x6A, 0x6A));

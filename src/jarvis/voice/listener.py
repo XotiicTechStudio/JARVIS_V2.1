@@ -369,6 +369,7 @@ class Listener:
         self.on_barge_pc: Callable[[str], None] | None = None  # a request that cut him off
         self.on_pc_level = on_pc_level  # (ear on?, loudness 0-1) about twice a second
         self.hear_pc = threading.Event()  # also listen to what the PC plays (opt-in)
+        self.mic_muted = threading.Event()  # muted: mic audio is read and thrown away
         self._follow_pc = threading.Event()
         self._pc_seq = 0
         self._pc_follow_seq = 0
@@ -465,8 +466,9 @@ class Listener:
             with sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=BLOCK) as mic:
                 self.on_state("listening")
                 while not self._stop.is_set():
-                    data, _ = mic.read(BLOCK)
-                    self._step(mic_ch, self.gain(data[:, 0].copy()))
+                    data, _ = mic.read(BLOCK)  # still read: it paces this loop
+                    if not self.mic_muted.is_set():  # muted: never processed or kept
+                        self._step(mic_ch, self.gain(data[:, 0].copy()))
                     if self.hear_pc.is_set() and pc is None:
                         pc = PcAudio()
                         pc.start()

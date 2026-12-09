@@ -249,3 +249,11 @@
   (D:\JARVIS Files\App) after backing that up; the installed app is now the one to use.
 - JARVIS-Setup-0.3.1.exe SHA-256 0a5c2e8404eab25f9374eab0df6f78cd07b56d464cba23d3d5486ebfeb343157.
 - Versions: one patch step per release (user's rule).
+
+## 2026-12-09: v0.3.2
+- Discord page (live feed + stats, memory only) and Discord test mode (bot hears the owner; PC mic waits).
+- Mic mute (ring button, tray, voice.mute RPC; kept across restarts; click-to-talk unmutes). Muted mic
+  audio is read and dropped, never processed; the Discord bot still hears the call.
+- Reactor: tick ring and core pulse with his REAL voice loudness (tts.envelope -> voice.level event,
+  played back in step), thinking sweep, wake-up shockwave, orbiting sparks; the speaking pulse is no
+  longer a made-up sine. 249 tests pass.

@@ -27,6 +27,14 @@ public sealed class Reactor : FrameworkElement
     public double Progress { get => (double)GetValue(ProgressProperty); set => SetValue(ProgressProperty, value); }
     public double Power { get => (double)GetValue(PowerProperty); set => SetValue(PowerProperty, value); }
     public static bool ReducedMotion { get; set; }
+    /// <summary>0..1: his real voice loudness (the tick ring pulses with it).</summary>
+    public double Level { get; set; }
+    /// <summary>0..1: thinking (a scanning sweep circles the reactor).</summary>
+    public double Think { get; set; }
+    /// <summary>0..1: shockwave progress (wake-up); below 0 = none.</summary>
+    public double Wave { get; set; } = -1;
+    /// <summary>Orbiting sparks (the big reactor only).</summary>
+    public bool Sparks { get; set; }
 
     private double _t;
     private TimeSpan _last;
@@ -88,18 +96,56 @@ public sealed class Reactor : FrameworkElement
         halo.GradientStops.Add(new GradientStop(Th.T(Color.FromArgb(0, Color.R, Color.G, Color.B)), 1));
         dc.DrawEllipse(halo, null, c, 170 * s, 170 * s);
 
-        // outer tick ring
+        // outer tick ring: grows inward with his voice (a ragged, speech-like spectrum)
         for (int i = 0; i < 90; i++)
         {
             double a = (i * 4 + spin * 6) * Math.PI / 180;
             bool major = i % 5 == 0;
-            double r1 = (major ? 148 : 152) * s, r2 = 160 * s;
-            dc.DrawLine(P(major ? 0.7 : 0.3, Math.Max(1, 1.4 * s)),
+            double jag = 0.55 + 0.45 * Math.Abs(Math.Sin(i * 1.7 + _t * 9) * Math.Cos(i * 0.6 - _t * 5));
+            double voice = Level * jag * 22;
+            double r1 = ((major ? 148 : 152) - voice) * s, r2 = (160 + voice * 0.25) * s;
+            dc.DrawLine(P((major ? 0.7 : 0.3) + Level * 0.5 * jag, Math.Max(1, 1.4 * s)),
                 new Point(c.X + r1 * Math.Cos(a), c.Y + r1 * Math.Sin(a)),
                 new Point(c.X + r2 * Math.Cos(a), c.Y + r2 * Math.Sin(a)));
         }
         // outer thin ring
         dc.DrawEllipse(null, P(0.35, Math.Max(0.8, 1 * s)), c, 140 * s, 140 * s);
+
+        // thinking: a bright sweep with a fading tail races round the outer ring
+        if (Think > 0.01)
+        {
+            double head = _t * 260 % 360;
+            for (int k = 0; k < 8; k++)
+                dc.DrawGeometry(null, P(Think * (1 - k / 8.0), Math.Max(1.5, (4 - k * 0.35) * s), PenLineCap.Round),
+                    Arc(c, 144 * s, head - k * 7 - 7, 7));
+            double head2 = -_t * 170 % 360;
+            dc.DrawGeometry(null, P(Think * 0.6, Math.Max(1, 2 * s), PenLineCap.Round), Arc(c, 102 * s, head2, 50));
+        }
+
+        // wake-up shockwave: a ring blasts outward from the core and fades
+        if (Wave >= 0 && Wave < 1)
+        {
+            double r = (54 + Wave * 116) * s;
+            dc.DrawEllipse(null, P((1 - Wave) * 0.9, Math.Max(1.5, (6 - 4 * Wave) * s)), c, r, r);
+            double r2 = (54 + Math.Max(0, Wave - 0.18) * 116) * s;
+            if (Wave > 0.18) dc.DrawEllipse(null, P((1 - Wave) * 0.45, Math.Max(1, 2 * s)), c, r2, r2);
+        }
+
+        // orbiting sparks
+        if (Sparks)
+        {
+            for (int i = 0; i < 14; i++)
+            {
+                double sp = (i % 2 == 0 ? 1 : -1) * (12 + i * 2.3);
+                double rr = (i % 3 == 0 ? 116 : i % 3 == 1 ? 132 : 150) * s;
+                double a = (i * 51.4 + spin * sp) * Math.PI / 180;
+                double tw = 0.35 + 0.65 * Math.Abs(Math.Sin(_t * (1.3 + i * 0.21) + i));
+                var dot = new SolidColorBrush(A(Math.Min(1, tw * (0.6 + Level + Think))));
+                dot.Freeze();
+                double d = (2.2 + tw * 2.0 + Level * 2.5) * s;
+                dc.DrawEllipse(dot, null, new Point(c.X + rr * Math.Cos(a), c.Y + rr * Math.Sin(a)), d, d);
+            }
+        }
         if (Progress >= 0)
             dc.DrawGeometry(null, P(1.0, Math.Max(1.5, 3 * s), PenLineCap.Round), Arc(c, 140 * s, -90, Math.Max(0.5, Progress * 359.9)));
 
@@ -145,7 +191,8 @@ public sealed class Reactor : FrameworkElement
         core.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(230 * Power * pulse), 170, 235, 255), 0.3));
         core.GradientStops.Add(new GradientStop(A(0.75 * pulse), 0.6));
         core.GradientStops.Add(new GradientStop(Th.T(Color.FromArgb(0, Color.R, Color.G, Color.B)), 1));
-        dc.DrawEllipse(core, null, c, 54 * s, 54 * s);
+        double cr = (54 + Level * 10) * s;
+        dc.DrawEllipse(core, null, c, cr, cr);
         dc.DrawEllipse(null, P(0.95, Math.Max(1, 2 * s)), c, 34 * s, 34 * s);
         dc.DrawEllipse(null, P(0.5, Math.Max(0.8, 1 * s)), c, 44 * s, 44 * s);
     }

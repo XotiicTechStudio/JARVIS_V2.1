@@ -22,4 +22,8 @@ public sealed class GlowReactor : Grid
     public Color Color { set { Bloom.Color = value; Core.Color = value; } }
     public double Progress { set { Bloom.Progress = value; Core.Progress = value; } }
     public double Power { set { Bloom.Power = value; Core.Power = value; } }
+    public double Level { set { Bloom.Level = value; Core.Level = value; } }
+    public double Think { set { Bloom.Think = value; Core.Think = value; } }
+    public double Wave { set { Bloom.Wave = value; Core.Wave = value; } }
+    public bool Sparks { set { Bloom.Sparks = value; Core.Sparks = value; } }
 }

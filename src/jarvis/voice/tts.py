@@ -47,6 +47,21 @@ def espeak_data() -> Path | None:
     return None
 
 
+
+ENV_STEP = 0.05  # seconds per loudness value sent to the reactor
+
+
+def envelope(audio: np.ndarray, rate: int, step: float = ENV_STEP) -> list[float]:
+    """Loudness of the audio, one 0..1 value per step (RMS, scaled so speech is ~0.5-1)."""
+    n = max(1, int(rate * step))
+    a = np.asarray(audio, dtype=np.float32).reshape(-1)
+    if a.size == 0:
+        return []
+    k = a.size // n
+    blocks = a[: k * n].reshape(k, n) if k else a.reshape(1, -1)
+    rms = np.sqrt(np.mean(blocks * blocks, axis=1))
+    return [round(float(min(1.0, v * 4.0)), 2) for v in rms]
+
 class Speaker:
     """Loads the voice on first use; `say` blocks until done (run it in a thread)."""
 
@@ -58,6 +73,8 @@ class Speaker:
         self._stop = threading.Event()
         self.volume = 0.8
         self.on_play: Callable[[np.ndarray, int], None] | None = None
+        # the reactor pulses with his real loudness: one 0..1 value per ENV_STEP seconds
+        self.on_envelope: Callable[[list[float]], None] | None = None
         self.speed = 1.0
         self.variation = True  # natural variation between readings (off = repeatable, for tests)
 
@@ -118,6 +135,12 @@ class Speaker:
         self._stop.clear()
 
     def play(self, audio: np.ndarray, rate: int) -> bool:
+        """Plays audio and waits for it to finish (False if stop() cut it off)."""
+        if self.on_envelope is not None:
+            self.on_envelope(envelope(np.clip(audio * self.volume, -1, 1), rate))
+        return self._play(audio, rate)
+
+    def _play(self, audio: np.ndarray, rate: int) -> bool:
         """Plays audio and waits for it to finish (False if stop() cut it off)."""
         import sounddevice as sd
 

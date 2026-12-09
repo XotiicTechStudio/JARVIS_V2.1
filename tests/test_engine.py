@@ -306,3 +306,12 @@ async def test_discord_test_mode_pauses_mic(services):
     e.voice._heard_from_thread("jarvis hello")  # ignored, no error
     await e.discord_test_mode({"on": False})
     assert not e.voice.mic_paused_in_call
+
+
+async def test_voice_mute_toggles_and_click_unmutes(services):
+    e, out = make(services)
+    r = await e.voice_mute({})
+    assert r == {"muted": True} and e.voice.muted
+    assert await e.s.prefs.get("voice.mic_muted") is True
+    r = await e.voice_mute({"on": False})
+    assert r == {"muted": False} and not e.voice.muted

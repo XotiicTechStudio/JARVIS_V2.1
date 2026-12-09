@@ -627,3 +627,17 @@ def test_second_person_saying_jarvis_starts_a_new_request() -> None:
     li._pc_heard(2, piece, now + 1.2, False)
     li._pc_flush(force=True)
     assert got == ["what's the time", "play some music"]
+
+
+def test_envelope_follows_loudness():
+    import numpy as np
+
+    from jarvis.voice.tts import envelope
+
+    rate = 1000
+    quiet = np.zeros(100, dtype=np.float32)
+    loud = np.full(100, 0.3, dtype=np.float32)
+    env = envelope(np.concatenate([quiet, loud]), rate, step=0.05)
+    assert len(env) == 4
+    assert env[0] == 0 and env[1] == 0 and env[2] > 0.9
+    assert envelope(np.zeros(0, dtype=np.float32), rate) == []

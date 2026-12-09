@@ -80,6 +80,7 @@ class VoiceService:
                                  self._pc_level_from_thread)
         self.listener.on_barge_pc = self._barge_pc_from_thread
         self.speaker.on_play = self.listener.echo.add  # so the call ear can remove his voice
+        self.speaker.on_envelope = self._envelope_from_thread
         self.apply_prefs()
 
     # --- prefs ----------------------------------------------------------------------------
@@ -244,10 +245,25 @@ class VoiceService:
         if self._current is not None:
             self._current.cancel()
 
+    @property
+    def muted(self) -> bool:
+        return self.listener.mic_muted.is_set()
+
+    def set_muted(self, on: bool) -> None:
+        """Mute: your mic is ignored completely (the Discord bot still hears the call)."""
+        if on:
+            self.listener.mic_muted.set()
+        else:
+            self.listener.mic_muted.clear()
+        self.emit("voice.mute", {"muted": on})
+
     def listen_now(self) -> None:
-        """A click while he's idle: the next thing you say is a request, no name needed."""
+        """A click while he's idle: the next thing you say is a request, no name needed.
+        Clicking to talk also unmutes."""
         if not self.listener.running:
             return
+        if self.muted:
+            self.set_muted(False)
         self._set_state("follow")
         self.listener.follow_up()
 
@@ -263,6 +279,13 @@ class VoiceService:
         log.info("interrupted by voice")
 
     # --- listener callbacks (listener thread -> engine loop) ---------------------------------
+    def _envelope_from_thread(self, env: list[float]) -> None:
+        if self._loop is not None and env:
+            from jarvis.voice.tts import ENV_STEP
+
+            self._loop.call_soon_threadsafe(
+                self.emit, "voice.level", {"env": env[:1200], "step": ENV_STEP})
+
     def _set_state(self, state: str) -> None:
         self.state = state
         self.emit("voice.state", {"state": state, "error": self.listener.error})
