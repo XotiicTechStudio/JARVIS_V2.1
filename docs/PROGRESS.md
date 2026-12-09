@@ -197,3 +197,13 @@
 - Ring buttons show their title on hover (a label just inside the ring; WPF tooltips were slow). Snapshot `dock-title.png` checks it.
 - Published (by the user): public repo XotiicTechStudio/JARVIS-Releases with README + images, and GitHub Release v0.2.0 with JARVIS-Setup-0.2.0.exe + SHA256SUMS.txt. Checked live: the updater reads v0.2.0, the asset and its SHA-256; 0.2.0 says up to date, an older version would be offered it.
 - How to ship the next version: bump <Version> in Jarvis.Desktop.csproj (+ pyproject/__init__), run packaging\build.ps1, copy D:\JARVIS Build\release\* to JARVIS-Releases\release-files (git-ignored), publish a new GitHub Release with the exe + SHA256SUMS.txt + notes.
+
+## 2026-12-09 (night): Discord bot (runs inside JARVIS on the PC)
+- jarvis.discord_bot: discord.py 2.7.1 + discord-ext-voice-recv 0.5.2a179 + davey 0.2.0 (pinned). dave.py: our own DAVE receive hook (approach from voice-recv-dave, MIT, read not installed): transport decrypt -> RTP padding -> DAVE session.decrypt(user, audio, frame); bad frames = silence.
+- ear.py: per-person speech (each Discord user separately): VAD pieces, Whisper (call model), sentence assembly, 5 s follow-up per person; people talking at once no longer mix.
+- bot.py: follows the owner (DISCORD_OWNER_ID) into voice channels, /jarvis-join /jarvis-leave, skips the owner's own voice (the mic has it), answers spoken into the call (piper -> 48 kHz stereo PCM), cut-off on "Jarvis", crowd message. Intents: guilds + voice states only.
+- Privacy: on leave (or exit) the call's audio buffers, heard lines and its conversation (messages) are deleted; a call left by a crash is deleted at next start (pref discord.call_conversation). Call words are not written to the log (bot or PC-audio ear).
+- While the bot is in a call the PC-audio ear's requests are ignored (no double answers).
+- Settings: Discord bot section (status, channel, people, last heard, leave, setup steps). Token/owner id from .env only (DISCORD_TOKEN, DISCORD_OWNER_ID; blank = off).
+- User chose: run inside JARVIS on the PC (not Discloud).
+- Tests: 222 pass. Not yet tested against real Discord (needs the user's bot token).

@@ -63,6 +63,7 @@ public sealed class SettingsView : UserControl
         right.Children.Add(Ui.Section("Appearance", AppearancePanel(), glyph: ""));
         right.Children.Add(Ui.Section("Voice", new VoicePanel(), glyph: ""));
         right.Children.Add(Ui.Section("PC control", ControlPanel(), glyph: ""));
+        right.Children.Add(Ui.Section("Discord bot", new DiscordBotPanel(), glyph: ""));
         right.Children.Add(Ui.Section("Game mode", GamePanel(), glyph: ""));
         right.Children.Add(Ui.Section("Chat style", style, glyph: ""));
         right.Children.Add(Ui.Section("Desktop widgets", WidgetsPanel(), glyph: ""));

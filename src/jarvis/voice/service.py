@@ -66,6 +66,7 @@ class VoiceService:
         self.state = "off"
         self._loop: asyncio.AbstractEventLoop | None = None
         self._busy = False
+        self.bot_in_call = False  # the Discord bot hears the call: ignore the PC-audio ear
         self._current: asyncio.Task[None] | None = None
         self._crowd: deque[float] = deque(maxlen=10)
         self._crowd_said = 0.0
@@ -267,7 +268,7 @@ class VoiceService:
                 self.emit, "voice.pc", {"on": on, "level": round(level, 2), "device": device})
 
     def _heard_pc_from_thread(self, text: str) -> None:
-        if self._loop is not None:
+        if self._loop is not None and not self.bot_in_call:
             asyncio.run_coroutine_threadsafe(self._handle(text, from_pc=True), self._loop)
 
     def _barge_pc_from_thread(self, text: str) -> None:

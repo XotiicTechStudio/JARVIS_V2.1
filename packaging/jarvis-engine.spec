@@ -5,7 +5,8 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 datas, binaries, hidden = [], [], []
 for pkg in ("faster_whisper", "ctranslate2", "piper", "openwakeword", "soundcard",
-            "sounddevice", "onnxruntime", "tokenizers", "alembic", "jarvis"):
+            "sounddevice", "onnxruntime", "tokenizers", "alembic", "jarvis",
+            "discord", "davey", "nacl"):
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b

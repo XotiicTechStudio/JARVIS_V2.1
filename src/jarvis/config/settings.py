@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlparse
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     max_concurrent_bots: int = Field(4, ge=1, le=32, validation_alias="JARVIS_MAX_CONCURRENT_BOTS")
     backup_dir: Path | None = Field(None, validation_alias="JARVIS_BACKUP_DIR")
     # Everything JARVIS creates goes on D: (C: is kept for programs): code, notes, screenshots.
+    # The Discord bot (optional): token from the Developer Portal and your own user id, so it
+    # can follow you into voice channels. Only ever in .env, never in code.
+    discord_token: SecretStr | None = Field(None, validation_alias="DISCORD_TOKEN")
+    discord_owner_id: int | None = Field(None, validation_alias="DISCORD_OWNER_ID")
     code_dir: Path = Field(default_factory=lambda: _storage("JARVIS Code"),
                            validation_alias="JARVIS_CODE_DIR")
     files_dir: Path = Field(default_factory=lambda: _storage("JARVIS Files"),
@@ -86,6 +90,11 @@ class Settings(BaseSettings):
             raise ValueError("JARVIS_DEFAULT_MODEL has invalid characters")
         return v.strip()
 
+    @field_validator("discord_token", "discord_owner_id", mode="before")
+    @classmethod
+    def _blank_is_none(cls, v: Any) -> Any:
+        return None if isinstance(v, str) and not v.strip() else v
+
     @model_validator(mode="after")
     def _resolve_paths(self) -> Settings:
         base = self.base_dir.expanduser().resolve()
@@ -109,6 +118,9 @@ class Settings(BaseSettings):
 def load_settings(env_file: Path | None = None, **overrides: Any) -> Settings:
     """Load settings. `env_file` defaults to `<project>/.env` if it exists."""
     if env_file is None:
-        candidate = _default_base_dir() / ".env"
-        env_file = candidate if candidate.exists() else None
+        import os
+
+        # an installed JARVIS keeps its .env with its data (JARVIS_HOME)
+        homes = [Path(h) for h in [os.environ.get("JARVIS_HOME", "")] if h] + [_default_base_dir()]
+        env_file = next((h / ".env" for h in homes if (h / ".env").exists()), None)
     return Settings(_env_file=env_file, _env_file_encoding="utf-8", **overrides)  # type: ignore[call-arg]

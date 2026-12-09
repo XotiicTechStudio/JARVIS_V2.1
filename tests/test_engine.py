@@ -175,3 +175,26 @@ async def test_updates_need_a_check_first(services):
     assert "error" in r and "check for updates first" in r["error"]["message"]
     r = await call(e, out, "updates.install", rid=2)
     assert "error" in r
+
+
+async def test_discord_bot_off_without_token(services):
+    e, out = make(services)
+    r = (await call(e, out, "discord.status"))["result"]
+    assert r["state"] == "off" and r["configured"] is False
+
+
+async def test_bot_call_is_deleted_when_it_leaves(services):
+    from jarvis.engine import CALL_PREF
+
+    e, out = make(services)
+    cid = await services.chat.new_conversation()
+    e._bot_cid = cid
+    await services.prefs.set(CALL_PREF, cid)
+    await e._forget_bot_call()
+    assert all(c.id != cid for c in await services.chat.conversations())
+    assert await services.prefs.get(CALL_PREF, None) is None
+    # a call left behind by a crash is deleted at the next start
+    left = await services.chat.new_conversation()
+    await services.prefs.set(CALL_PREF, left)
+    await e._delete_leftover_call()
+    assert all(c.id != left for c in await services.chat.conversations())

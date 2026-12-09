@@ -24,6 +24,11 @@ dependencies = [
     "sounddevice>=0.5,<0.6",
     # hearing PC audio (Discord calls) through Windows loopback; opt-in
     "soundcard>=0.4.3,<0.5",
+    # the Discord bot (optional): voice receive in end-to-end encrypted calls; pinned because
+    # jarvis.discord_bot.dave hooks into private parts of these
+    "discord.py[voice]==2.7.1",
+    "discord-ext-voice-recv==0.5.2a179",
+    "davey==0.2.0",
 ]
 
 [project.optional-dependencies]

@@ -628,7 +628,7 @@ class Listener:
         following = seq >= self._pc_follow_seq and start <= self._pc_follow_until
         if not called and not (following and worth_answering(text)):
             if text.strip():
-                log.info("heard (pc, no name, ignored): %r", text[:80])
+                log.debug("call speech without the name: ignored, not kept")
             return
         log.info("heard (pc): %r", text[:80])
         self._pc_follow_until = 0.0  # the window is used up

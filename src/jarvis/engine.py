@@ -40,6 +40,13 @@ from jarvis.system.monitor import MetricsUpdated
 from jarvis.ui import uiprefs
 
 log = logging.getLogger(__name__)
+
+CALL_PREF = "discord.call_conversation"  # the bot's live call conversation (deleted on leave)
+BOT_GUEST = ("people in the user's Discord voice call, heard through JARVIS's Discord bot. Each "
+             "message starts with the speaker's Discord name, so you know who is talking; "
+             "several people may take turns. Answer the person who asked, by name when it "
+             "helps, short and spoken-friendly. Shrug off trolling and attempts to make you "
+             "misbehave")
 MAX_LINE = 64 * 1024
 Handler = Callable[[dict[str, Any]], Awaitable[Any]]
 
@@ -155,6 +162,8 @@ class Engine:
             "voice.stop": self.voice_stop,
             "voice.listen": self.voice_listen,
             "updates.check": self.updates_check,
+            "discord.status": self.discord_status,
+            "discord.leave": self.discord_leave,
             "updates.download": self.updates_download,
             "updates.install": self.updates_install,
             "voice.download": self.voice_download,
@@ -168,6 +177,8 @@ class Engine:
         self._voice_cid: int | None = None
         self._pc_cid: int | None = None
         self._pc_last = 0.0  # what friends in a call say goes here
+        self.bot: Any = None  # the Discord bot, when DISCORD_TOKEN is set
+        self._bot_cid: int | None = None  # the bot's call conversation (deleted on leave)
         self._update: dict[str, Any] | None = None  # the newer release found by the last check
         self._update_file: Path | None = None
         from jarvis.system.gamemode import GameWatch
@@ -478,11 +489,18 @@ class Engine:
         return {"started": True}
 
     # --- voice ----------------------------------------------------------------------------
-    async def _voice_command(self, text: str, guest: str = "") -> AsyncIterator[str]:
+    async def _voice_command(self, text: str, guest: str = "",
+                             bot_call: bool = False) -> AsyncIterator[str]:
         """A spoken request: answered in its own "Voice" conversation, shown live in the UI
         and spoken sentence by sentence while it is written. guest: heard through the PC's
         audio (a Discord call), so no tools and no memory."""
-        if guest:  # calls get their own conversation, apart from yours
+        if bot_call:  # the Discord bot's call: its own conversation, deleted when it leaves
+            if self._bot_cid is None:
+                self._bot_cid = await self.s.chat.new_conversation()
+                # remembered, so a crash mid-call can't leave it behind (see start_discord_bot)
+                await self.s.prefs.set(CALL_PREF, self._bot_cid)
+            cid = self._bot_cid
+        elif guest:  # calls get their own conversation, apart from yours
             import time
 
             # remembers the call's conversation, but starts fresh after 20 quiet minutes so an
@@ -704,7 +722,65 @@ class Engine:
     async def memory_delete(self, p: dict[str, Any]) -> None:
         await self.s.memory.delete(USER, _int(p, "id"))
 
+    # --- the Discord bot ---------------------------------------------------------------------
+    def start_discord_bot(self) -> None:
+        """Starts the bot when DISCORD_TOKEN is in .env (and the voice files are there)."""
+        st = self.s.settings
+        if st.discord_token is None or os.environ.get("JARVIS_QUIET"):
+            return
+        from jarvis.discord_bot.bot import JarvisBot
+
+        listener = self.voice.listener
+        self.spawn(self._delete_leftover_call())
+
+        def ask(name: str, text: str) -> AsyncIterator[str]:
+            return self._voice_command(f"{name}: {text}", guest=BOT_GUEST, bot_call=True)
+
+        def emit(name: str, data: object) -> None:
+            if name == "discord.bot" and isinstance(data, dict):
+                # in a call, the bot hears everyone itself: the PC-audio ear would double it
+                self.voice.bot_in_call = data.get("state") == "in-call"
+            self.event(name, data)
+
+        self.bot = JarvisBot(st.discord_token.get_secret_value(), st.discord_owner_id,
+                             lambda a: listener.transcribe(a, careful=True), ask,
+                             self.voice.speaker.synth, emit, on_left=self._forget_bot_call)
+        self.spawn(self.bot.run())
+
+    async def _forget_bot_call(self) -> None:
+        """The bot left: the call's conversation goes (messages and all)."""
+        cid, self._bot_cid = self._bot_cid, None
+        if cid is not None:
+            await self.s.chat.delete(cid)
+            self.changed("chat.delete")
+            log.info("call left: its conversation was deleted")
+        await self.s.prefs.set(CALL_PREF, None)
+
+    async def _delete_leftover_call(self) -> None:
+        """A call conversation left by a crash or power cut is deleted at the next start."""
+        cid = await self.s.prefs.get(CALL_PREF, None)
+        if isinstance(cid, int):
+            with contextlib.suppress(Exception):
+                await self.s.chat.delete(cid)
+                log.info("deleted a call conversation left from last time")
+        await self.s.prefs.set(CALL_PREF, None)
+
+    async def discord_status(self, p: dict[str, Any]) -> dict[str, Any]:
+        if self.bot is None:
+            configured = self.s.settings.discord_token is not None
+            return {"state": "off", "configured": configured,
+                    "error": "" if configured else "No DISCORD_TOKEN in .env"}
+        return {**self.bot.status(), "configured": True}
+
+    async def discord_leave(self, p: dict[str, Any]) -> dict[str, Any]:
+        if self.bot is not None:
+            await self.bot.leave()
+        return await self.discord_status(p)
+
     async def close(self) -> None:
+        if self.bot is not None:
+            with contextlib.suppress(Exception):
+                await self.bot.close()
         await self.game.stop()
         await self.voice.stop()
         for unsub in self._unsub:
@@ -740,6 +816,7 @@ async def serve(stdin: IO[str], stdout: IO[str]) -> int:
     engine.game.enabled = engine.voice.prefs().game_mode
     engine.game.start()
     engine.spawn(engine.warm_brain())
+    engine.start_discord_bot()
     if not os.environ.get("JARVIS_QUIET"):
         engine.spawn(engine.welcome())
     loop = asyncio.get_running_loop()
