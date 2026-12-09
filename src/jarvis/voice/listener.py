@@ -123,8 +123,14 @@ class PcAudio:
             import ctypes
             import warnings
 
-            with contextlib.suppress(Exception):
-                ctypes.windll.ole32.CoInitializeEx(None, 0)  # type: ignore[attr-defined]
+            import sys
+
+            if "soundcard" in sys.modules:
+                # soundcard sets up Windows audio (COM) only for the thread that first imports
+                # it; a later thread must do it itself. Doing it before that first import makes
+                # soundcard fail ("Error 0x100000001"), so only here.
+                with contextlib.suppress(Exception):
+                    ctypes.windll.ole32.CoInitializeEx(None, 0)  # type: ignore[attr-defined]
             import soundcard as sc
 
             spk = sc.default_speaker()
