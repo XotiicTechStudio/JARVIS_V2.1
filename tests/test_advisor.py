@@ -1,48 +1,115 @@
+from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
 import pytest
 
 from fakes import fake_ollama
 from jarvis.core.actors import USER, agent
 from jarvis.core.approvals import NotAllowed
-from jarvis.models.advisor import CATALOG, Fit, Hardware, best_pick, rate, recommend
+from jarvis.models.advisor import Fit, Hardware, best_pick, custom_hardware, rate, recommend
+from jarvis.models.catalog import (
+    SNAPSHOT,
+    entries,
+    estimate_gb,
+    fetch_library,
+    load_library,
+    params_of,
+    parse_library,
+    smarts_of,
+)
 from jarvis.models.ollama import MODEL_NAME, OllamaClient
 from jarvis.ui.widgets.model_setup import ModelSetup
 
 RTX3070 = Hardware("NVIDIA GeForce RTX 3070", 8.0, 16.0, Path("C:/m"), 200.0)
+CATALOG = entries(load_library(Path("missing.json")).models)
 
 
 def m(name):
     return next(c for c in CATALOG if c.name == name)
 
 
-def test_fit_rules_for_an_8gb_gpu():
+def card(name, sizes, caps=(), updated="Oct 10, 2025 8:18 PM UTC"):
+    spans = "".join(f'<span  class="inline-flex rounded-md bg-indigo-50">{c}</span>' for c in caps)
+    spans += "".join(f'<span  class="inline-flex rounded-md bg-[#ddf4ff]">{s}</span>'
+                     for s in sizes)
+    return (f'<li><a href="/library/{name}" class="x"><p class="y">{name} does things</p>'
+            f'{spans}<span >1.5M</span> <span class="h">&nbsp;Pulls</span>'
+            f'<span class="f" title="{updated}"><span>Updated</span></span></a></li>')
+
+
+def test_parse_library_page():
+    page = card("qwen9", ["8b", "70b"], ["tools", "thinking"]) + card("bad name!", ["1b"])
+    page += card("embedme", [], ["embedding"]) + card("cloudy", [], ["cloud"])
+    page += card("newbie", [])
+    models = parse_library(page)
+    assert [x.name for x in models] == ["qwen9", "embedme", "cloudy", "newbie"]
+    q = models[0]
+    assert q.sizes == ("8b", "70b") and q.capabilities == ("tools", "thinking")
+    assert q.pulls == 1_500_000 and q.updated == "2025-10-10" and "does things" in q.description
+    es = {e.name: e for e in entries(models)}
+    assert "cloudy" not in es and es["newbie"].size_gb is None  # cloud-only skipped
+    assert es["qwen9:70b"].size_gb == estimate_gb(70) and not es["qwen9:70b"].exact
+    assert es["embedme"].kind == "embedding" and es["qwen9:8b"].kind == "reasoning"
+
+
+def test_sizes_params_and_smarts():
+    assert params_of("8b") == 8 and params_of("270m") == 0.27 and params_of("1t") == 1000
+    assert 46 < params_of("8x7b") < 47 and params_of("e4b") == 10 and params_of("latest") is None
+    assert abs(estimate_gb(8) - 5.2) < 0.2 and abs(estimate_gb(671) - 404) < 5
+    now = datetime(2026, 12, 8, tzinfo=UTC)
+    assert smarts_of(70, "") > smarts_of(8, "")
+    assert smarts_of(8, "2026-11-01", now) > smarts_of(8, "2024-01-01", now)
+
+
+def test_snapshot_has_the_whole_library():
+    assert SNAPSHOT.exists()
+    names = {e.name for e in CATALOG}
+    assert len(CATALOG) > 300
+    for n in ("qwen3:8b", "llama3.1:405b", "deepseek-r1:671b", "gemma3:270m",
+              "huihui_ai/qwen3-abliterated:8b"):
+        assert n in names
+    assert m("qwen3:8b").exact and m("qwen3:8b").size_gb == 5.2
+
+
+def test_fit_rules():
     assert rate(m("qwen3:8b"), RTX3070) is Fit.GPU          # 5.2 + 1.2 <= 7.6
-    assert rate(m("qwen2.5:7b"), RTX3070) is Fit.GPU
-    assert rate(m("mistral-nemo:12b"), RTX3070) is Fit.SPLIT  # 8.3 > 7.6
-    assert rate(m("qwen3:14b"), RTX3070) is Fit.SPLIT
-    assert rate(m("qwen3:32b"), RTX3070) is Fit.TOO_BIG      # 21.2 - 7.6 > 8
-    tiny_disk = Hardware("x", 8.0, 16.0, Path("C:/m"), 6.0)
-    assert rate(m("qwen3:8b"), tiny_disk) is Fit.NO_DISK
+    assert rate(m("qwen3:14b"), RTX3070) is Fit.SPLIT       # spill 2.9 <= 9.6
+    assert rate(m("qwen3:32b"), RTX3070) is Fit.TOO_BIG     # spill 13.6 > 9.6
+    assert rate(m("llama3.1:70b"), RTX3070) is Fit.TOO_BIG
+    assert rate(m("qwen3:8b"), Hardware("x", 8.0, 16.0, Path("C:/m"), 6.0)) is Fit.NO_DISK
     no_gpu = Hardware(None, None, 16.0, Path("C:/m"), 200.0)
-    assert rate(m("qwen3:4b"), no_gpu) is Fit.SPLIT
-    assert rate(m("qwen3:14b"), no_gpu) is Fit.TOO_BIG
+    assert rate(m("qwen3:4b"), no_gpu) is Fit.CPU
+    server = custom_hardware(RTX3070, 4 * 80, 1024)          # 4x 80 GB GPUs
+    assert rate(m("deepseek-r1:671b"), server) is Fit.SPLIT
+    assert rate(m("llama3.1:405b"), server) is Fit.GPU
 
 
-def test_recommend_orders_best_first_and_picks():
-    rated = recommend(RTX3070, {"qwen2.5:7b"})
-    smarts = [r.model.smarts for r in rated]
-    assert smarts == sorted(smarts, reverse=True) and rated[0].model.name == "qwen3:32b"
+def test_recommend_and_picks():
+    rated = recommend(CATALOG, RTX3070, {"qwen2.5:7b"})
+    smarts = [r.model.smarts for r in rated if r.model.smarts is not None]
+    assert smarts == sorted(smarts, reverse=True)
+    assert all(r.model.kind != "embedding" for r in rated)
     pick = best_pick(rated)
-    assert pick is not None and pick.model.name == "qwen3:8b"
-    assert best_pick(rated, "uncensored").model.name == "huihui_ai/qwen3-abliterated:8b"
+    assert pick is not None and pick.hw_fit is Fit.GPU and "tools" in pick.model.capabilities
+    assert pick.model.size_gb + 1.2 <= 7.6
+    fun = best_pick(rated, "uncensored")
+    assert fun is not None and fun.model.kind == "uncensored"
     assert next(r for r in rated if r.model.name == "qwen2.5:7b").installed
-    full_disk = Hardware("x", 8.0, 16.0, Path("C:/m"), 4.0)
-    pick = best_pick(recommend(full_disk, set()))
-    assert pick.model.name == "qwen3:8b"
-    assert pick.fit is Fit.NO_DISK and pick.hw_fit is Fit.GPU
-    have = next(r for r in recommend(full_disk, {"qwen2.5:7b"}) if r.model.name == "qwen2.5:7b")
-    assert have.fit is Fit.GPU  # already installed: disk space doesn't matter
+    big = best_pick(recommend(CATALOG, custom_hardware(RTX3070, 640, 2048), set()))
+    assert big.model.size_gb > 100  # a server gets a huge model
+
+
+async def test_fetch_library_caches_and_rejects_junk(tmp_path):
+    page = "".join(card(f"m{i}", ["7b"]) for i in range(25))
+    ok = httpx.MockTransport(lambda req: httpx.Response(200, text=page))
+    lib = await fetch_library(tmp_path / "lib.json", transport=ok)
+    assert len(lib.models) == 25 and lib.source == "ollama.com"
+    assert load_library(tmp_path / "lib.json").source == "ollama.com"
+    junk = httpx.MockTransport(lambda req: httpx.Response(200, text="<html>nope</html>"))
+    with pytest.raises(ValueError):
+        await fetch_library(tmp_path / "lib.json", transport=junk)
+    assert len(load_library(tmp_path / "lib.json").models) == 25  # old list kept
 
 
 def test_model_names_validated():
@@ -62,12 +129,20 @@ async def test_pull_user_only_and_audited(services):
         [p async for p in services.models.pull(USER, "../evil")]
 
 
-async def test_setup_panel_scans(services, qtbot):
+async def test_setup_panel_filters_and_custom_plan(services, qtbot):
     panel = ModelSetup(services)
     qtbot.addWidget(panel)
     await panel.scan()
-    assert panel.rated and "Your PC:" in panel.pc_line.text()
-    assert panel.best.text().startswith(("SMARTEST FOR YOUR PC", "No model"))
-    if services.models.status.online:
-        assert "is running" in panel.ollama_line.text()
-        assert not panel.start_btn.isVisibleTo(panel)
+    assert panel.rated and "This PC:" in panel.pc_line.text()
+    runnable = panel.table.rowCount()
+    panel.show_all.setChecked(True)
+    assert panel.table.rowCount() > runnable  # too-big models appear only when asked
+    panel.search.setText("deepseek-r1")
+    panel.show_rows()
+    assert all("deepseek-r1" in r.model.name or "deepseek-r1" in r.model.note.lower()
+               for r in panel.visible)
+    panel.plan.setCurrentIndex(1)
+    panel.vram.setValue(640)
+    panel.ram.setValue(2048)
+    assert "Planning for" in panel.pc_line.text() and panel.hw.custom
+    assert panel.best.text().startswith("SMARTEST IT CAN RUN")
