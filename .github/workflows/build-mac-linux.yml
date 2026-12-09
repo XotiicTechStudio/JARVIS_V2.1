@@ -1,13 +1,19 @@
 # Tests JARVIS on real macOS and Linux machines, then builds the Mac app (.dmg) and the Linux
-# AppImage. Free on GitHub (Actions minutes). Runs when you press "Run workflow" on the Actions
-# tab, or when a v* tag is pushed. Uses no secrets; nothing is published: the builds are
+# AppImage. Free on GitHub (Actions minutes). Runs on every push to main (code changes only),
+# when you press "Run workflow" on the Actions tab, or when a v* tag is pushed. Uses no secrets; nothing is published: the builds are
 # downloads on the run's page ("Artifacts"), to test before a release.
 name: Mac and Linux builds
 
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     tags: ["v*"]
+    paths-ignore: ["docs/**", "**.md", "desktop/**"]
+
+concurrency:  # a newer push replaces a run still going
+  group: mac-linux-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
