@@ -65,6 +65,8 @@ class VoiceService:
         self.listener = Listener(self.dir, self._state_from_thread, self._heard_from_thread,
                                  self._interrupt_from_thread, self._heard_pc_from_thread,
                                  self._pc_level_from_thread)
+        self.listener.on_barge_pc = self._barge_pc_from_thread
+        self.speaker.on_play = self.listener.echo.add  # so the call ear can remove his voice
         self.apply_prefs()
 
     # --- prefs ----------------------------------------------------------------------------
@@ -75,6 +77,7 @@ class VoiceService:
         p = self.prefs()
         self.speaker.volume = p.voice_volume / 100
         self.speaker.speed = p.voice_speed / 100
+        self.listener.gain.fixed = float(p.mic_gain)
         if p.hear_pc_audio:
             self.listener.hear_pc.set()
         else:
@@ -88,7 +91,7 @@ class VoiceService:
                 if not isinstance(changes[key], bool):
                     raise ValueError(f"'{key}' must be true or false")
                 setattr(p, key, changes[key])
-        for key in ("voice_volume", "voice_speed"):
+        for key in ("voice_volume", "voice_speed", "mic_gain"):
             if key in changes:
                 v = changes[key]
                 if not isinstance(v, int) or isinstance(v, bool):
@@ -107,7 +110,9 @@ class VoiceService:
             "speak_chat": p.speak_chat, "voice_volume": p.voice_volume,
             "interrupt_enabled": p.interrupt_enabled, "hear_pc_audio": p.hear_pc_audio,
             "pc_guest_tools": p.pc_guest_tools,
-            "voice_speed": p.voice_speed, "state": self.state, "error": self.listener.error,
+            "voice_speed": p.voice_speed, "mic_gain": p.mic_gain,
+            "mic_boost_now": round(self.listener.gain.gain, 1),
+            "state": self.state, "error": self.listener.error,
         }
 
     # --- lifecycle --------------------------------------------------------------------------
@@ -247,7 +252,17 @@ class VoiceService:
         if self._loop is not None:
             asyncio.run_coroutine_threadsafe(self._handle(text, from_pc=True), self._loop)
 
-    async def _handle(self, text: str, from_pc: bool = False) -> None:
+    def _barge_pc_from_thread(self, text: str) -> None:
+        if self._loop is not None:
+            asyncio.run_coroutine_threadsafe(self._handle(text, from_pc=True, urgent=True),
+                                             self._loop)
+
+    async def _handle(self, text: str, from_pc: bool = False, urgent: bool = False) -> None:
+        if urgent:  # it cut him off: wait for the stopped answer to wind down, don't drop it
+            for _ in range(150):
+                if not self._busy:
+                    break
+                await asyncio.sleep(0.1)
         if from_pc and self._busy:  # a crowd spamming "Jarvis": one request at a time
             log.info("PC request dropped while busy: %r", text[:60])
             self.emit("voice.heard", {"text": text, "source": "pc", "skipped": True})

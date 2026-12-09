@@ -542,6 +542,7 @@ class Engine:
 
     async def voice_set(self, p: dict[str, Any]) -> dict[str, Any]:
         known = {"voice_enabled", "wake_enabled", "speak_chat", "voice_volume", "voice_speed",
+                 "mic_gain",
                  "interrupt_enabled", "hear_pc_audio", "pc_guest_tools"}
         changes = {k: v for k, v in p.items() if k in known}
         if not changes:

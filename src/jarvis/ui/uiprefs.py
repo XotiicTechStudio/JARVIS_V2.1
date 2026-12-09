@@ -37,6 +37,7 @@ class UiPrefs:
     pc_guest_tools: bool = False  # people in the call may use his PC tools (safe subset); opt-in
     voice_volume: int = 80        # 0-100
     voice_speed: int = 100        # 70-140 (% of normal)
+    mic_gain: int = 0             # 0 = automatic boost, else a fixed 1-8x
     setup_done: bool = False      # first-run Setup Guide finished
     overview_widget: bool = True  # System Overview on the desktop (new UI)
     assistant_widget: bool = False
@@ -51,6 +52,7 @@ class UiPrefs:
         self.volume = max(0, min(100, int(self.volume)))
         self.voice_volume = max(0, min(100, int(self.voice_volume)))
         self.voice_speed = max(70, min(140, int(self.voice_speed)))
+        self.mic_gain = max(0, min(8, int(self.mic_gain)))
         self.pet_size = max(90, min(260, int(self.pet_size)))
         return self
 

@@ -134,3 +134,9 @@
 - Variety: repeat, presence and frequency penalties, plus a note listing how his last 4 replies opened so he doesn't reuse them; length matched to the message.
 - PC control switch really fixed: a read sent a "changed" event, which made the panel re-read in a loop, so it stayed "loading" and ignored clicks. Now only a real change announces itself (regression test added).
 - Tests: 197 pass.
+
+## 2026-12-09 (night): hearing, call interrupt that works
+- Mic auto-gain: boosts quiet speech up to 8x towards a normal level before the wake word and Whisper. Plus a "Mic boost" slider (Auto, or a fixed 1-8x).
+- The call can cut him off. While he talks, each stretch of call speech (Silero VAD) is transcribed; "Jarvis" in it stops him, and the rest is the new request, which waits for the stopped answer instead of being dropped.
+- Echo removal: the call ear records the PC's exact digital output, so his own voice (EchoRef of what the speaker played) is lined up (FFT) and subtracted. In tests a friend under his louder voice is heard ("what time is it"); simulated reduction is about 70 dB, and real devices will be less.
+- Tests: 199 pass. Not yet checked on a real call.

@@ -44,6 +44,32 @@ def split_wake(text: str) -> tuple[bool, str]:
     return True, rest
 
 
+class AutoGain:
+    """Makes a quiet mic loud enough for the wake word and Whisper: follows how loud your
+    speech is and boosts it towards a normal level (up to 8x). gain>0 fixes the boost."""
+
+    TARGET = 3500.0
+
+    def __init__(self) -> None:
+        self.fixed = 0.0   # 0 = automatic
+        self.floor = 200.0
+        self.speech = 1500.0
+        self.gain = 1.0
+
+    def __call__(self, block: np.ndarray) -> np.ndarray:
+        level = rms(block)
+        if level < self.floor * 3:  # background: track the noise floor
+            self.floor = min(level + 1.0, 0.995 * self.floor + 0.005 * level)
+        else:
+            self.floor *= 1.001
+        if level > max(self.floor * 3, 120):  # someone is talking
+            self.speech = 0.9 * self.speech + 0.1 * level
+        self.gain = self.fixed if self.fixed > 0 else min(8.0, max(1.0, self.TARGET / self.speech))
+        if self.gain == 1.0:
+            return block
+        return np.clip(block.astype(np.float32) * self.gain, -32768, 32767).astype(np.int16)
+
+
 def rms(block: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.square(block.astype(np.float32))))) if block.size else 0.0
 
@@ -105,6 +131,64 @@ class SpeechDetector:
         return self.last >= 0.5
 
 
+class EchoRef:
+    """What JARVIS played lately (16 kHz, with start times). The call ear is the PC's exact
+    digital output, so his own voice can be subtracted from it, leaving the other voices."""
+
+    KEEP_S = 30.0
+
+    def __init__(self) -> None:
+        self._clips: list[tuple[float, np.ndarray]] = []
+        self._lock = threading.Lock()
+
+    def add(self, audio: np.ndarray, rate: int, at: float | None = None) -> None:
+        import time
+
+        at = time.monotonic() if at is None else at
+        x = np.interp(np.arange(0, len(audio), rate / RATE), np.arange(len(audio)),
+                      audio.astype(np.float32)).astype(np.float32)
+        with self._lock:
+            self._clips = [c for c in self._clips if at - c[0] < self.KEEP_S] + [(at, x)]
+
+    def window(self, start: float, end: float) -> np.ndarray:
+        out = np.zeros(max(0, int((end - start) * RATE)), np.float32)
+        with self._lock:
+            clips = list(self._clips)
+        for t, x in clips:
+            i = int((t - start) * RATE)
+            a, b = max(0, i), min(len(out), i + len(x))
+            if a < b:
+                out[a:b] += x[a - i:b - i]
+        return out
+
+
+def cancel_echo(seg: np.ndarray, ref: np.ndarray, win: int = 4000) -> np.ndarray:
+    """seg minus his own voice: finds where ref lines up (FFT), then per 0.25 s the best
+    small shift and gain, and subtracts it."""
+    if len(ref) < len(seg) or not np.any(ref):
+        return seg
+    n = 1 << int(np.ceil(np.log2(len(seg) + len(ref))))
+    c = np.fft.irfft(np.conj(np.fft.rfft(seg, n)) * np.fft.rfft(ref, n), n)
+    off = int(np.argmax(c[:len(ref) - len(seg) + 1]))  # seg[t] ~ g * ref[t + off]
+    out = seg.astype(np.float32).copy()
+    for s in range(0, len(seg), win):
+        e = min(len(seg), s + win)
+        best: tuple[float, np.ndarray] | None = None
+        for d in range(-40, 41, 2):
+            st = s + off + d
+            if st < 0 or st + (e - s) > len(ref):
+                continue
+            rr = ref[st:st + e - s]
+            g = float(np.dot(out[s:e], rr) / (np.dot(rr, rr) + 1e-9))
+            res = out[s:e] - g * rr
+            en = float(np.dot(res, res))
+            if best is None or en < best[0]:
+                best = (en, res)
+        if best is not None:
+            out[s:e] = best[1]
+    return out
+
+
 class _Channel:
     """One ear: its own wake detector, noise floor, pre-roll and recording."""
 
@@ -116,6 +200,9 @@ class _Channel:
         self.sure = self.follow = False
         self.speech: SpeechDetector | None = None  # set for the PC ear: words only
         self.since_speech = 99.0                    # seconds since words were last heard
+        self.scan: list[np.ndarray] = []            # call speech while JARVIS talks
+        self.scan_gap = 0
+        self.tail: deque[np.ndarray] = deque(maxlen=4)
 
 
 class PcAudio:
@@ -206,12 +293,15 @@ class Listener:
         self.on_heard = on_heard
         self.on_interrupt = on_interrupt
         self.on_heard_pc = on_heard_pc
+        self.on_barge_pc: Callable[[str], None] | None = None  # a request that cut him off
         self.on_pc_level = on_pc_level  # (ear on?, loudness 0-1) about twice a second
         self.hear_pc = threading.Event()  # also listen to what the PC plays (opt-in)
         self._follow_pc = threading.Event()
         # set while JARVIS speaks a sentence without his own name: "Jarvis" then interrupts him
         self.barge = threading.Event()
         self._stop = threading.Event()
+        self.echo = EchoRef()   # what he said, to take his voice out of the call audio
+        self.gain = AutoGain()  # your mic only (the call's audio is already loud)
         self.muted = threading.Event()  # set while JARVIS speaks, so he doesn't hear himself
         self._follow = threading.Event()  # listen for a request without the name next
         self._thread: threading.Thread | None = None
@@ -264,7 +354,7 @@ class Listener:
                 self.on_state("listening")
                 while not self._stop.is_set():
                     data, _ = mic.read(BLOCK)
-                    self._step(mic_ch, data[:, 0].copy())
+                    self._step(mic_ch, self.gain(data[:, 0].copy()))
                     if self.hear_pc.is_set() and pc is None:
                         pc = PcAudio()
                         pc.start()
@@ -317,6 +407,9 @@ class Listener:
             ch.pre.clear()
             # Your mic or the call can say "Jarvis" to cut him off. His own voice also reaches
             # the PC ear, so barge is only armed for sentences without "Jarvis" in them.
+            if ch.speech is not None:  # the call: his own voice is mixed in, so read the words
+                self._scan_call(ch, block)
+                return
             if self.barge.is_set() and self.on_interrupt is not None:
                 score = max(ch.model.predict(block).values(), default=0.0)
                 if score >= BARGE_THRESHOLD:
@@ -361,6 +454,44 @@ class Listener:
               and rec.silent_s == 0.0 and rec.elapsed > 0.3):
             rec.announced = True
             self.on_state("hearing")  # show that he's taking in what you say
+
+    def _scan_call(self, ch: _Channel, block: np.ndarray) -> None:
+        """While JARVIS talks, each stretch of speech from the call is transcribed; "Jarvis"
+        in it stops him and the rest of that sentence is the new request."""
+        if not (self.barge.is_set() and self.on_interrupt is not None):
+            ch.scan, ch.scan_gap = [], 0
+            return
+        if ch.since_speech == 0.0:
+            if not ch.scan:
+                ch.scan = list(ch.tail)  # audio from just before: keep "Jarvis" whole
+            ch.scan.append(block)
+            ch.scan_gap = 0
+        elif ch.scan:
+            ch.scan.append(block)
+            ch.scan_gap += 1
+        else:
+            ch.tail.append(block)
+        if not ch.scan or (ch.scan_gap < 5 and len(ch.scan) < 60):  # 0.4 s pause or 4.8 s
+            return
+        audio = np.concatenate(ch.scan).astype(np.float32) / 32768.0
+        ch.scan, ch.scan_gap = [], 0
+        import time
+
+        end = time.monotonic()  # blocks are handled as they arrive, so this is about now
+        ref = self.echo.window(end - len(audio) / RATE - 1.5, end + 0.5)
+        audio = cancel_echo(audio, ref)
+        if len(audio) < RATE // 4:
+            return
+        called, request = split_wake(self.transcribe(audio))
+        if not called or not self.barge.is_set():
+            return
+        self.barge.clear()
+        self.on_interrupt()
+        self.on_state("awake")
+        if request:
+            (self.on_barge_pc or self.on_heard_pc or (lambda _t: None))(request)
+        else:
+            self._follow_pc.set()  # "Jarvis!" alone: the next words are the request
 
     def _finish(self, rec: CommandRecorder, sure: bool, follow: bool, source: str = "mic") -> None:
         if follow and not rec.heard_speech:

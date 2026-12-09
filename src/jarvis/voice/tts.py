@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -41,6 +42,7 @@ class Speaker:
         self._load = threading.Lock()
         self._stop = threading.Event()
         self.volume = 0.8
+        self.on_play: Callable[[np.ndarray, int], None] | None = None
         self.speed = 1.0
         self.variation = True  # natural variation between readings (off = repeatable, for tests)
 
@@ -93,6 +95,8 @@ class Speaker:
             return False
         audio = np.clip(audio * self.volume, -1, 1)
         sd.play(audio, rate)
+        if self.on_play is not None:  # the call ear removes his own voice using this
+            self.on_play(audio, rate)
         # wait in small steps so stop() can cut it off
         total = len(audio) / rate
         waited = 0.0

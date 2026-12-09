@@ -463,3 +463,49 @@ def test_the_call_can_interrupt_him(monkeypatch: pytest.MonkeyPatch) -> None:
     li._run()
     assert stops == [1] and mine == []
     assert [t.lower().strip(" .?!,") for t in theirs] == ["what time is it"]
+
+
+@needs_models
+def test_friend_is_heard_over_his_own_voice() -> None:
+    """While JARVIS talks, a friend says "Jarvis, what time is it?" under his (louder) voice.
+    His own voice is subtracted from the call audio, so the friend still gets through."""
+    import time
+
+    from jarvis.voice import listener as L
+    from jarvis.voice.tts import Speaker
+
+    sp = Speaker(VOICE)
+    sp.variation = False
+
+    def rs(a: np.ndarray, r_from: float, r_to: float) -> np.ndarray:
+        return np.interp(np.arange(0, len(a), r_from / r_to), np.arange(len(a)), a)
+
+    a, r = sp.synth("Jarvis, what time is it?")
+    friend = rs(a, r * 1.12, RATE)
+    a, r = sp.synth("The weather today is mostly sunny with a light breeze from the west and "
+                    "temperatures around twenty degrees.")
+    real = np.concatenate([np.zeros(1234), rs(rs(a, r, 48000), 48000, RATE) * 0.8])
+    mix = np.zeros(len(real) + RATE * 3)
+    mix[:len(real)] += real
+    mix[RATE:RATE + len(friend)] += friend * 0.6
+    pcm = (np.clip(mix, -1, 1) * 32767).astype(np.int16)
+    got: list[object] = []
+    li = L.Listener(VOICE, lambda s: None, lambda t: None,
+                    lambda: (got.append("stop"), li.muted.clear()), lambda t: got.append(t))
+    ch = L._Channel("pc", li._wake_model())
+    ch.speech = L.SpeechDetector()
+    li.muted.set()
+    li.barge.set()
+    start = time.monotonic()
+    li.echo.add(a, r, at=start)
+    clock = [start]
+    real_mono = time.monotonic
+    time.monotonic = lambda: clock[0]  # type: ignore[assignment]
+    try:
+        for i in range(0, len(pcm) - L.BLOCK, L.BLOCK):
+            clock[0] = start + (i + L.BLOCK) / RATE
+            li._step(ch, pcm[i:i + L.BLOCK])
+    finally:
+        time.monotonic = real_mono  # type: ignore[assignment]
+    assert got and got[0] == "stop"
+    assert [str(t).lower().strip(" .?!,") for t in got[1:]] == ["what time is it"]

@@ -25,6 +25,7 @@ public sealed class VoicePanel : StackPanel
     private readonly CheckBox _pc = new() { Content = "Also hear PC audio (Discord calls)", Margin = new Thickness(0, 4, 0, 4), ToolTip = "Friends in a call can say “Jarvis, …” and he answers out loud. They can't change his memory; PC tools only if you allow it below. Let your friends know he's listening." };
     private readonly Slider _volume = new() { Minimum = 0, Maximum = 100, VerticalAlignment = VerticalAlignment.Center };
     private readonly Slider _speed = new() { Minimum = 70, Maximum = 140, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Slider _micGain = new() { Minimum = 0, Maximum = 8, IsSnapToTickEnabled = true, TickFrequency = 1, VerticalAlignment = VerticalAlignment.Center, ToolTip = "If he's hard of hearing, raise this. Auto follows how loud you talk." };
     private readonly ProgressBarLite _bar = new() { Height = 6, Margin = new Thickness(0, 8, 0, 2), Visibility = Visibility.Collapsed };
     private readonly TextBlock _barText = Ui.Text("", "Small");
     private long _dlReq;
@@ -49,6 +50,7 @@ public sealed class VoicePanel : StackPanel
         Children.Add(_guestTools);
         Children.Add(SliderRow("Volume", _volume, v => $"{v}%"));
         Children.Add(SliderRow("Speed", _speed, v => $"{v}%"));
+        Children.Add(SliderRow("Mic boost", _micGain, v => v == 0 ? "Auto" : $"{v}x"));
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
         buttons.Children.Add(Ui.Button("Test voice", "", click: async (_, _) => await Call("voice.say", new { text = "Good evening, sir. This is how I sound. Shall I run a systems check?" })));
         buttons.Children.Add(Ui.Button("Stop", "", click: async (_, _) => await Call("voice.stop")));
@@ -65,6 +67,7 @@ public sealed class VoicePanel : StackPanel
         _guestTools.Click += async (_, _) => await Set(new JsonObject { ["pc_guest_tools"] = _guestTools.IsChecked == true });
         _volume.PreviewMouseUp += async (_, _) => await Set(new JsonObject { ["voice_volume"] = (int)_volume.Value });
         _speed.PreviewMouseUp += async (_, _) => await Set(new JsonObject { ["voice_speed"] = (int)_speed.Value });
+        _micGain.PreviewMouseUp += async (_, _) => await Set(new JsonObject { ["mic_gain"] = (int)_micGain.Value });
 
         App.Engine.EventReceived += OnEvent;
         Unloaded += (_, _) => App.Engine.EventReceived -= OnEvent;
@@ -76,7 +79,7 @@ public sealed class VoicePanel : StackPanel
     {
         var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
         var l = Ui.Text(label, "Small");
-        l.Width = 60;
+        l.Width = 72;
         DockPanel.SetDock(l, Dock.Left);
         var v = Ui.Text("", "Small");
         v.Width = 44;
@@ -122,6 +125,7 @@ public sealed class VoicePanel : StackPanel
         _guestTools.IsEnabled = _pc.IsChecked == true;
         _volume.Value = s["voice_volume"]?.GetValue<int>() ?? 80;
         _speed.Value = s["voice_speed"]?.GetValue<int>() ?? 100;
+        _micGain.Value = s["mic_gain"]?.GetValue<int>() ?? 0;
         _loading = false;
         var f = s["files"];
         bool tts = B(f?["tts"]), wake = B(f?["wake"]), stt = B(f?["stt"]);
