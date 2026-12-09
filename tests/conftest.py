@@ -23,7 +23,8 @@ async def services(tmp_path):
     from jarvis.config.settings import Settings
     from jarvis.services import start_services, stop_services
 
-    s = await start_services(Settings(base_dir=tmp_path))
+    s = await start_services(Settings(base_dir=tmp_path, files_dir=tmp_path / "files",
+                                      code_dir=tmp_path / "code"))
     try:
         yield s
     finally:

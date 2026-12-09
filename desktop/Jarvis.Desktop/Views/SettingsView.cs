@@ -57,6 +57,7 @@ public sealed class SettingsView : UserControl
         _unfiltered.Click += async (_, _) => await SetStyle("unfiltered", _unfiltered);
         _funny.Click += async (_, _) => await SetStyle("funny", _funny);
         right.Children.Add(Ui.Section("Voice", new VoicePanel(), glyph: ""));
+        right.Children.Add(Ui.Section("PC control", ControlPanel(), glyph: ""));
         right.Children.Add(Ui.Section("Game mode", GamePanel(), glyph: ""));
         right.Children.Add(Ui.Section("Chat style", style, glyph: ""));
         right.Children.Add(Ui.Section("Desktop widgets", WidgetsPanel(), glyph: ""));
@@ -248,6 +249,33 @@ public sealed class SettingsView : UserControl
         }
         sp.Loaded += async (_, _) => await Reload();
         Ui.Refresh(sp, Reload, "game");
+        return sp;
+    }
+
+    private static FrameworkElement ControlPanel()
+    {
+        var sp = new StackPanel();
+        var box = new CheckBox { Content = "Full PC control: keyboard, mouse, screenshots, notes, any app, Discord messages" };
+        sp.Children.Add(box);
+        sp.Children.Add(Ui.Text("When on, JARVIS does these without asking (all logged in Activity). Only your own voice and typed chat can use them; people in a Discord call never can. Emergency stop: say “Jarvis”, click the orb, or push the mouse into the top-left corner of the screen. Shutdown/restart still need your click. Files he makes go on D: (folders JARVIS Files and JARVIS Code).", "Small", brush: "Muted", wrap: true));
+        bool loading = true;
+        async Task Reload()
+        {
+            loading = true;
+            try { box.IsChecked = (await App.Engine.Call("pc.full_control"))?["on"]?.GetValue<bool>() == true; }
+            catch (EngineException) { }
+            finally { loading = false; }
+        }
+        box.Click += async (_, _) =>
+        {
+            if (loading) return;
+            if (box.IsChecked == true && MessageBox.Show("Give JARVIS full control of this PC?" + Environment.NewLine + Environment.NewLine + "He can type, click, take screenshots, open any app and send Discord messages as you, without asking each time. You can turn it off here any time.", "J.A.R.V.I.S.", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            { box.IsChecked = false; return; }
+            try { await App.Engine.Call("pc.full_control", new { on = box.IsChecked == true }); }
+            catch (EngineException ex) { box.IsChecked = !box.IsChecked; MessageBox.Show(ex.Message, "J.A.R.V.I.S."); }
+        };
+        sp.Loaded += async (_, _) => await Reload();
+        Ui.Refresh(sp, Reload, "pc");
         return sp;
     }
 }

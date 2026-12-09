@@ -98,7 +98,7 @@ def style_switch(text: str) -> bool | None:
     return None
 
 
-MAX_TOOL_ROUNDS = 3     # tool call -> result -> answer, at most this many times per message
+MAX_TOOL_ROUNDS = 8     # tool call -> result -> next step; enough for "open X, type Y, save"
 MAX_TURNS = 16          # messages of recent history sent with each question
 RECENT_CHARS = 7000     # ...and at most this much text (long prompts cost seconds per reply)
 

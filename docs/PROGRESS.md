@@ -109,3 +109,11 @@
 - He waits for a 1.6 s pause (was 0.9 s) before taking the request; max request 15 s. New "hearing" state shown on the orb, hub, Assistant and Voice panel while you talk.
 - Fix: PC audio (Discord) capture failed with "Error 0x100000001" (COM set up twice); orb is now a mini arc reactor.
 - 185 tests green. Not yet tried with the real model: the new rude persona's tone.
+
+## 2026-12-09: Discord ear words-only, Friends removed, full PC control
+- Call ear: Silero VAD (from faster-whisper) so only voices count; game sound and music are ignored. It follows the default output device (headphones or speakers). There's a 10 s follow-up window, then standby, and his name is required again. A readout shows the device, the voice level and the lines heard (orb, hub, Assistant, Voice panel).
+- Friends (friend codes, ntfy relay) removed at the user's request. Its tables were empty and are dropped by migration 0007. The cryptography dependency is removed.
+- Full PC control (Settings > PC control, off by default, only the user can switch it, with a confirm dialog). It covers typing, keys, mouse click and scroll, screenshots, notes, any Start-menu app, focusing a window, and Discord messages via Ctrl+K. Guests in calls never get the tools. The emergency stop is the mouse in the top-left corner. Everything is audited.
+- Storage goes on D: (settings `files_dir` = D:\JARVIS Files, `code_dir` = D:\JARVIS Code).
+- Tool rounds per message raised from 3 to 8 for multi-step jobs.
+- Tests: 187 pass. The real keyboard, mouse and Discord sending were tested only through a fake desktop and still need a live check.

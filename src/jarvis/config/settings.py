@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     )
     max_concurrent_bots: int = Field(4, ge=1, le=32, validation_alias="JARVIS_MAX_CONCURRENT_BOTS")
     backup_dir: Path | None = Field(None, validation_alias="JARVIS_BACKUP_DIR")
+    # Everything JARVIS creates goes on D: (C: is kept for programs): code, notes, screenshots.
+    code_dir: Path = Field(Path(r"D:\JARVIS Code"), validation_alias="JARVIS_CODE_DIR")
+    files_dir: Path = Field(Path(r"D:\JARVIS Files"), validation_alias="JARVIS_FILES_DIR")
     max_concurrent_inference: int = Field(
         1, ge=1, le=4, validation_alias="JARVIS_MAX_CONCURRENT_INFERENCE"
     )

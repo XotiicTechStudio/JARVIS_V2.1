@@ -140,11 +140,6 @@ public partial class App : Application
         await Task.Delay(900);
         Snapshot.Save((FrameworkElement)orb.Content, orb.Width, orb.Height, "orb");
         orb.Close();
-        var fr = new ModuleWindow(Shell.Modules.First(m => m.Key == "friends"), 0) { Left = -30000, Top = -30000, Width = 900, Height = 640 };
-        fr.Show();
-        await Task.Delay(1500);
-        Snapshot.Save((FrameworkElement)fr.Content, fr.Width, fr.Height, "module-friends");
-        fr.Close();
         main.Close();
         Shutdown();
     }

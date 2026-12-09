@@ -50,7 +50,6 @@ public static class Shell
     {
         "home" => new HomeView(),
         "chat" => new ChatView(),
-        "friends" => new FriendsView(),
         "approvals" => new ApprovalsView(),
         "memory" => new MemoryView(),
         "activity" => new ActivityView(),
@@ -506,9 +505,6 @@ public sealed class DockWindow : Window
                 break;
             case "gamemode":
                 Say(data?["active"]?.GetValue<bool>() == true ? "Game mode: GPU freed for " + data?["app"] : "Game mode off: brain loading", 6);
-                break;
-            case "friends.message":
-                if (data?["author"]?.ToString() == "friend") Say("Message from " + data?["name"], 5);
                 break;
             case "presence":
                 var p = data?["state"]?.ToString();

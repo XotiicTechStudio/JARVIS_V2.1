@@ -25,11 +25,12 @@ from jarvis.models.ollama import OllamaClient
 from jarvis.models.router import ModelRouter
 from jarvis.security.audit import AuditLog, VerifyResult
 from jarvis.system.monitor import MetricsUpdated, SystemMonitor, pressure_reason
-from jarvis.tools import pc
+from jarvis.tools import control, pc
 from jarvis.tools.base import ToolBox
 
 log = logging.getLogger(__name__)
 TIMER_SOURCE = "tool:timer"
+FULL_CONTROL = "pc.full_control"  # only the user can switch it (engine method, user actor)
 
 
 @dataclass
@@ -141,6 +142,11 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
 
     timers = pc.Timers(timer_done)
     pc.install(toolbox, monitor, timers)
+
+    async def full_control() -> bool:
+        return bool(await prefs.get(FULL_CONTROL, False))
+
+    control.install(toolbox, full_control, settings.files_dir)
     chat = ChatService(db, models, audit, num_ctx=settings.num_ctx, memory=memory, tools=toolbox)
     step("monitor", "System monitor live")
     problems = (not check.ok) + (not st.ready)

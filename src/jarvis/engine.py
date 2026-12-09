@@ -29,9 +29,8 @@ from jarvis import MAKER, WEBSITE, __version__
 from jarvis.config.settings import load_settings
 from jarvis.core.actors import USER
 from jarvis.core.events import ApprovalDecided, ApprovalRequested
-from jarvis.core.notifications import Level, NotificationPosted
+from jarvis.core.notifications import NotificationPosted
 from jarvis.core.presence import PresenceChanged
-from jarvis.friends.relay import RelayError
 from jarvis.logging_setup import setup_logging
 from jarvis.models.router import KEEP_ALIVE
 from jarvis.services import Services, start_services, stop_services
@@ -109,8 +108,7 @@ def _int(params: dict[str, Any], key: str, default: int | None = None) -> int:
 CHANGES = frozenset({
     "chat.set_style", "chat.new", "chat.delete", "models.set", "models.set_fun",
     "models.refresh", "memory.add", "memory.delete", "voice.set", "game.set",
-    "approvals.decide", "notifications.read_all", "friends.me", "friends.auto",
-    "friends.forget",
+    "approvals.decide", "notifications.read_all", "pc.full_control",
 })
 
 
@@ -155,19 +153,8 @@ class Engine:
             "voice.stop": self.voice_stop,
             "voice.download": self.voice_download,
             "game.status": self.game_status,
+            "pc.full_control": self.full_control,
             "game.set": self.game_set,
-            "friends.list": self.friends_list,
-            "friends.me": self.friends_me,
-            "friends.code": self.friends_code,
-            "friends.join": self.friends_join,
-            "friends.remove": self.friends_remove,
-            "friends.messages": self.friends_messages,
-            "friends.send": self.friends_send,
-            "friends.talk": self.friends_talk,
-            "friends.stop": self.friends_stop,
-            "friends.auto": self.friends_auto,
-            "friends.memory": self.friends_memory,
-            "friends.forget": self.friends_forget,
         }
         from jarvis.voice.service import VoiceService
 
@@ -177,11 +164,6 @@ class Engine:
         from jarvis.system.gamemode import GameWatch
 
         self.game = GameWatch(self._on_game)
-        from jarvis.friends.service import FriendService
-
-        self.friends = FriendService(services.db, services.prefs, services.models, services.audit,
-                                     self._on_friend_event, num_ctx=services.chat.num_ctx,
-                                     brain=services.chat.brain)
         bus = services.bus
         self._unsub = [
             bus.subscribe(MetricsUpdated, self._on_metrics),
@@ -509,6 +491,19 @@ class Engine:
             log.info("game mode off: loading the brain again")
             await self.warm_brain()
 
+    async def full_control(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Full PC control (keyboard, mouse, screenshots, notes, any app, Discord messages).
+        Only the user flips it: JARVIS has no tool for this."""
+        from jarvis.services import FULL_CONTROL
+
+        if "on" in p:
+            on = p["on"]
+            if not isinstance(on, bool):
+                raise BadRequest("'on' must be true or false")
+            await self.s.prefs.set(FULL_CONTROL, on)
+            await self.s.audit.record(USER, "pc.full_control", "ok", {"on": on})
+        return {"on": bool(await self.s.prefs.get(FULL_CONTROL, False))}
+
     async def game_status(self, p: dict[str, Any]) -> dict[str, Any]:
         return {"enabled": self.game.enabled, "active": self.game.active, "app": self.game.app}
 
@@ -609,64 +604,7 @@ class Engine:
     async def memory_delete(self, p: dict[str, Any]) -> None:
         await self.s.memory.delete(USER, _int(p, "id"))
 
-    # --- friends ------------------------------------------------------------------------
-    def _on_friend_event(self, name: str, data: Any) -> None:
-        self.event(name, data)
-        if name == "friends.message" and getattr(data, "author", "") == "friend":
-            async def note() -> None:
-                await self.s.notifications.notify(
-                    Level.INFO, f"Message from {data.name}", data.text[:160], source="friends")
-            self.spawn(note())
-
-    async def friends_list(self, p: dict[str, Any]) -> dict[str, Any]:
-        return {"me": self.friends.my_name, "online": self.friends.online,
-                "friends": await self.friends.friends()}
-
-    async def friends_me(self, p: dict[str, Any]) -> dict[str, Any]:
-        return {"me": await self.friends.set_my_name(_str(p, "name", 60))}
-
-    async def friends_code(self, p: dict[str, Any]) -> dict[str, Any]:
-        f, code = await self.friends.create_code(_str(p, "name", 60))
-        return {"friend": f, "code": code}
-
-    async def friends_join(self, p: dict[str, Any]) -> Any:
-        return await self.friends.join(_str(p, "code", 80), _str(p, "name", 60))
-
-    async def friends_remove(self, p: dict[str, Any]) -> None:
-        await self.friends.remove(_int(p, "id"))
-
-    async def friends_messages(self, p: dict[str, Any]) -> Any:
-        return await self.friends.messages(_int(p, "id"))
-
-    async def friends_send(self, p: dict[str, Any]) -> Any:
-        ask = p.get("ask", "")
-        if not isinstance(ask, str):
-            raise BadRequest("'ask' must be text")
-        try:
-            return await self.friends.send(_int(p, "id"), _str(p, "text", 1000), ask)
-        except RelayError as exc:
-            raise BadRequest(str(exc)) from exc
-
-    async def friends_talk(self, p: dict[str, Any]) -> None:
-        await self.friends.talk(_int(p, "id"), _str(p, "topic", 200))
-
-    async def friends_stop(self, p: dict[str, Any]) -> None:
-        await self.friends.stop_talk(_int(p, "id"))
-
-    async def friends_auto(self, p: dict[str, Any]) -> Any:
-        on = p.get("on")
-        if not isinstance(on, bool):
-            raise BadRequest("'on' must be true or false")
-        return await self.friends.set_auto(_int(p, "id"), on)
-
-    async def friends_memory(self, p: dict[str, Any]) -> list[str]:
-        return await self.friends.memories(_int(p, "id"))
-
-    async def friends_forget(self, p: dict[str, Any]) -> None:
-        await self.friends.forget(_int(p, "id"))
-
     async def close(self) -> None:
-        await self.friends.stop()
         await self.game.stop()
         await self.voice.stop()
         for unsub in self._unsub:
@@ -701,10 +639,6 @@ async def serve(stdin: IO[str], stdout: IO[str]) -> int:
     await engine.voice.start()
     engine.game.enabled = engine.voice.prefs().game_mode
     engine.game.start()
-    try:
-        await engine.friends.start()
-    except Exception:  # friends are optional: never block start-up
-        log.exception("friends could not start")
     engine.spawn(engine.warm_brain())
     if not os.environ.get("JARVIS_QUIET"):
         engine.spawn(engine.welcome())
