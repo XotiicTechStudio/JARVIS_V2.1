@@ -232,12 +232,25 @@ public sealed class ChatView : UserControl
         _ = LoadConversations();
     }
 
+    /// <summary>What a tool call looks like in the thread while it runs.</summary>
+    public static string ToolLabel(string? tool) => tool switch
+    {
+        "open_app" => "Opening the app", "open_website" => "Opening the website", "web_search" => "Searching the web",
+        "set_volume" => "Changing the volume", "media_control" => "Media controls", "set_timer" => "Setting a timer",
+        "get_time" => "Checking the time", "system_status" => "Reading system status", "lock_pc" => "Locking the PC",
+        "power" => "Waiting for your approval", "cancel_shutdown" => "Cancelling the shutdown", _ => "Working",
+    };
+
     private void OnEvent(string name, JsonNode? data)
     {
         if (!name.StartsWith("chat.") || _streaming is null) return;
         if (data?["request"] is not JsonValue v || !v.TryGetValue<long>(out var rid) || rid != _streamId) return;
         switch (name)
         {
+            case "chat.tool" when data["state"]?.ToString() == "running":
+                _streaming.Text = (_streaming.Text == "…" ? "" : _streaming.Text) + "[" + ToolLabel(data["tool"]?.ToString()) + "…]" + Environment.NewLine;
+                ScrollDown();
+                break;
             case "chat.chunk":
                 _streaming.Text = (_streaming.Text == "…" ? "" : _streaming.Text) + data["text"];
                 ScrollDown();

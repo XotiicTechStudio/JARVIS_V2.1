@@ -81,3 +81,12 @@
 ## 2026-12-08: living arc reactor + always a way back
 - The box dock is gone: JARVIS on the desktop is a round, see-through arc reactor (clicks pass through around it). It breathes while listening, flashes on "Jarvis", spins up while thinking, pulses while speaking, dims red when the engine is down, and shows short captions (Yes, sir? / what it heard). Click: the modules fan out in a glowing ring; drag: move it (remembered).
 - Bring him back: tray icon by the clock (click = show reactor; menu: modules, chat, assistant, settings, exit); closing the reactor hides it to the tray; launching JARVIS again just shows the reactor (single instance); desktop shortcut with a reactor icon (data\jarvis.ico).
+
+## 2026-12-08: PC tools (first set)
+- JARVIS can now act, from chat and voice, through tools that all pass the permission manager and are audited as system:jarvis:
+  - run at once: open_app (fixed list: Chrome, Edge, Firefox, Notepad, Calculator, File Explorer, Paint, Task Manager, Settings, Spotify, Discord, Steam, VS Code, Roblox Studio, Blender, OBS, GitHub Desktop), open_website (http/https with a real host only), web_search (opens Google), set_volume, media_control, set_timer (rings with a notification + spoken), get_time, system_status, lock_pc, cancel_shutdown.
+  - need the user's click in Approvals: power (sleep/restart/shutdown; 60 s grace). The Approvals module pops open and JARVIS says it is waiting; JARVIS can't approve its own requests (tested).
+  - not possible: deleting files, installing, running other programs, reading pages/screen.
+- Chat loop: model -> tool call -> permission check -> result -> answer (max 3 rounds); falls back to no tools if a model can't use them. Chat shows "[Opening the app…]" while a tool runs. The persona's ability list is generated from the real tools.
+- Reference: the old projects' pc_control/app_launcher ideas, rebuilt with an allow-list and permissions.
+- 172 tests green (FakeOS, nothing opened for real). Live model check pending: the user was gaming (GPU 100%), so it was paused.

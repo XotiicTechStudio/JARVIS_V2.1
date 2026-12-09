@@ -25,8 +25,11 @@ from jarvis.models.ollama import OllamaClient
 from jarvis.models.router import ModelRouter
 from jarvis.security.audit import AuditLog, VerifyResult
 from jarvis.system.monitor import MetricsUpdated, SystemMonitor, pressure_reason
+from jarvis.tools import pc
+from jarvis.tools.base import ToolBox
 
 log = logging.getLogger(__name__)
+TIMER_SOURCE = "tool:timer"
 
 
 @dataclass
@@ -45,6 +48,8 @@ class Services:
     models: ModelRouter
     chat: ChatService
     memory: MemoryService
+    tools: ToolBox | None = None
+    timers: pc.Timers | None = None
 
 
 Progress = Callable[[str, str, bool], None]
@@ -126,20 +131,29 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     remembered = await memory.count()
     step("memory", f"Memory loaded ({remembered} notes)")
     step("agents", "Agent network: no agents yet (M6)")
-    chat = ChatService(db, models, audit, num_ctx=settings.num_ctx, memory=memory)
     monitor = SystemMonitor(bus, presence, interval=settings.metrics_interval)
     await monitor.tick()  # first real reading before the window opens
     monitor.start()
+    toolbox = ToolBox(permissions)
+
+    async def timer_done(label: str) -> None:
+        await notifications.notify(Level.INFO, "Timer done", label, source=TIMER_SOURCE)
+
+    timers = pc.Timers(timer_done)
+    pc.install(toolbox, monitor, timers)
+    chat = ChatService(db, models, audit, num_ctx=settings.num_ctx, memory=memory, tools=toolbox)
     step("monitor", "System monitor live")
     problems = (not check.ok) + (not st.ready)
     step("health", "Health checks passed" if not problems
          else f"Health checks: {problems} warning{'s' if problems > 1 else ''}", not problems)
     return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor,
-                    notifications, prefs, models, chat, memory)
+                    notifications, prefs, models, chat, memory, toolbox, timers)
 
 
 async def stop_services(services: Services) -> None:
     try:
+        if services.timers is not None:
+            services.timers.cancel_all()
         await services.monitor.stop()
         await services.models.stop()
         await services.audit.record(SYSTEM, "app.stop", "info")

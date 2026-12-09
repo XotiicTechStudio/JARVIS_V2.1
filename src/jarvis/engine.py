@@ -206,11 +206,18 @@ class Engine:
         self.event("presence", {"state": e.state, "reason": e.reason})
 
     async def _on_notification(self, e: NotificationPosted) -> None:
+        if e.source == "tool:timer":  # timers ring out loud as well
+            self.spawn(self._say(f"Sir, your timer is done: {e.body}."))
         self.event("notification", {"id": e.notification_id, "level": e.level,
                                     "title": e.title, "body": e.body, "source": e.source})
 
     async def _on_approval(self, e: ApprovalRequested | ApprovalDecided) -> None:
         self.event("approvals", {"pending": len(await self.s.approvals.pending())})
+        if isinstance(e, ApprovalRequested):
+            # the tool waits for the user's click: open Approvals and say so right away
+            self.event("approval.needed", {"id": e.approval_id, "summary": e.summary,
+                                           "risk": e.risk, "requester": e.requester})
+            self.spawn(self._say(f"{e.summary} needs your approval, sir. It's in Approvals."))
 
     # --- methods ------------------------------------------------------------------------
     async def welcome(self) -> None:
@@ -400,6 +407,8 @@ class Engine:
                 self.spawn(self._speak_queue(speak))
             try:
                 async for chunk in self.s.chat.send(cid, text):
+                    if chunk.extra.get("tool"):
+                        self.event("chat.tool", {"request": rid, **chunk.extra})
                     if chunk.content:
                         self.event("chat.chunk", {"request": rid, "text": chunk.content})
                         if speak is not None:
@@ -421,6 +430,8 @@ class Engine:
         if self._voice_cid is None:
             self._voice_cid = await self.s.chat.new_conversation()
         async for chunk in self.s.chat.send(self._voice_cid, text):
+            if chunk.extra.get("tool"):
+                self.event("voice.tool", {"conversation_id": self._voice_cid, **chunk.extra})
             if chunk.content:
                 self.event("voice.chunk", {"conversation_id": self._voice_cid,
                                            "text": chunk.content})

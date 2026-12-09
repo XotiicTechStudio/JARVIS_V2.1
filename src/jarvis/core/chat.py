@@ -22,12 +22,13 @@ from jarvis.core.actors import USER, Actor
 from jarvis.core.approvals import NotAllowed
 from jarvis.core.clock import utcnow
 from jarvis.core.memory import MemoryService, parse_remember, prompt_block
-from jarvis.core.persona import system_prompt
+from jarvis.core.persona import NO_TOOLS, system_prompt
 from jarvis.db.database import Database
 from jarvis.db.models import Conversation, Message
-from jarvis.models.ollama import ChatChunk, OllamaError
+from jarvis.models.ollama import ChatChunk, OllamaError, ToolCall
 from jarvis.models.router import ModelRouter
 from jarvis.security.audit import AuditLog
+from jarvis.tools.base import ToolBox
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +80,7 @@ def fit_history(history: list[MessageView], budget_chars: int) -> list[MessageVi
     return list(reversed(kept))
 
 
+MAX_TOOL_ROUNDS = 3     # tool call -> result -> answer, at most this many times per message
 MAX_TURNS = 16          # messages of recent history sent with each question
 RECENT_CHARS = 7000     # ...and at most this much text (long prompts cost seconds per reply)
 
@@ -149,8 +151,10 @@ def parse_facts(reply: str) -> list[str]:
 
 class ChatService:
     def __init__(self, db: Database, router: ModelRouter, audit: AuditLog,
-                 num_ctx: int = 8192, memory: MemoryService | None = None) -> None:
+                 num_ctx: int = 8192, memory: MemoryService | None = None,
+                 tools: ToolBox | None = None) -> None:
         self.db, self.router, self.audit = db, router, audit
+        self.tools = tools
         self.memory = memory
         self.num_ctx = num_ctx
         # Rough budget: ~3 characters per token, keeping room for the system prompt and reply.
@@ -255,7 +259,8 @@ class ChatService:
         msgs: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt(
                 model or self.router.model, extra=extra, unfiltered=style["unfiltered"],
-                funny=style["funny"])}]
+                funny=style["funny"],
+                abilities=self.tools.abilities() if self.tools and self.tools.tools else NO_TOOLS)}]
         msgs += [{"role": m.role, "content": m.content} for m in history]
         return msgs
 
@@ -282,13 +287,35 @@ class ChatService:
         messages = await self.build_messages(conversation_id, model, query=text, note=note)
         parts: list[str] = []
         status, tokens, tps = "stopped", None, None
+        schemas = self.tools.schemas() if self.tools and self.tools.tools else None
         try:
-            async for chunk in self.router.chat(messages, model=model,
-                                                options={"num_ctx": self.num_ctx}):
-                parts.append(chunk.content)
-                if chunk.done:
-                    status, tokens, tps = "ok", chunk.eval_tokens, chunk.tokens_per_second
-                yield chunk
+            for _ in range(MAX_TOOL_ROUNDS + 1):
+                calls: list[ToolCall] = []
+                said: list[str] = []
+                try:
+                    async for chunk in self.router.chat(messages, model=model, tools=schemas,
+                                                        options={"num_ctx": self.num_ctx}):
+                        calls.extend(chunk.tool_calls)
+                        parts.append(chunk.content)
+                        said.append(chunk.content)
+                        if chunk.done:
+                            status, tokens, tps = "ok", chunk.eval_tokens, chunk.tokens_per_second
+                        yield chunk
+                except OllamaError as e:
+                    if schemas and "support tools" in str(e) and not "".join(parts):
+                        schemas = None  # this model can't use tools: answer without them
+                        continue
+                    raise
+                if not calls or self.tools is None:
+                    break
+                status = "stopped"
+                messages.append({"role": "assistant", "content": "".join(said), "tool_calls": [
+                    {"function": {"name": c.name, "arguments": c.arguments}} for c in calls]})
+                for c in calls[:4]:
+                    yield ChatChunk(extra={"tool": c.name, "state": "running"})
+                    result = await self.tools.call(c.name, c.arguments)
+                    yield ChatChunk(extra={"tool": c.name, "state": "done", "result": result})
+                    messages.append({"role": "tool", "content": result, "tool_name": c.name})
         except OllamaError as e:
             status = "error"
             parts.append(f"\n\n[{e}]" if parts else f"[{e}]")

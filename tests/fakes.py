@@ -30,13 +30,16 @@ def fake_ollama(chat_lines=None, fail=False):
             body = json.loads(req.content)
             if body["model"] == "missing":
                 return httpx.Response(404, json={"error": "model 'missing' not found"})
-            lines = chat_lines or [
-                {"message": {"content": "JARVIS "}, "done": False},
-                {"message": {"content": "online."}, "done": False},
-                {"message": {"content": ""}, "done": True, "done_reason": "stop",
-                 "eval_count": 40, "eval_duration": 1_000_000_000,
-                 "prompt_eval_count": 12},
-            ]
+            if callable(chat_lines):
+                lines = chat_lines(body)
+            else:
+                lines = chat_lines or [
+                    {"message": {"content": "JARVIS "}, "done": False},
+                    {"message": {"content": "online."}, "done": False},
+                    {"message": {"content": ""}, "done": True, "done_reason": "stop",
+                     "eval_count": 40, "eval_duration": 1_000_000_000,
+                     "prompt_eval_count": 12},
+                ]
             return httpx.Response(200, text="\n".join(json.dumps(x) for x in lines) + "\n")
         return httpx.Response(404, json={"error": "not found"})
 
