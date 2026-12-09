@@ -31,3 +31,10 @@
 - D2: see-through boot screen driven by the real start-up steps; sounds: CC0 Kenney sci-fi/interface picks (licences in assets/sounds/kenney) + built-in synthesised ones; Settings > Startup & sounds (per-sound on/off, choice with preview, volume, reduced motion, boot on/off); data/sounds overrides.
 - Model setup lists the whole Ollama library (snapshot + update), multi-GPU, plan for another PC/server.
 - 121 tests, ruff, mypy green; real launches clean.
+
+## 2026-12-08: D4 desktop JARVIS (part 1)
+- Floating see-through reactor on the desktop (ui/desktop/pet.py): drag anywhere (stays on a monitor, position saved), click for the assistant bubble (streamed chat through ChatService, quick links into the app), right-click menu: always on top, size S/M/L, hide, quit. Colour/spin follow JARVIS's real presence state.
+- Tray: "Desktop JARVIS" toggle. While the pet is shown, closing the main window hides it instead of quitting.
+- Reactor painting shared with the boot screen (ui/reactor_paint.py).
+- 127 tests, ruff, mypy green; live launch checked (pet visible bottom-right over other windows).
+- Next: global hotkey (quick command bar), System Overview widget, more widgets.

@@ -5,7 +5,6 @@ and a fade into the app. Click or Esc speeds it up; reduced motion keeps it calm
 from __future__ import annotations
 
 import asyncio
-import math
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,6 +26,7 @@ from PySide6.QtWidgets import QWidget
 
 from jarvis import MAKER, WEBSITE, __version__
 from jarvis.ui import theme
+from jarvis.ui.reactor_paint import paint_reactor
 from jarvis.ui.sounds import Sound, path_for
 from jarvis.ui.uiprefs import UiPrefs
 
@@ -189,69 +189,12 @@ class BootScreen(QWidget):
         glow.setColorAt(0, QColor(31, 120, 240, round(80 * power * k)))
         glow.setColorAt(1, QColor(31, 120, 240, 0))
         p.fillRect(self.rect(), glow)
-        self._reactor(p, cx, cy, t, power, calm)
+        paint_reactor(p, cx, cy, 1.0, t, power, self.shown_progress, calm)
         self._title(p, w, t, calm)
         self._checklist(p, w, t, calm)
         self._progress(p, w)
         self._footer(p, w, h)
         p.end()
-
-    def _reactor(self, p: QPainter, cx: float, cy: float, t: float, power: float,
-                 calm: bool) -> None:
-        spin = 0.0 if calm else t
-        accent = QColor(theme.ACCENT)
-
-        def col(alpha: float) -> QColor:
-            c = QColor(accent)
-            c.setAlphaF(max(0.0, min(1.0, alpha * power)))
-            return c
-
-        # outer tick ring
-        for i in range(90):
-            a = math.radians(i * 4 + spin * 6)
-            r1, r2 = (150, 160) if i % 5 == 0 else (153, 158)
-            p.setPen(QPen(col(0.55 if i % 5 == 0 else 0.25), 1.3))
-            p.drawLine(QPointF(cx + r1 * math.cos(a), cy + r1 * math.sin(a)),
-                       QPointF(cx + r2 * math.cos(a), cy + r2 * math.sin(a)))
-        # progress arc
-        prog = QPen(col(0.95), 2.4)
-        prog.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(prog)
-        p.drawArc(QRectF(cx - 142, cy - 142, 284, 284), 90 * 16,
-                  -round(self.shown_progress * 360 * 16))
-        # segmented arcs, counter-rotating
-        seg = QPen(col(0.85), 5)
-        seg.setCapStyle(Qt.PenCapStyle.FlatCap)
-        p.setPen(seg)
-        for k in range(3):
-            start = k * 120 - spin * 14
-            p.drawArc(QRectF(cx - 124, cy - 124, 248, 248), round(start * 16), 62 * 16)
-        # dashed ring
-        dash = QPen(col(0.5), 1.2)
-        dash.setDashPattern([4, 5])
-        p.setPen(dash)
-        p.drawEllipse(QPointF(cx, cy), 100, 100)
-        # coils
-        p.setPen(QPen(col(0.9), 1.6))
-        for i in range(10):
-            a = i * 36 + spin * 9
-            p.save()
-            p.translate(cx, cy)
-            p.rotate(a)
-            p.drawRoundedRect(QRectF(66, -7, 16, 14), 2, 2)
-            p.restore()
-        # core
-        pulse = 1.0 if calm else 0.88 + 0.12 * math.sin(t * 2.4)
-        core = QRadialGradient(QPointF(cx, cy), 46)
-        core.setColorAt(0.0, QColor(255, 255, 255, round(235 * power)))
-        core.setColorAt(0.35, QColor(140, 225, 255, round(200 * power * pulse)))
-        core.setColorAt(1.0, QColor(31, 120, 240, 0))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(core)
-        p.drawEllipse(QPointF(cx, cy), 46, 46)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(col(0.9), 1.5))
-        p.drawEllipse(QPointF(cx, cy), 30, 30)
 
     def _title(self, p: QPainter, w: int, t: float, calm: bool) -> None:
         k = 1.0 if calm else ease((t - 0.5) / 1.0)

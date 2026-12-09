@@ -15,6 +15,7 @@ from jarvis.services import Services, start_services, stop_services
 from jarvis.ui import uiprefs
 from jarvis.ui.asyncutil import cancel_all
 from jarvis.ui.boot import BootScreen
+from jarvis.ui.desktop.pet import DesktopPet
 from jarvis.ui.main_window import MainWindow
 from jarvis.ui.pages.registry import page_factories
 from jarvis.ui.theme import apply_theme
@@ -71,18 +72,51 @@ async def boot_and_start(settings: Settings, boot: BootScreen | None) -> Service
     return services
 
 
+def start_pet(app: QApplication, services: Services, window: MainWindow,
+              tray: Tray) -> DesktopPet:
+    """The floating desktop JARVIS. While it is on screen, closing the main window only hides
+    it (quit from the pet's or tray's menu); without it, closing the window quits as before."""
+    path = services.settings.data_dir / "ui.json"
+    prefs = uiprefs.load(path)
+
+    def open_app(section: str) -> None:
+        window.showNormal()
+        window.raise_()
+        window.activateWindow()
+        window.show_section(section)
+
+    pet = DesktopPet(services, prefs, path, open_app, app.quit)
+
+    def set_visible(on: bool) -> None:
+        if on != pet.isVisible():
+            pet.show_pet() if on else pet.hide_pet()
+
+    def visibility(on: bool) -> None:
+        app.setQuitOnLastWindowClosed(not on)
+        tray.actions_["pet"].setChecked(on)
+
+    pet.on_visibility = visibility
+
+    if prefs.pet_enabled:
+        pet.show()
+    app.setQuitOnLastWindowClosed(not prefs.pet_enabled)
+    tray.attach_pet(prefs.pet_enabled, set_visible)
+    return pet
+
+
 async def run_ui(app: QApplication, services: Services) -> None:
     """Build and show the window inside the running loop (so every page's first data load
     starts as a normal task), then wait until the app quits."""
     window = MainWindow(services, page_factories())
     window.show()
-    app.setQuitOnLastWindowClosed(True)
     tray = Tray(window, services.bus, services.settings.toast_level, window.show_section)
     tray.show()
+    pet = start_pet(app, services, window, tray)
     closed = asyncio.Event()
     app.aboutToQuit.connect(closed.set)
     await closed.wait()
     tray.hide()
+    pet.close()
     await cancel_all()
 
 

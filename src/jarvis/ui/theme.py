@@ -133,6 +133,10 @@ def stylesheet() -> str:
     QPushButton#primary:hover {{ background: #3b8cff; }}
     QPushButton#primary:disabled {{ color: {MUTED}; background: {SURFACE_2};
         border-color: {BORDER}; }}
+    QPushButton#chipButton {{ font-size: 9pt; padding: 4px 10px; border-radius: 12px;
+        color: {TEXT_2}; background: {SURFACE_2}; }}
+    QPushButton#chipButton:hover {{ color: {TEXT}; border-color: {ACCENT}; }}
+    QLabel#bubbleReply {{ color: {TEXT}; font-size: 10.5pt; padding: 2px; }}
     QPushButton#danger {{ color: {DANGER}; border-color: rgba(240,89,108,0.45); }}
     QPushButton#danger:hover {{ background: rgba(240,89,108,0.12); }}
 

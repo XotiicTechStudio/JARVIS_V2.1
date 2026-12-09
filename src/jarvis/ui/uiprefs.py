@@ -22,9 +22,15 @@ class UiPrefs:
     power_choice: str = "jarvis"  # see ui/sounds.py CHOICES
     tick_choice: str = "select"
     ready_choice: str = "warm"
+    pet_enabled: bool = True      # the floating desktop JARVIS
+    pet_on_top: bool = True
+    pet_size: int = 150           # px, 90-260
+    pet_x: int = -1               # -1 = not placed yet (bottom-right of the main screen)
+    pet_y: int = -1
 
     def clamp(self) -> UiPrefs:
         self.volume = max(0, min(100, int(self.volume)))
+        self.pet_size = max(90, min(260, int(self.pet_size)))
         return self
 
 

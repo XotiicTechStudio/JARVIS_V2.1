@@ -61,6 +61,7 @@ class Tray(QSystemTrayIcon):
         self.actions_ = {
             "open": QAction("Open JARVIS", menu),
             "approvals": QAction("Approvals", menu),
+            "pet": QAction("Desktop JARVIS", menu),
             "quit": QAction("Quit JARVIS", menu),
         }
         self.actions_["open"].triggered.connect(self.show_window)
@@ -69,6 +70,9 @@ class Tray(QSystemTrayIcon):
         self.actions_["quit"].triggered.connect(QApplication.quit)
         menu.addAction(self.actions_["open"])
         menu.addAction(self.actions_["approvals"])
+        self.actions_["pet"].setCheckable(True)
+        self.actions_["pet"].setVisible(False)  # shown once a pet is attached
+        menu.addAction(self.actions_["pet"])
         menu.addSeparator()
         menu.addAction(self.actions_["quit"])
         self.setContextMenu(menu)
@@ -76,6 +80,12 @@ class Tray(QSystemTrayIcon):
         self.messageClicked.connect(self.show_window)
         if bus is not None:
             bus.subscribe(NotificationPosted, self._on_notification)
+
+    def attach_pet(self, visible: bool, toggle: Callable[[bool], None]) -> None:
+        act = self.actions_["pet"]
+        act.setChecked(visible)
+        act.setVisible(True)
+        act.toggled.connect(toggle)
 
     def _activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
