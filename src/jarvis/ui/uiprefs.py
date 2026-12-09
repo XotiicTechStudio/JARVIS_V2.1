@@ -1,0 +1,51 @@
+"""Look-and-feel preferences kept in data/ui.json, so the boot screen can read them before
+the database opens. Every value is validated; a broken file falls back to defaults."""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class UiPrefs:
+    boot_enabled: bool = True
+    boot_sound: bool = True      # power-on swell
+    step_sound: bool = False     # soft tick per finished step (off: can feel repetitive)
+    ready_sound: bool = True     # chime when ready
+    volume: int = 60             # 0-100
+    reduced_motion: bool = False
+
+    def clamp(self) -> UiPrefs:
+        self.volume = max(0, min(100, int(self.volume)))
+        return self
+
+
+def load(path: Path) -> UiPrefs:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return UiPrefs()
+    except (OSError, ValueError):
+        log.warning("ui prefs unreadable at %s; using defaults", path)
+        return UiPrefs()
+    prefs = UiPrefs()
+    if isinstance(raw, dict):
+        for f in fields(UiPrefs):
+            value = raw.get(f.name)
+            if isinstance(value, bool) and f.type in ("bool", bool):
+                setattr(prefs, f.name, value)
+            elif isinstance(value, int) and not isinstance(value, bool) and f.type in ("int", int):
+                setattr(prefs, f.name, value)
+    return prefs.clamp()
+
+
+def save(path: Path, prefs: UiPrefs) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(asdict(prefs.clamp()), indent=2), encoding="utf-8")
+    tmp.replace(path)

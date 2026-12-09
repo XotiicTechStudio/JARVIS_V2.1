@@ -10,9 +10,11 @@ import qasync
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from jarvis import __version__
-from jarvis.config.settings import load_settings
+from jarvis.config.settings import Settings, load_settings
 from jarvis.services import Services, start_services, stop_services
+from jarvis.ui import uiprefs
 from jarvis.ui.asyncutil import cancel_all
+from jarvis.ui.boot import BootScreen
 from jarvis.ui.main_window import MainWindow
 from jarvis.ui.pages.registry import page_factories
 from jarvis.ui.theme import apply_theme
@@ -37,11 +39,16 @@ def main() -> int:
     loop = qasync.QEventLoop(app)
     asyncio.set_event_loop(loop)
 
+    settings = load_settings()
+    prefs = uiprefs.load(settings.data_dir / "ui.json")
+    boot = BootScreen(prefs, settings.data_dir / "sounds") if prefs.boot_enabled else None
     with loop:
         try:
-            services: Services = loop.run_until_complete(start_services(load_settings()))
+            services: Services = loop.run_until_complete(boot_and_start(settings, boot))
         except Exception as exc:
             log.exception("start-up failed")
+            if boot is not None:
+                boot.close()
             QMessageBox.critical(None, "JARVIS could not start", f"{type(exc).__name__}: {exc}")
             return 1
 
@@ -50,11 +57,26 @@ def main() -> int:
     return 0
 
 
+async def boot_and_start(settings: Settings, boot: BootScreen | None) -> Services:
+    """Show the boot screen (if enabled) while the real start-up runs, then fade it out."""
+    if boot is None:
+        return await start_services(settings)
+    app = QApplication.instance()
+    if isinstance(app, QApplication):
+        app.setQuitOnLastWindowClosed(False)  # restored once the main window is up
+    boot.start()
+    await asyncio.sleep(0.05)  # let the first frame paint before start-up work begins
+    services = await start_services(settings, progress=boot.step)
+    await boot.finish()
+    return services
+
+
 async def run_ui(app: QApplication, services: Services) -> None:
     """Build and show the window inside the running loop (so every page's first data load
     starts as a normal task), then wait until the app quits."""
     window = MainWindow(services, page_factories())
     window.show()
+    app.setQuitOnLastWindowClosed(True)
     tray = Tray(window, services.bus, services.settings.toast_level, window.show_section)
     tray.show()
     closed = asyncio.Event()

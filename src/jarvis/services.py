@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from jarvis import __version__
@@ -46,7 +47,20 @@ class Services:
     memory: MemoryService
 
 
-async def start_services(settings: Settings) -> Services:
+Progress = Callable[[str, str, bool], None]
+
+
+async def start_services(settings: Settings, progress: Progress | None = None) -> Services:
+    """Start everything. `progress(step, text, ok)` is told as each real step finishes (the
+    boot screen shows it); it never changes what start-up does."""
+
+    def step(key: str, text: str, ok: bool = True) -> None:
+        if progress is not None:
+            try:
+                progress(key, text, ok)
+            except Exception:  # a display problem must never stop start-up
+                log.exception("start-up progress callback failed")
+
     setup_logging(settings.log_dir, settings.log_level)
     log.info("JARVIS %s starting (data: %s)", __version__, settings.data_dir)
     db = Database(settings.db_path)
@@ -57,7 +71,10 @@ async def start_services(settings: Settings) -> Services:
     permissions = PermissionManager(db, audit, approvals)
     await permissions.load()
     expired = await approvals.expire_orphans()
+    step("core", "Core systems online")
     check = await audit.verify()
+    step("audit", f"Audit chain verified ({check.entries} entries)" if check.ok
+         else f"Audit chain broken at entry {check.first_bad_id}", check.ok)
     if not check.ok:
         log.error("AUDIT LOG CHAIN BROKEN at entry %s: the log was edited outside JARVIS",
                   check.first_bad_id)
@@ -102,11 +119,21 @@ async def start_services(settings: Settings) -> Services:
                          max_concurrent=settings.max_concurrent_inference)
     await models.load()  # never fails start-up: an offline Ollama is shown as a status
     models.start()
+    st = models.status
+    step("ai", f"AI model {st.model} connected" if st.ready
+         else f"AI model: {st.error or 'Ollama offline'}", st.ready)
     memory = MemoryService(db, audit)
+    remembered = await memory.count()
+    step("memory", f"Memory loaded ({remembered} notes)")
+    step("agents", "Agent network: no agents yet (M6)")
     chat = ChatService(db, models, audit, num_ctx=settings.num_ctx, memory=memory)
     monitor = SystemMonitor(bus, presence, interval=settings.metrics_interval)
     await monitor.tick()  # first real reading before the window opens
     monitor.start()
+    step("monitor", "System monitor live")
+    problems = (not check.ok) + (not st.ready)
+    step("health", "Health checks passed" if not problems
+         else f"Health checks: {problems} warning{'s' if problems > 1 else ''}", not problems)
     return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor,
                     notifications, prefs, models, chat, memory)
 

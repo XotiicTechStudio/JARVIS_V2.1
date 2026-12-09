@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from jarvis.core.actors import Actor
@@ -142,6 +142,9 @@ class MemoryService:
 
         if await self.db.write(tx):
             await self.audit.record(actor, "memory.delete", "ok", {"id": memory_id})
+
+    async def count(self) -> int:
+        return await self.db.read(lambda s: s.scalar(select(func.count(Memory.id))) or 0)
 
     async def search(self, query: str = "", limit: int = 200) -> list[MemoryView]:
         """All memories (pinned first, newest first), or keyword matches best first."""
