@@ -34,6 +34,26 @@ Small steps, each one testable. Tick them off only when done **and tested**. You
 - [x] 4.3 Memory: long-term notes (fact/preference/person/note), FTS5 keyword search, pinning, "remember that …" in chat, Memory page. Later: meaning search (sqlite-vec + embedding model, needs disk space), export/import, agent namespaces (M6).
 - [ ] 4.4 Tool registry + first safe tools, incl. `ui.presence_mode` (SAFE) so "Jarvis, switch to human form" / "back to reactor" plays the transformation (system info, time, file search read-only, app launch with approval). Port the best of the old tools.
 
+## M4D. Product design + desktop companion (user spec, 2026-12-08)
+Spec: "no AI-generated look": solid dark surfaces, real typography and spacing, professional icons,
+restrained blue/cyan, subtle shadows, intentional animation only. Reference image from the user
+(main window with icon nav, assistant mini-window, setup guide, overview widget). Only real data is
+shown (no made-up J-COINS, agent states or metrics). No movie art or movie audio: own reactor art,
+original synthesized sounds.
+- [ ] D1 Design system v2: tokens (surfaces, type scale, 4/8 px spacing, radii, shadows), custom
+  line-icon set drawn in code, restyle every page and the nav; reduced-motion setting.
+- [ ] D2 Startup sequence: frameless boot screen, reactor power-on, a checklist driven by the REAL
+  start-up steps (database, audit check, Ollama + model, memory, agents, health checks), original
+  sounds (power-on, ready) with per-sound switches, volume, mute; spoken welcome once voice (M5) lands.
+- [ ] D3 First-run setup guide + Getting Started: Python/Ollama check, model pick (Setup & Scan),
+  voice + wake word + mic/speaker test (after M5), agent permissions, appearance, startup behaviour,
+  data/memory folders, diagnostics. Checklist reopenable from Help. No hand-editing files.
+- [ ] D4 Desktop companion: floating reactor + assistant mini-window, quick-access command bar with a
+  global hotkey, always-on-top option, minimise to tray, desktop widgets (system overview,
+  notifications) that expand/collapse, saved layouts per monitor, multi-monitor.
+- [ ] D5 PC tools through the permission system (after 4.4): inspect/switch windows, launch apps,
+  files, browser, screenshots, system functions, approved automations. Risky actions still ask.
+
 ## M5. Voice
 - [ ] 5.1 Audio manager + Piper TTS (pyttsx3 fallback), interruptible.
 - [ ] 5.2 faster-whisper STT + push-to-talk.
