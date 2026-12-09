@@ -295,3 +295,14 @@ async def test_discord_activity_feed_memory_only(services):
     await e._forget_discord()
     r = await e.discord_activity({})
     assert r == {"items": [], "counts": {}}
+
+
+async def test_discord_test_mode_pauses_mic(services):
+    e, out = make(services)
+    r = await e.discord_test_mode({"on": True})
+    assert r["test_mode"] is True and e.voice.mic_paused_in_call
+    e.voice.bot_in_call = True
+    e.voice._loop = None
+    e.voice._heard_from_thread("jarvis hello")  # ignored, no error
+    await e.discord_test_mode({"on": False})
+    assert not e.voice.mic_paused_in_call

@@ -73,6 +73,7 @@ class JarvisBot:
         self.set_mode: Callable[[str], Awaitable[str]] | None = None
         self.set_model: Callable[[str, str], Awaitable[str]] | None = None
         self.icons: dict[str, Any] = {}  # the panel's app-emoji icons
+        self.hear_owner = False  # test mode: hear you in the call too (your PC mic waits)
         self.ear = CallEar(transcribe, self._request_from_thread, self._called_from_thread)
         self.client: Any = None
         self.vc: Any = None
@@ -93,7 +94,8 @@ class JarvisBot:
                 "people": [m.display_name for m in getattr(ch, "members", [])
                            if not m.bot and m.id != self.owner_id] if ch is not None else [],
                 "heard": [f"{n}: {t}" for n, t in self.ear.heard],
-                "decrypted": dave.stats["ok"], "decrypt_failed": dave.stats["fail"]}
+                "decrypted": dave.stats["ok"], "decrypt_failed": dave.stats["fail"],
+                "test_mode": self.hear_owner}
 
     def _set(self, state: str, error: str = "") -> None:
         self.state, self.error = state, error
@@ -123,7 +125,9 @@ class JarvisBot:
                 return False
 
             def write(self, user: Any, data: Any) -> None:
-                if user is None or getattr(user, "bot", False) or user.id == bot.owner_id:
+                if user is None or getattr(user, "bot", False):
+                    return
+                if user.id == bot.owner_id and not bot.hear_owner:
                     return
                 bot.ear.feed(user.id, getattr(user, "display_name", str(user)), data.pcm)
 

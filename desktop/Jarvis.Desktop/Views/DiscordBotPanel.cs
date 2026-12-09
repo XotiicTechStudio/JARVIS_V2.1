@@ -28,6 +28,7 @@ public sealed class DiscordBotPanel : StackPanel
     private readonly TextBox _friendId = Ui.Input("AI friend's bot ID (numbers)", 21);
     private readonly TextBox _friendName = Ui.Input("AI friend's name, e.g. Friday", 40);
     private readonly TextBlock _friendNote = Ui.Text("", "Small", 11.5, "Muted", wrap: true);
+    private readonly CheckBox _test = new() { Content = "Test mode: the bot hears me too (my PC mic waits while the bot is in a call)", Margin = new Thickness(0, 10, 0, 0) };
 
     public DiscordBotPanel()
     {
@@ -64,6 +65,13 @@ public sealed class DiscordBotPanel : StackPanel
         wipe.Margin = new Thickness(8, 0, 0, 0);
         Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 4), Children = { save, remove, wipe } });
         Children.Add(_saveNote);
+        _test.Click += async (_, _) =>
+        {
+            try { await App.Engine.Call("discord.test_mode", new JsonObject { ["on"] = _test.IsChecked == true }); }
+            catch (EngineException ex) { _saveNote.Text = ex.Message; }
+        };
+        Children.Add(_test);
+        Children.Add(Ui.Text("For testing alone: join a voice channel and say \"Jarvis, …\"; the bot answers in the call. Turn it off for normal use.", "Small", 11, "Muted", wrap: true));
 
         var head = Ui.Text("AI friend (another AI bot to chat with)", "Body", 13.5);
         head.Margin = new Thickness(0, 14, 0, 2);
@@ -124,6 +132,7 @@ public sealed class DiscordBotPanel : StackPanel
         var error = r?["error"]?.ToString() ?? "";
         _setup.Visibility = configured && state != "error" ? Visibility.Collapsed : Visibility.Visible;
         if (r?["owner_id"]?.ToString() is { Length: > 0 } oid && _owner.Text.Length == 0) _owner.Text = oid;
+        _test.IsChecked = r?["test_mode"]?.GetValue<bool>() == true;
         if (r?["friend"] is JsonObject fr && _friendId.Text.Length == 0)
         {
             _friendId.Text = fr["id"]?.ToString() ?? "";

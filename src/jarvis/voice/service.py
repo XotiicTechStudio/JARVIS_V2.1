@@ -69,6 +69,7 @@ class VoiceService:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._busy = False
         self.bot_in_call = False  # the Discord bot hears the call: ignore the PC-audio ear
+        self.mic_paused_in_call = False  # Discord test mode: the bot hears you, so the mic waits
         self.address = "sir"  # what he calls the user (persona)
         self._current: asyncio.Task[None] | None = None
         self._crowd: deque[float] = deque(maxlen=10)
@@ -271,6 +272,8 @@ class VoiceService:
             self._loop.call_soon_threadsafe(self._set_state, state)
 
     def _heard_from_thread(self, text: str) -> None:
+        if self.mic_paused_in_call and self.bot_in_call:
+            return  # test mode: the bot hears you in the call; no double answers
         if self._loop is not None:
             asyncio.run_coroutine_threadsafe(self._handle(text), self._loop)
 
