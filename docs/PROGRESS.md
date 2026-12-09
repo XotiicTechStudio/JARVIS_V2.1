@@ -195,3 +195,5 @@
 ## 2026-12-09 (late): just the arc reactor
 - JARVIS now starts as only the arc reactor (no module windows reopen; the Setup Guide still opens until setup is done). Right-click the reactor: Module ring (toggle, remembered), Home, Chat, Settings, Close all modules, Setup Guide, on top, hide, exit. The ring starts folded.
 - Ring buttons show their title on hover (a label just inside the ring; WPF tooltips were slow). Snapshot `dock-title.png` checks it.
+- Published (by the user): public repo XotiicTechStudio/JARVIS-Releases with README + images, and GitHub Release v0.2.0 with JARVIS-Setup-0.2.0.exe + SHA256SUMS.txt. Checked live: the updater reads v0.2.0, the asset and its SHA-256; 0.2.0 says up to date, an older version would be offered it.
+- How to ship the next version: bump <Version> in Jarvis.Desktop.csproj (+ pyproject/__init__), run packaging\build.ps1, copy D:\JARVIS Build\release\* to JARVIS-Releases\release-files (git-ignored), publish a new GitHub Release with the exe + SHA256SUMS.txt + notes.
