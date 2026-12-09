@@ -77,5 +77,12 @@ def load(path: Path) -> UiPrefs:
 def save(path: Path, prefs: UiPrefs) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(asdict(prefs.clamp()), indent=2), encoding="utf-8")
+    # keep keys only the desktop app knows (window positions, open modules...)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        merged = raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        merged = {}
+    merged.update(asdict(prefs.clamp()))
+    tmp.write_text(json.dumps(merged, indent=2), encoding="utf-8")
     tmp.replace(path)

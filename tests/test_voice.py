@@ -191,3 +191,16 @@ async def test_say_stream_speaks_sentences_in_order(tmp_path: Path) -> None:
     assert full == "Good evening, sir. All systems are **fine**. Shall I"
     assert played == ["Good evening, sir.", "All systems are fine .", "Shall I"] or \
         played[0] == "Good evening, sir." and len(played) == 3
+
+
+def test_saving_prefs_keeps_desktop_keys(tmp_path) -> None:
+    import json
+
+    from jarvis.ui import uiprefs
+    path = tmp_path / "ui.json"
+    path.write_text(json.dumps({"mod_chat_x": 120, "modules_open": ["chat"], "voice_volume": 10}))
+    p = uiprefs.load(path)
+    p.voice_volume = 55
+    uiprefs.save(path, p)
+    raw = json.loads(path.read_text())
+    assert raw["mod_chat_x"] == 120 and raw["modules_open"] == ["chat"] and raw["voice_volume"] == 55

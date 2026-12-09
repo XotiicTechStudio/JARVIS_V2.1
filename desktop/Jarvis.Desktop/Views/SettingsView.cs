@@ -136,10 +136,15 @@ public sealed class SettingsView : UserControl
     private static UIElement WidgetsPanel()
     {
         var st = new StackPanel();
-        foreach (var (key, label, fallback) in new[] { ("overview_widget", "System Overview", true), ("assistant_widget", "JARVIS Assistant", false) })
+        foreach (var (key, label, fallback) in new[] { ("overview_widget", "System Overview", true), ("assistant_widget", "JARVIS Assistant", false), ("pet_enabled", "Floating JARVIS orb (always on top)", true) })
         {
             var cb = new CheckBox { Content = label, IsChecked = PrefsStore.Bool(key, fallback), Margin = new Thickness(0, 4, 0, 4) };
-            cb.Click += (_, _) => { PrefsStore.Write(key, cb.IsChecked == true); Shell.ApplyWidgetPrefs(); };
+            cb.Click += (_, _) =>
+            {
+                if (key == "pet_enabled") { Shell.SetOrb(cb.IsChecked == true); return; }
+                PrefsStore.Write(key, cb.IsChecked == true);
+                Shell.ApplyWidgetPrefs();
+            };
             st.Children.Add(cb);
         }
         var guide = Ui.Button("Open Setup Guide", "", click: (_, _) => Shell.OpenSetupGuide());

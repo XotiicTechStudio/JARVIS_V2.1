@@ -97,7 +97,26 @@ public static class Shell
                    ?? new List<string> { "home" };
         foreach (var k in keys) Open(k, save: false);
         ApplyWidgetPrefs();
+        if (PrefsStore.Bool("pet_enabled", true)) SetOrb(true);
         if (!PrefsStore.Bool("setup_done", false)) OpenSetupGuide();
+    }
+
+    public static OrbWindow? Orb { get; private set; }
+
+    /// <summary>Shows or hides the floating orb (remembered).</summary>
+    public static void SetOrb(bool on)
+    {
+        PrefsStore.Write("pet_enabled", on);
+        if (on)
+        {
+            Orb ??= new OrbWindow();
+            Orb.Show();
+        }
+        else
+        {
+            Orb?.Close();
+            Orb = null;
+        }
     }
 
     public static bool IsOpen(string key) => key switch
