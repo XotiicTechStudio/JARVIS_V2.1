@@ -81,6 +81,20 @@ def png_bytes(width: int, height: int, bgra: bytes) -> bytes:
             + chunk(b"IDAT", zlib.compress(bytes(rows), 6)) + chunk(b"IEND", b""))
 
 
+def shrink(width: int, height: int, bgra: bytes, max_w: int = 1600) -> tuple[int, int, bytes]:
+    """Downscale a screenshot (nearest pixel) so a vision model reads it quickly."""
+    if width <= max_w:
+        return width, height, bgra
+    import numpy as np
+
+    f = width / max_w
+    img = np.frombuffer(bgra, np.uint8).reshape(height, width, 4)
+    ys = (np.arange(int(height / f)) * f).astype(int)
+    xs = (np.arange(max_w) * f).astype(int)
+    small = img[ys][:, xs]
+    return small.shape[1], small.shape[0], small.tobytes()
+
+
 class Aborted(Exception):
     pass
 
@@ -242,8 +256,11 @@ def find_app(name: str, apps: dict[str, str]) -> tuple[str, str] | None:
     return None
 
 
+Describe = Callable[[bytes, str], Awaitable[str]]  # (png, question) -> what the model sees
+
+
 def install(box: ToolBox, enabled: Callable[[], Awaitable[bool]], files_dir: Path,
-            desk: Desktop | None = None) -> None:
+            desk: Desktop | None = None, describe: Describe | None = None) -> None:
     d = desk or Desktop()
     shots = files_dir / "Screenshots"   # on D: by default (settings.files_dir)
     notes = files_dir / "Notes"
@@ -286,8 +303,16 @@ def install(box: ToolBox, enabled: Callable[[], Awaitable[bool]], files_dir: Pat
         shots.mkdir(parents=True, exist_ok=True)
         path = shots / f"screenshot {datetime.now():%Y-%m-%d %H-%M-%S}.png"
         await asyncio.to_thread(path.write_bytes, png_bytes(w, h, raw))
-        return (f"Saved a {w}x{h} screenshot to {path}. (You can't see images yet; tell the "
-                "user where it is.)")
+        return (f"Saved a {w}x{h} screenshot to {path}. (Use look_at_screen to see what's on it.)")
+
+    async def look(a: dict[str, Any]) -> str:
+        if describe is None:
+            return "Not done: no vision model is set up (install gemma4 in Settings)."
+        w, h, raw = await asyncio.to_thread(d.screenshot)
+        w, h, raw = await asyncio.to_thread(shrink, w, h, raw)
+        png = await asyncio.to_thread(png_bytes, w, h, raw)
+        seen = await describe(png, a.get("question") or "Describe what is on the screen.")
+        return "What the screen shows (from a screenshot just now):\n" + seen.strip()
 
     async def note(a: dict[str, Any]) -> str:
         notes.mkdir(parents=True, exist_ok=True)
@@ -367,6 +392,11 @@ def install(box: ToolBox, enabled: Callable[[], Awaitable[bool]], files_dir: Pat
              ("amount",), summary=lambda a: f"Scroll {a['amount']}"),
         Tool("screenshot", "Take a screenshot and save it (in the JARVIS Files folder on D:).",
              Risk.MONITOR, gated(screenshot), summary=lambda a: "Screenshot"),
+        Tool("look_at_screen", "Actually look at the user's screen now (screenshot + vision "
+             "model) and answer a question about it. The only way you can see the screen.",
+             Risk.MONITOR, gated(look),
+             {"question": Param("string", "What to look for", max_len=500)}, (),
+             summary=lambda a: "Look at the screen"),
         Tool("write_note", "Save a note in JARVIS Files/Notes on D: (adds to the note if it "
              "exists). open=1 opens it afterwards.", Risk.MONITOR, gated(note),
              {"title": Param("string", "Note name", max_len=80),

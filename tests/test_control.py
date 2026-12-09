@@ -127,3 +127,27 @@ def test_find_app() -> None:
     assert control.find_app("photoshop", apps) == ("adobe photoshop 2025", "c.lnk")
     assert control.find_app("obs", apps) == ("obs studio", "b.lnk")
     assert control.find_app("zzz", apps) is None
+
+
+async def test_look_at_screen_uses_the_vision_model(services, tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(control.asyncio, "sleep", _no_sleep)
+    seen: list[tuple[bytes, str]] = []
+
+    async def describe(png: bytes, q: str) -> str:
+        seen.append((png, q))
+        return "A red window."
+
+    async def on() -> bool:
+        return True
+
+    box = ToolBox(services.permissions)
+    control.install(box, on, tmp_path, FakeDesk(), describe=describe)
+    r = await box.call("look_at_screen", {"question": "what colour?"})
+    assert "A red window." in r and seen[0][0].startswith(b"\x89PNG")
+    assert seen[0][1] == "what colour?"
+    assert "look_at_screen" not in box.guest_names()  # people in a call never see your screen
+
+
+def test_shrink() -> None:
+    w, h, raw = control.shrink(3200, 2, bytes(3200 * 2 * 4))
+    assert (w, h, len(raw)) == (1600, 1, 1600 * 4)

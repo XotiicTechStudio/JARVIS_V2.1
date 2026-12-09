@@ -30,6 +30,9 @@ from jarvis.tools.base import ToolBox
 
 log = logging.getLogger(__name__)
 TIMER_SOURCE = "tool:timer"
+VISION_PREF = "models.vision"
+VISION_MODEL = "gemma4:e4b"
+CODER_PREF = "models.coder"
 FULL_CONTROL = "pc.full_control"  # only the user can switch it (engine method, user actor)
 
 
@@ -146,11 +149,26 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     async def full_control() -> bool:
         return bool(await prefs.get(FULL_CONTROL, False))
 
-    control.install(toolbox, full_control, settings.files_dir)
+    async def describe(png: bytes, question: str) -> str:
+        """The eyes: the vision model (gemma4 by default) looks at a screenshot."""
+        import base64
+
+        use = str(await prefs.get(VISION_PREF, VISION_MODEL))
+        if not models.installed(use):
+            return f"(no vision model: {use} is not installed)"
+        out = []
+        async for c in models.chat([{"role": "user", "content": question,
+                                     "images": [base64.b64encode(png).decode()]}],
+                                   model=use, source="vision", options={"num_ctx": 8192}):
+            out.append(c.content)
+        return "".join(out)
+
+    control.install(toolbox, full_control, settings.files_dir, describe=describe)
 
     async def generate(system: str, prompt: str) -> str:
         """The coding brain (qwen2.5-coder when installed, else the main model)."""
-        use = code.CODER_MODEL if models.installed(code.CODER_MODEL) else None
+        want = str(await prefs.get(CODER_PREF, code.CODER_MODEL))
+        use = want if models.installed(want) else None
         out = []
         async for c in models.chat([{"role": "system", "content": system},
                                     {"role": "user", "content": prompt}],

@@ -107,7 +107,9 @@ class ToolBox:
         """Tools people heard in a call may use (when the user allows it): no approval-only or
         destructive tools and nothing that changes JARVIS himself."""
         return {t.name for t in self.tools.values()
-                if t.risk < Risk.ASK and not t.tags and t.name != "propose_self_fix"}
+                if t.risk < Risk.ASK and not t.tags
+                and t.name not in ("propose_self_fix", "look_at_screen", "screenshot",
+                                   "read_own_code", "list_own_code")}
 
     def abilities(self) -> str:
         """The persona's "what you can do" section, written from the real tool list."""
@@ -120,8 +122,9 @@ class ToolBox:
             "- Keyboard, mouse, screenshot, notes, any-app and Discord tools only work while the "
             "user has Full PC control on; if a tool says it is off, tell them where to turn it "
             "on. For multi-step jobs, do one step per tool call and check each result.\n"
-            "- You can't see the screen (screenshots are saved, not shown to you), so ask for "
-            "positions or use keyboard shortcuts instead of guessing mouse clicks.\n"
+            "- You can NOT see the screen unless you call look_at_screen and it returns a "
+            "description. Never claim or pretend to see anything on screen otherwise. To click "
+            "something, look first, prefer keyboard shortcuts, and never guess coordinates.\n"
             "- You cannot delete files or install software. Say so plainly when asked.\n"
             "- After a tool runs, confirm briefly what happened, using its result. Never claim "
             "something happened if the result says it did not.\n"
