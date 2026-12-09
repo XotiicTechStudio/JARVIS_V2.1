@@ -13,7 +13,7 @@ public partial class MainWindow : Window
     {
         ("home", "Home", ""), ("chat", "Chat", ""), ("approvals", "Approvals", ""),
         ("agents", "Agent HQ", ""), ("tasks", "Tasks", ""),
-        ("research", "Research", ""),
+        ("research", "Research", ""), ("discord", "Discord", ""),
         ("automations", "Automations", ""), ("system", "System Monitor", ""),
         ("files", "File Manager", ""), ("memory", "Memory", ""),
         ("activity", "Activity Log", ""), ("settings", "Settings", ""), ("updates", "Updates", ""),

@@ -284,3 +284,14 @@ async def test_friend_reply_has_no_pc_tools(services):
     assert said == "Nice! What about you?" and text == "Friday: hi jarvis"
     assert kw["remember"] is False and kw["guest"] and kw["only_tools"] == {
         "web_search", "read_webpage", "get_time"}
+
+
+async def test_discord_activity_feed_memory_only(services):
+    e, out = make(services)
+    e._discord_feed.append({"kind": "text", "step": "in", "who": "Sam", "text": "hi"})
+    e._discord_counts["text_in"] = 1
+    r = await e.discord_activity({})
+    assert r["items"][0]["who"] == "Sam" and r["counts"] == {"text_in": 1}
+    await e._forget_discord()
+    r = await e.discord_activity({})
+    assert r == {"items": [], "counts": {}}

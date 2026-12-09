@@ -273,18 +273,28 @@ class JarvisBot:
             if self.state != "error":
                 self._set("off")
 
+    def act(self, kind: str, step: str, who: str, text: str = "", where: str = "") -> None:
+        """One line for the Discord page's live feed (kept in memory only).
+        kind: text | friend | call; step: in | thinking | out | info."""
+        self.emit("discord.activity", {"kind": kind, "step": step, "who": who,
+                                       "text": text[:600], "where": where,
+                                       "ts": time.time()})
+
     async def _answer_text(self, channel_id: int, where: str, name: str, text: str,
                            user_id: int) -> str:
         if self.ask_text is None:
             return "Text chat isn't available."
-        self.emit("discord.text", {"where": where, "name": name})
+        owner = self.owner_id is not None and user_id == self.owner_id
+        self.act("text", "in", f"{name} (you)" if owner else name, text, where)
         async with self._typing_lock:
+            self.act("text", "thinking", "JARVIS", "", where)
             try:
-                owner = self.owner_id is not None and user_id == self.owner_id
-                return (await self.ask_text(channel_id, where, name, text, owner)).strip()
+                answer = (await self.ask_text(channel_id, where, name, text, owner)).strip()
             except Exception:
                 log.exception("text answer failed")
-                return "Sorry, something went wrong on my side."
+                answer = "Sorry, something went wrong on my side."
+        self.act("text", "out", "JARVIS", answer, where)
+        return answer
 
     async def start_friend_chat(self, channel: Any, topic: str) -> None:
         """Owner asked: JARVIS opens a chat with the AI friend in this channel."""
@@ -302,6 +312,8 @@ class JarvisBot:
         if self.ask_friend is None:
             return ""
         async with self._typing_lock:
+            self.act("friend", "thinking", "JARVIS",
+                     "keeping it going" if text.startswith("(") else "", where)
             try:
                 return (await self.ask_friend(channel_id, where, self.friend.friend_name
                                               or "the other AI", text, False)).strip()
@@ -319,6 +331,7 @@ class JarvisBot:
         text = clean_prompt(msg.content or "", my_id)
         if not text:
             return
+        self.act("friend", "in", f.friend_name or "AI friend", text, _where(msg.channel))
         await asyncio.sleep(f.wait_s())
         await self._wait_while_typing()
         async with msg.channel.typing():
@@ -386,6 +399,7 @@ class JarvisBot:
         if not text or f.friend_id is None or channel is None:
             return
         f.took_turn()
+        self.act("friend", "out", "JARVIS", text, _where(channel))
         ping = discord.AllowedMentions(everyone=False, roles=False, replied_user=True,
                                        users=[discord.Object(id=f.friend_id)])
         parts = split_message(f"<@{f.friend_id}> {text}")
@@ -482,28 +496,36 @@ class JarvisBot:
         now = time.monotonic()
         self._crowd.append(now)
         self.emit("discord.heard", {"name": name})
+        self.act("call", "in", name, text, self.status()["channel"])
         if sum(now - t < CROWD_S for t in self._crowd) >= CROWD_N:
             if now - self._crowd_said > 10:
                 self._crowd_said = now
                 self.stop_talking()
+                self.act("call", "info", "JARVIS", "Too many people talking: asked them to "
+                         "take turns")
                 await self._say_all(["Too many people talking at once. One at a time, please."])
             return
         self.stop_talking()
         self._answer = asyncio.current_task()  # type: ignore[assignment]
         try:
-            await self._speak_stream(self.ask(name, text))
+            self.act("call", "thinking", "JARVIS", "", "")
+            said = await self._speak_stream(self.ask(name, text))
+            self.act("call", "out", "JARVIS", said, "")
             self.ear.follow_up(uid)
         except asyncio.CancelledError:
             log.info("answer to %s cut off", name)
+            self.act("call", "info", "JARVIS", f"cut off by {name}")
 
-    async def _speak_stream(self, chunks: AsyncIterator[str]) -> None:
-        buf = ""
+    async def _speak_stream(self, chunks: AsyncIterator[str]) -> str:
+        buf, said = "", []
         async for c in chunks:
+            said.append(c)
             buf += c
             done, buf = split_sentences(buf)
             await self._say_all(done)
         if buf.strip():
             await self._say_all([buf])
+        return "".join(said)
 
     async def _say_all(self, sentences: list[str]) -> None:
         import discord
