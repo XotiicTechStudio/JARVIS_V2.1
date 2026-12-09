@@ -29,9 +29,15 @@ dependencies = [
     "discord.py[voice]==2.7.1",
     "discord-ext-voice-recv==0.5.2a179",
     "davey==0.2.0",
+    # the web command center (python -m jarvis.web): Mac/Linux UI, also works on Windows
+    "aiohttp>=3.9,<4",
 ]
 
 [project.optional-dependencies]
+# a real app window for the command center on macOS (WebKit); without it, the browser opens
+web = [
+    "pywebview>=5,<7",
+]
 dev = [
     "pytest>=8",
     "pytest-qt>=4.4",

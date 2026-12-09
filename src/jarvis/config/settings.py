@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+import sys
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlparse
@@ -11,17 +13,30 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _user_data_dir() -> Path:
+    """The usual per-user app folder on macOS and Linux."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "JARVIS"
+    xdg = os.environ.get("XDG_DATA_HOME", "")
+    return (Path(xdg) if xdg else Path.home() / ".local" / "share") / "jarvis"
+
+
 def _default_base_dir() -> Path:
     # src/jarvis/config/settings.py -> project root when running from the source tree
     root = Path(__file__).resolve().parents[3]
-    return root if (root / "pyproject.toml").exists() else Path.cwd()
+    if (root / "pyproject.toml").exists():
+        return root
+    if sys.platform != "win32":  # a packed Mac/Linux app starts in "/" (not writable)
+        return _user_data_dir()
+    return Path.cwd()
 
 
 def _storage(name: str) -> Path:
     """Everything JARVIS creates goes on D: (C: is kept for programs); a PC without a D:
-    drive uses Documents instead."""
-    d = Path("D:/")
-    return d / name if d.exists() else Path.home() / "Documents" / name
+    drive uses Documents instead. macOS and Linux use Documents."""
+    if sys.platform == "win32" and Path("D:/").exists():
+        return Path("D:/") / name
+    return Path.home() / "Documents" / name
 
 
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9._:/-]{1,128}$")
