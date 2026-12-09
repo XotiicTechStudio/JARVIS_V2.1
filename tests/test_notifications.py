@@ -68,7 +68,7 @@ async def test_approval_request_notifies_and_badges(services, qtbot):
     await services.permissions.grant(USER, "forge", "apps.install")
     aid = await services.approvals.request(agent("forge"), "apps.install", "install 7zip")
     await window.refresh_badges()
-    assert window.nav.buttons["approvals"].text() == "APPROVALS  ·  1"
+    assert window.nav.buttons["approvals"].text() == "Approvals   1"
     await window.alerts.reload()
     assert window.alerts.text() == "ALERTS · 1"
     assert window.alerts.property("state") == "warn"
@@ -81,7 +81,7 @@ async def test_approval_request_notifies_and_badges(services, qtbot):
     assert window.alerts.text() == "ALERTS"
     await services.approvals.decide(USER, aid, False)
     await window.refresh_badges()
-    assert window.nav.buttons["approvals"].text() == "APPROVALS"
+    assert window.nav.buttons["approvals"].text() == "Approvals"
 
 
 async def test_tray_toasts_by_level(services, qtbot):

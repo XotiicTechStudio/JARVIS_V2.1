@@ -7,11 +7,9 @@ from jarvis.ui.theme import stylesheet
 
 
 def test_brief_sections_all_present():
-    brief = {"HOME", "JARVIS CHAT", "AGENT HQ", "AGENT ECONOMY", "BOT LAB", "STOCK LAB",
-             "AUTOMATIONS", "SYSTEM MONITOR", "FILE MANAGER", "MEMORY", "RESEARCH CENTER",
-             "TASK MANAGER", "SETTINGS", "ACTIVITY LOG"}
-    titles = {s.title for s in SECTIONS}
-    assert brief <= titles
+    brief = {"home", "chat", "agents", "economy", "bots", "stocks", "automations", "system",
+             "files", "memory", "research", "tasks", "settings", "activity"}
+    assert brief <= {s.key for s in SECTIONS}
     assert len({s.key for s in SECTIONS}) == len(SECTIONS)
 
 

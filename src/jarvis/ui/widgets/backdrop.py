@@ -1,4 +1,4 @@
-"""Window background: deep navy gradient with a faint HUD grid (painted once per resize)."""
+"""Window background: solid dark surface with a faint top light (painted once per resize)."""
 
 from __future__ import annotations
 
@@ -7,12 +7,13 @@ from PySide6.QtGui import (
     QColor,
     QPainter,
     QPaintEvent,
-    QPen,
     QPixmap,
     QRadialGradient,
     QResizeEvent,
 )
 from PySide6.QtWidgets import QWidget
+
+from jarvis.ui import theme
 
 
 class Backdrop(QWidget):
@@ -27,21 +28,14 @@ class Backdrop(QWidget):
 
     def _render(self) -> QPixmap:
         pm = QPixmap(self.size())
-        pm.fill(QColor("#03060c"))
+        pm.fill(QColor(theme.BG))
         p = QPainter(pm)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width(), self.height()
-        glow = QRadialGradient(QPointF(w * 0.55, h * 0.45), max(w, h) * 0.75)
-        glow.setColorAt(0.0, QColor(18, 52, 96, 150))
-        glow.setColorAt(0.45, QColor(8, 24, 48, 90))
-        glow.setColorAt(1.0, QColor(3, 6, 12, 0))
-        p.fillRect(pm.rect(), glow)
-        p.setPen(QPen(QColor(58, 216, 255, 10), 1))
-        step = 48
-        for x in range(0, w, step):
-            p.drawLine(x, 0, x, h)
-        for y in range(0, h, step):
-            p.drawLine(0, y, w, y)
+        w = self.width()
+        light = QRadialGradient(QPointF(w * 0.6, -80), max(w, 600) * 0.7)
+        light.setColorAt(0.0, QColor(45, 127, 249, 22))  # faint top light, not a glow
+        light.setColorAt(1.0, QColor(10, 13, 19, 0))
+        p.fillRect(pm.rect(), light)
         p.end()
         return pm
 

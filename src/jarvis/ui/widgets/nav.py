@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QButtonGroup, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from jarvis.ui import icons, theme
 from jarvis.ui.sections import SECTIONS
 
 
@@ -15,7 +16,7 @@ class NavRail(QWidget):
         super().__init__(parent)
         self.setObjectName("navRail")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self.setFixedWidth(220)
+        self.setFixedWidth(232)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 8, 0, 8)
         layout.setSpacing(0)
@@ -31,6 +32,8 @@ class NavRail(QWidget):
                 label.setObjectName("navGroup")
                 layout.addWidget(label)
             btn = QPushButton(section.title, self)
+            btn.setIcon(icons.icon(section.key, theme.TEXT_2, theme.ACCENT))
+            btn.setIconSize(QSize(18, 18))
             btn.setObjectName("navButton")
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -48,4 +51,4 @@ class NavRail(QWidget):
     def set_badge(self, key: str, count: int) -> None:
         """Show a count next to a section title (0 hides it)."""
         title = self.titles[key]
-        self.buttons[key].setText(f"{title}  ·  {count}" if count > 0 else title)
+        self.buttons[key].setText(f"{title}   {count}" if count > 0 else title)
