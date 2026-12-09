@@ -66,11 +66,31 @@ public static class Shell
         _ => new PlaceholderView(key),
     };
 
+    public static Tray? Tray { get; private set; }
+
+    /// <summary>Brings the reactor back (from the tray, or when JARVIS is launched again).</summary>
+    public static void ShowReactor()
+    {
+        if (Dock is null) return;
+        Dock.Show();
+        if (Dock.WindowState == WindowState.Minimized) Dock.WindowState = WindowState.Normal;
+        Dock.Activate();
+        PrefsStore.Write("reactor_hidden", false);
+    }
+
+    public static void HideReactor()
+    {
+        Dock?.Hide();
+        PrefsStore.Write("reactor_hidden", true);
+        Tray?.Notify("JARVIS is still here", "Click the reactor icon by the clock to bring him back.");
+    }
+
     public static void Start()
     {
+        Tray = new Tray();
         Dock = new DockWindow();
         Application.Current.MainWindow = Dock;
-        Dock.Show();
+        if (!PrefsStore.Bool("reactor_hidden", false)) Dock.Show();
         var saved = PrefsStore.Read()["modules_open"] as JsonArray;
         var keys = saved?.Select(n => n?.ToString() ?? "").Where(k => Modules.Any(m => m.Key == k)).ToList()
                    ?? new List<string> { "home" };
@@ -178,6 +198,7 @@ public static class Shell
         Exiting = true;
         SaveOpen();
         foreach (var w in Open_.Values.ToList()) w.Close();
+        Tray?.Dispose();
         Application.Current.Shutdown();
     }
 }
@@ -273,11 +294,26 @@ public sealed class ModuleWindow : Window
     }
 }
 
-/// <summary>The floating launcher: reactor, one button per module (lit when open), and the menu.</summary>
+/// <summary>
+/// JARVIS on the desktop: a living arc reactor (no box). It breathes while listening, flashes
+/// when it hears its name, spins up while thinking and pulses while speaking. Click it to fan the
+/// modules out in a ring around it; drag it anywhere. Everything else is see-through.
+/// </summary>
 public sealed class DockWindow : Window
 {
+    private const double Size = 480, Center = Size / 2, CoreSize = 176, RingRadius = 196, IconSize = 46;
+    private readonly Canvas _canvas = new() { Width = Size, Height = Size };
+    private readonly GlowReactor _core = new() { Width = CoreSize, Height = CoreSize };
+    private readonly System.Windows.Shapes.Ellipse _halo = new() { Width = 250, Height = 250, IsHitTestVisible = false };
+    private readonly ScaleTransform _haloScale = new(1, 1, 125, 125);
+    private readonly TextBlock _status = new() { FontSize = 12.5, Foreground = Brushes.White, Opacity = 0, IsHitTestVisible = false, TextAlignment = TextAlignment.Center, Width = 220 };
     private readonly Dictionary<string, Button> _buttons = new();
-    private readonly System.Windows.Shapes.Ellipse _dot = new() { Width = 8, Height = 8, Fill = Ui.B("Ok"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 6) };
+    private readonly List<(Button B, double X, double Y)> _ring = new();
+    private string _state = "idle";
+    private bool _online = true, _ringOpen, _dragging;
+    private Point _down;
+    private double _t, _flash, _statusUntil;
+    private TimeSpan _last;
 
     public DockWindow()
     {
@@ -286,74 +322,232 @@ public sealed class DockWindow : Window
         AllowsTransparency = true;
         Background = Brushes.Transparent;
         ResizeMode = ResizeMode.NoResize;
-        SizeToContent = SizeToContent.WidthAndHeight;
+        Width = Height = Size;
         FontFamily = (FontFamily)FindResource("Ui");
         Topmost = PrefsStore.Bool("dock_on_top", true);
         WindowStartupLocation = WindowStartupLocation.Manual;
         var area = SystemParameters.WorkArea;
-        int x = PrefsStore.Int("dock_x", -1), y = PrefsStore.Int("dock_y", -1);
-        Left = x >= 0 && x < SystemParameters.VirtualScreenWidth - 40 ? x : area.Left + 12;
-        Top = y >= 0 && y < SystemParameters.VirtualScreenHeight - 80 ? y : area.Top + 40;
+        int x = PrefsStore.Int("hub_x", int.MinValue), y = PrefsStore.Int("hub_y", int.MinValue);
+        Left = x > int.MinValue && x > SystemParameters.VirtualScreenLeft - Size / 2 && x < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - Size / 2 ? x : area.Right - Size + 40;
+        Top = y > int.MinValue && y > SystemParameters.VirtualScreenTop - Size / 2 && y < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - Size / 2 ? y : area.Top + 20;
 
-        var st = new StackPanel();
-        var grip = new Border { Height = 14, Background = Brushes.Transparent, Cursor = Cursors.SizeAll, ToolTip = "Drag to move", Child = Ui.Text("• • •", "Small", 9, "Muted") };
-        ((TextBlock)grip.Child).HorizontalAlignment = HorizontalAlignment.Center;
-        st.Children.Add(grip);
-        var core = new Button { Style = (Style)FindResource("CaptionButton"), Width = 56, Height = 56, ToolTip = "JARVIS Assistant", Content = new Reactor { Width = 46, Height = 46, Speed = 0.7 } };
-        core.Click += (_, _) => Shell.Toggle("assistant");
-        st.Children.Add(core);
-        st.Children.Add(_dot);
-        foreach (var m in Shell.Modules) st.Children.Add(Item(m.Key, m.Glyph, m.Title));
-        st.Children.Add(new Border { Height = 1, Background = Ui.B("EdgeSoft"), Margin = new Thickness(6, 6, 6, 6) });
-        st.Children.Add(Item("overview", "", "System Overview widget"));
-        var more = Item("menu", "", "More");
-        more.Click -= ItemClick;
-        more.Click += (_, _) => { more.ContextMenu!.PlacementTarget = more; more.ContextMenu.Placement = PlacementMode.Right; more.ContextMenu.IsOpen = true; };
+        var glow = new RadialGradientBrush();
+        glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x70, 0x2A, 0xA8, 0xFF), 0));
+        glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x28, 0x1E, 0x7C, 0xFF), 0.55));
+        glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x1E, 0x7C, 0xFF), 1));
+        _halo.Fill = glow;
+        _halo.RenderTransform = _haloScale;
+        Place(_halo, Center - 125, Center - 125);
+
+        foreach (var m in Shell.Modules) AddRingItem(m.Key, m.Glyph, m.Title);
+        AddRingItem("assistant", "", "Assistant (talk or type)");
+        AddRingItem("overview", "", "System Overview widget");
+        var more = AddRingItem("menu", "", "More: Setup Guide, close all, exit");
+        more.Click -= RingClick;
         more.ContextMenu = Menu();
-        st.Children.Add(more);
-        Content = new HudPanel { Child = st, Margin = new Thickness(10), Padding = new Thickness(6, 4, 6, 8), Cut = 10 };
-        ContextMenu = Menu();
+        more.Click += (_, _) => { more.ContextMenu.PlacementTarget = more; more.ContextMenu.IsOpen = true; };
+        LayoutRing();
 
-        MouseLeftButtonDown += (_, e) =>
+        // the reactor and an invisible disc behind it that catches clicks between its rings
+        var hit = new System.Windows.Shapes.Ellipse { Width = CoreSize - 16, Height = CoreSize - 16, Fill = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)), Cursor = Cursors.Hand };
+        Place(hit, Center - (CoreSize - 16) / 2, Center - (CoreSize - 16) / 2);
+        _core.IsHitTestVisible = false;
+        Place(_core, Center - CoreSize / 2, Center - CoreSize / 2);
+        hit.ToolTip = "JARVIS: click for modules, drag to move, right-click for more";
+        hit.MouseLeftButtonDown += (_, e) => { _down = e.GetPosition(this); _dragging = false; hit.CaptureMouse(); e.Handled = true; };
+        hit.MouseMove += (_, e) =>
         {
-            if (e.OriginalSource is DependencyObject d && FindButton(d) is not null) return;
+            if (e.LeftButton != MouseButtonState.Pressed || _dragging) return;
+            var p = e.GetPosition(this);
+            if (Math.Abs(p.X - _down.X) + Math.Abs(p.Y - _down.Y) < 6) return;
+            _dragging = true;
+            hit.ReleaseMouseCapture();
             try { DragMove(); } catch (InvalidOperationException) { }
-            PrefsStore.Write("dock_x", (int)Left);
-            PrefsStore.Write("dock_y", (int)Top);
+            PrefsStore.Write("hub_x", (int)Left);
+            PrefsStore.Write("hub_y", (int)Top);
         };
+        hit.MouseLeftButtonUp += (_, _) => { hit.ReleaseMouseCapture(); if (!_dragging) SetRing(!_ringOpen); _dragging = false; };
+        hit.ContextMenu = Menu();
+        _status.Effect = (Effect)FindResource("TextGlow");
+        Place(_status, Center - 110, Center + CoreSize / 2 + 2);
+        Content = _canvas;
+
         Shell.Changed += (key, open) => { if (_buttons.TryGetValue(key, out var b)) Light(b, open); };
-        Shell.OnlineChanged += (online, text) => { _dot.Fill = Ui.B(online ? "Ok" : "Bad"); _dot.ToolTip = text; };
-        App.Engine.Exited += _ => Dispatcher.Invoke(() => { _dot.Fill = Ui.B("Bad"); _dot.ToolTip = "Engine stopped"; });
+        Shell.OnlineChanged += (online, text) => { _online = online; if (!online) Say(text); };
+        App.Engine.Exited += _ => Dispatcher.Invoke(() => { _online = false; Say("Engine stopped"); });
+        App.Engine.EventReceived += OnEvent;
+        Loaded += (_, _) => { CompositionTarget.Rendering += Tick; _ = LoadVoiceState(); };
+        Closed += (_, _) => { CompositionTarget.Rendering -= Tick; App.Engine.EventReceived -= OnEvent; };
+        KeyDown += (_, e) => { if (e.Key == Key.Escape) SetRing(false); };
+        Closing += (_, e) => { if (!Shell.Exiting) { e.Cancel = true; Shell.HideReactor(); } };
     }
 
-    private static Button? FindButton(DependencyObject d)
+    private void Place(UIElement e, double x, double y)
     {
-        for (var x = d; x is not null; x = x is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(x) : LogicalTreeHelper.GetParent(x))
-            if (x is Button b) return b;
-        return null;
+        Canvas.SetLeft(e, x);
+        Canvas.SetTop(e, y);
+        _canvas.Children.Add(e);
     }
 
-    private Button Item(string key, string glyph, string title)
+    private Button AddRingItem(string key, string glyph, string title)
     {
         var b = new Button
         {
-            Tag = key, ToolTip = title, Width = 44, Height = 40, Margin = new Thickness(0, 1, 0, 1),
-            Style = (Style)FindResource("CaptionButton"), FontFamily = (FontFamily)FindResource("Icons"), FontSize = 17,
-            Content = glyph, Foreground = new SolidColorBrush(Color.FromRgb(0x7F, 0xC8, 0xFF)),
+            Tag = key, ToolTip = title, Width = IconSize, Height = IconSize, Content = glyph,
+            Template = RoundTemplate(), FontFamily = (FontFamily)FindResource("Icons"), FontSize = 18,
+            Opacity = 0, IsHitTestVisible = false, RenderTransform = new TranslateTransform(),
         };
-        b.Click += ItemClick;
+        b.Click += RingClick;
         _buttons[key] = b;
         Light(b, Shell.IsOpen(key));
+        Place(b, Center - IconSize / 2, Center - IconSize / 2);
+        _ring.Add((b, 0, 0));
         return b;
     }
 
-    private static void ItemClick(object sender, RoutedEventArgs e) => Shell.Toggle((string)((Button)sender).Tag);
+    private void LayoutRing()
+    {
+        for (int i = 0; i < _ring.Count; i++)
+        {
+            var a = -Math.PI / 2 + i * 2 * Math.PI / _ring.Count;
+            _ring[i] = (_ring[i].B, RingRadius * Math.Cos(a), RingRadius * Math.Sin(a));
+        }
+    }
+
+    private static ControlTemplate RoundTemplate()
+    {
+        var t = new ControlTemplate(typeof(Button));
+        var grid = new FrameworkElementFactory(typeof(Grid));
+        var disc = new FrameworkElementFactory(typeof(System.Windows.Shapes.Ellipse));
+        disc.SetValue(System.Windows.Shapes.Shape.FillProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+        disc.SetValue(System.Windows.Shapes.Shape.StrokeProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
+        disc.SetValue(System.Windows.Shapes.Shape.StrokeThicknessProperty, 1.5);
+        grid.AppendChild(disc);
+        var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+        cp.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        cp.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        grid.AppendChild(cp);
+        t.VisualTree = grid;
+        var hover = new Trigger { Property = IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(RenderTransformOriginProperty, new Point(0.5, 0.5)));
+        hover.Setters.Add(new Setter(BorderBrushProperty, Brushes.White));
+        t.Triggers.Add(hover);
+        return t;
+    }
+
+    private static void RingClick(object sender, RoutedEventArgs e) => Shell.Toggle((string)((Button)sender).Tag);
 
     private static void Light(Button b, bool open)
     {
-        b.Background = open ? new SolidColorBrush(Color.FromArgb(0x66, 0x1F, 0x8C, 0xFF)) : Brushes.Transparent;
+        b.Background = new SolidColorBrush(open ? Color.FromArgb(0xE0, 0x1F, 0x8C, 0xFF) : Color.FromArgb(0xD8, 0x07, 0x16, 0x30));
+        b.BorderBrush = new SolidColorBrush(open ? Color.FromRgb(0xBF, 0xE8, 0xFF) : Color.FromArgb(0xC0, 0x38, 0xB6, 0xFF));
         b.Foreground = open ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x7F, 0xC8, 0xFF));
-        b.Effect = open ? (Effect)Application.Current.FindResource("SoftGlow") : null;
+        b.Effect = new DropShadowEffect { Color = Color.FromRgb(0x38, 0xB6, 0xFF), BlurRadius = open ? 18 : 10, ShadowDepth = 0, Opacity = open ? 0.95 : 0.6 };
+    }
+
+    /// <summary>Fans the module ring out of the reactor (or folds it back in).</summary>
+    public void SetRing(bool open)
+    {
+        _ringOpen = open;
+        for (int i = 0; i < _ring.Count; i++)
+        {
+            var (b, x, y) = _ring[i];
+            var delay = TimeSpan.FromMilliseconds((open ? i : _ring.Count - i) * 14);
+            var dur = new Duration(TimeSpan.FromMilliseconds(open ? 300 : 180));
+            var ease = new System.Windows.Media.Animation.BackEase { Amplitude = 0.35, EasingMode = open ? System.Windows.Media.Animation.EasingMode.EaseOut : System.Windows.Media.Animation.EasingMode.EaseIn };
+            var tr = (TranslateTransform)b.RenderTransform;
+            tr.BeginAnimation(TranslateTransform.XProperty, new System.Windows.Media.Animation.DoubleAnimation(open ? x : 0, dur) { BeginTime = delay, EasingFunction = ease });
+            tr.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(open ? y : 0, dur) { BeginTime = delay, EasingFunction = ease });
+            b.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(open ? 1 : 0, dur) { BeginTime = delay });
+            b.IsHitTestVisible = open;
+        }
+        if (open) Activate();
+    }
+
+    private async Task LoadVoiceState()
+    {
+        try
+        {
+            var s = await App.Engine.Call("voice.status");
+            SetState(s?["state"]?.ToString() ?? "idle", announce: false);
+        }
+        catch (EngineException) { }
+    }
+
+    private void OnEvent(string name, JsonNode? data)
+    {
+        switch (name)
+        {
+            case "voice.state":
+                SetState(data?["state"]?.ToString() ?? "idle", announce: true, data?["error"]?.ToString());
+                break;
+            case "voice.heard":
+                Say("“" + data?["text"] + "”", 4);
+                break;
+            case "presence":
+                var p = data?["state"]?.ToString();
+                if (p is "thinking" or "working" or "delegating") { if (_state is "idle" or "listening" or "off") SetState("thinking", announce: false); }
+                else if (_state == "thinking") SetState("listening", announce: false);
+                break;
+        }
+    }
+
+    private void SetState(string state, bool announce, string? error = null)
+    {
+        if (state == "awake") _flash = 1;
+        _state = state;
+        if (!announce) return;
+        switch (state)
+        {
+            case "awake": Say("Yes, sir?"); break;
+            case "error": Say("Microphone problem: " + error, 6); break;
+        }
+    }
+
+    private void Say(string text, double seconds = 3)
+    {
+        _status.Text = text;
+        _statusUntil = _t + seconds;
+    }
+
+    /// <summary>The heartbeat: speed, glow and halo follow what JARVIS is doing.</summary>
+    private void Tick(object? s, EventArgs e)
+    {
+        var now = ((RenderingEventArgs)e).RenderingTime;
+        var dt = _last == TimeSpan.Zero ? 0 : Math.Min(0.1, (now - _last).TotalSeconds);
+        _last = now;
+        _t += dt;
+        _flash = Math.Max(0, _flash - dt * 1.4);
+        double speed, power, halo;
+        bool calm = Reactor.ReducedMotion;
+        switch (_state)
+        {
+            case "thinking":
+                speed = 3.4; power = 0.95 + 0.05 * Math.Sin(_t * 7); halo = 1.08 + 0.04 * Math.Sin(_t * 7);
+                break;
+            case "speaking":
+                var talk = Math.Abs(Math.Sin(_t * 8.3) * Math.Sin(_t * 3.1 + 1));
+                speed = 1.7; power = 0.82 + 0.18 * talk; halo = 1.0 + 0.12 * talk;
+                break;
+            case "awake":
+                speed = 2.2; power = 1; halo = 1.1;
+                break;
+            default: // idle / listening: slow breathing
+                var breath = (Math.Sin(_t * 1.5) + 1) / 2;
+                speed = _state == "listening" ? 0.9 : 0.7; power = 0.78 + 0.17 * breath; halo = 0.95 + 0.07 * breath;
+                break;
+        }
+        power = Math.Min(1.2, power + 0.35 * _flash);
+        halo += 0.25 * _flash;
+        if (!_online) { speed = 0.25; power = 0.45; halo = 0.85; }
+        if (calm) { power = Math.Max(power, 0.85); halo = 1; }
+        _core.Speed = speed;
+        _core.Power = power;
+        _core.Color = _online ? Color.FromRgb(0x45, 0xC8, 0xFF) : Color.FromRgb(0xFF, 0x6A, 0x6A);
+        _haloScale.ScaleX = _haloScale.ScaleY = halo;
+        _halo.Opacity = Math.Clamp(0.55 + 0.45 * (power - 0.75) / 0.45, 0.3, 1);
+        var show = _t < _statusUntil ? 1.0 : 0.0;
+        _status.Opacity += (show - _status.Opacity) * Math.Min(1, dt * 6);
     }
 
     private ContextMenu Menu()
@@ -365,13 +559,14 @@ public sealed class DockWindow : Window
             i.Click += (_, _) => a();
             menu.Items.Add(i);
         }
-        Add("Assistant widget", () => Shell.Toggle("assistant"));
+        Add("Show modules", () => SetRing(true));
         Add("Open Home, Chat and System", () => { Shell.Open("home"); Shell.Open("chat"); Shell.Open("system"); });
         Add("Close all modules", Shell.CloseAll);
         Add("Setup Guide", Shell.OpenSetupGuide);
-        var top = new MenuItem { Header = "Dock always on top", IsCheckable = true, IsChecked = Topmost };
+        var top = new MenuItem { Header = "Reactor always on top", IsCheckable = true, IsChecked = Topmost };
         top.Click += (_, _) => { Topmost = top.IsChecked; PrefsStore.Write("dock_on_top", Topmost); };
         menu.Items.Add(top);
+        Add("Hide reactor (icon stays by the clock)", Shell.HideReactor);
         menu.Items.Add(new Separator());
         Add("Exit JARVIS", Shell.Exit);
         return menu;

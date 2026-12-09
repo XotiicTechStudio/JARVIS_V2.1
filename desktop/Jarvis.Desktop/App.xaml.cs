@@ -26,6 +26,11 @@ public partial class App : Application
             Log("UI error: " + ex.Exception);
             ex.Handled = true;
         };
+        if (!e.Args.Contains("--snapshot") && !ClaimSingleInstance())
+        {
+            Shutdown(); // JARVIS already runs: it was asked to show the reactor
+            return;
+        }
         var home = EngineClient.FindHome();
         if (home is null)
         {
@@ -116,7 +121,8 @@ public partial class App : Application
         guide.Close();
         var dock = new DockWindow { Left = -30000, Top = -30000 };
         dock.Show();
-        await Task.Delay(600);
+        dock.SetRing(true);
+        await Task.Delay(1200);
         Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock");
         dock.Close();
         var mod = new ModuleWindow(Shell.Modules.First(m => m.Key == "chat"), 0) { Left = -30000, Top = -30000, Width = 900, Height = 640 };
@@ -134,8 +140,30 @@ public partial class App : Application
         Shell.Start();
     }
 
+    private static Mutex? _single;
+    private const string InstanceName = "XotiicTech.JARVIS.Desktop";
+
+    /// <summary>One JARVIS at a time. Launching it again just brings the reactor back.</summary>
+    private bool ClaimSingleInstance()
+    {
+        _single = new Mutex(true, InstanceName, out var first);
+        var show = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName + ".Show");
+        if (!first)
+        {
+            show.Set();
+            return false;
+        }
+        new Thread(() =>
+        {
+            while (show.WaitOne())
+                Dispatcher.Invoke(() => { if (_started) Shell.ShowReactor(); });
+        }) { IsBackground = true, Name = "jarvis-show" }.Start();
+        return true;
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
+        Shell.Tray?.Dispose();
         Engine?.Dispose();
         base.OnExit(e);
     }

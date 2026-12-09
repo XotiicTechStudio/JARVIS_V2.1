@@ -77,3 +77,7 @@
 - Speed: first word 4-20 s -> 0.2-0.4 s. Causes: Ollama unloading after 5 min, qwen3 silent "thinking" (~11 s), model reloads from different num_ctx, and resending the whole chat. Fixes: keep_alive 30m + preload at start/brain change, think=false, one num_ctx, recent-context window.
 - Memory/topics: only recent history is sent; a topic change sends just the new message plus a "user changed the subject" note. JARVIS learns lasting facts from what the user says (source "auto", audited as system:core, deduped, forgettable on the Memory page). Verified live: learned name + cat, recalled it, dinner question not dragged into Roblox.
 - 160 tests green.
+
+## 2026-12-08: living arc reactor + always a way back
+- The box dock is gone: JARVIS on the desktop is a round, see-through arc reactor (clicks pass through around it). It breathes while listening, flashes on "Jarvis", spins up while thinking, pulses while speaking, dims red when the engine is down, and shows short captions (Yes, sir? / what it heard). Click: the modules fan out in a glowing ring; drag: move it (remembered).
+- Bring him back: tray icon by the clock (click = show reactor; menu: modules, chat, assistant, settings, exit); closing the reactor hides it to the tray; launching JARVIS again just shows the reactor (single instance); desktop shortcut with a reactor icon (data\jarvis.ico).
