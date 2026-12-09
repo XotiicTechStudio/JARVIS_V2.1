@@ -28,7 +28,7 @@ MAX_COMMAND_S = 15.0
 SILENCE_END_S = 1.6    # a pause this long means you've finished (shorter cut people off)
 NO_SPEECH_GIVE_UP_S = 4.0
 FOLLOW_UP_S = 5.0   # after an answer, listen this long for a follow-up without the name
-PC_FOLLOW_S = 2.5   # the call: only the rest of the sentence that had "Jarvis" in it
+PC_FOLLOW_S = 5.0   # the call also gets 5 s for a follow-up without the name
 
 _NAME = re.compile(r"^(.*?)\b(?:hey|okay|ok|hi|yo)?[ ,]*"
                    r"\b(jarvis|jarvas|javis|jervis|jarvi|jarves)\b[\s,.!?:;-]*", re.I)
@@ -542,10 +542,11 @@ class Listener:
         if follow:
             called, request = True, (request if called else text.strip(" ,.!?"))
         if not called:  # sound-alikes ("Charvis") can score high: the name must be in the words
-            log.debug("wake candidate rejected: %r", text[:60])
+            log.info("heard (%s, no name, ignored): %r", source, text[:80])
             if sure:
                 self.on_state("listening")
             return  # not for JARVIS: stay quiet
+        log.info("heard (%s): %r", source, text[:80])
         if source == "mic" and self._leaked_from_call(text, len(rec.audio()) / RATE):
             log.info("mic request was the call leaking into the mic: treated as a call guest")
             source = "pc"

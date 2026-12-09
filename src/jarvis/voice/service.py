@@ -320,6 +320,7 @@ class VoiceService:
         try:
             if from_pc:
                 await self.say_stream(self.on_command(text, PC_GUEST))
+                self.listener.follow_up_pc()  # 5 s for a follow-up from the call, no name
                 return
             await self.say_stream(self.on_command(text))
         except Exception as exc:

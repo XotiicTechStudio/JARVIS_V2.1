@@ -165,3 +165,4 @@
 - Anyone in the call who says "Jarvis" now cuts off the answer in progress, while he's thinking or talking, and gets theirs answered.
 - If 3+ call interruptions come within 6 s he says "Too many people talking at once. One at a time, please." (at most every 10 s) and drops them.
 - Tests: 205 pass.
+- Call follow-up: after answering someone in the call he now listens 5 s for their follow-up without the name (was 2.5 s, and no follow-up after an answer). Log lines "heard (mic|pc): ..." show what he heard, to debug "not listening" reports.
