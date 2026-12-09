@@ -4,6 +4,7 @@ A fake OS layer records what would have happened; nothing is opened for real."""
 from __future__ import annotations
 
 import asyncio
+import sys
 
 import pytest
 
@@ -56,7 +57,8 @@ async def box(services):
 
 def test_app_names_and_urls() -> None:
     assert pc.app_key("Google Chrome") == "chrome"
-    assert pc.app_key("notepad.exe") == "notepad"
+    if sys.platform == "win32":
+        assert pc.app_key("notepad.exe") == "notepad"
     assert pc.app_key("cmd") is None and pc.app_key("powershell") is None
     assert pc.safe_url("youtube.com") == "https://youtube.com"
     assert pc.safe_url("localhost:8080") == "https://localhost:8080"
@@ -69,8 +71,9 @@ def test_app_names_and_urls() -> None:
 
 async def test_safe_tools_run_and_are_audited(box) -> None:
     b, fake, _, services = box
-    assert (await b.call("open_app", {"name": "notepad"})) == "Opened notepad."
-    assert ("start", "notepad.exe") in fake.did
+    if sys.platform == "win32":
+        assert (await b.call("open_app", {"name": "notepad"})) == "Opened notepad."
+        assert ("start", "notepad.exe") in fake.did
     assert "only open these apps" in await b.call("open_app", {"name": "cmd"})
     assert (await b.call("set_volume", {"action": "UP", "steps": 3})).startswith("Volume up")
     assert ("key", pc.VK["volume_up"], 3) in fake.did

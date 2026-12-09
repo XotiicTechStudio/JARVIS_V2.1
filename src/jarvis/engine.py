@@ -757,6 +757,9 @@ class Engine:
                              f"started: {exc}") from exc
         await self.s.audit.record(USER, "updates.install", "ok",
                                   {"version": rel["version"], "backup": str(saved)})
+        if sys.platform != "win32":
+            raise BadRequest("this update is a Windows setup; on macOS/Linux download the new "
+                             "build from the releases page instead")
         os.startfile(path)  # type: ignore[attr-defined]  # noqa: S606 - the user's click
         return {"started": True, "version": rel["version"]}
 

@@ -4,90 +4,76 @@ time, system readings, lock, and sleep/restart/shutdown (those need the user's a
 from __future__ import annotations
 
 import asyncio
-import glob
 import logging
-import os
 import re
-import subprocess
-import sys
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import quote_plus, urlparse
 
 from jarvis.core.permissions import Risk, Tag
+from jarvis.system import desktop
 from jarvis.system.monitor import SystemMonitor
 from jarvis.tools.base import Param, Tool, ToolBox
 
 log = logging.getLogger(__name__)
 
-VK = {"volume_mute": 0xAD, "volume_down": 0xAE, "volume_up": 0xAF, "next": 0xB0,
-      "previous": 0xB1, "stop": 0xB2, "play_pause": 0xB3}
+VK = desktop.VK
 
 
-class Windows:
-    """The only place that touches the OS (swapped for a fake in tests)."""
+class System:
+    """The only place that touches the OS (swapped for a fake in tests). Windows uses the
+    Windows API; macOS and Linux go through jarvis.system.desktop."""
+
+    windows = desktop.IS_WIN
 
     def start(self, target: str) -> None:
-        os.startfile(target)  # type: ignore[attr-defined]  # noqa: S606 - URL or allow-listed exe
+        desktop.start_app(target)  # an allow-listed app, or a checked http(s) address
 
     def run(self, args: list[str]) -> None:
-        subprocess.Popen(args, close_fds=True,  # noqa: S603 - fixed argument lists only
-                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        desktop.run(args)  # fixed argument lists only
 
     def key(self, vk: int, times: int = 1) -> None:
-        import ctypes
-        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
-        for _ in range(times):
-            user32.keybd_event(vk, 0, 0, 0)
-            user32.keybd_event(vk, 0, 2, 0)
+        desktop._vk(vk, times)  # noqa: SLF001
 
     def lock(self) -> None:
-        import ctypes
-        ctypes.windll.user32.LockWorkStation()  # type: ignore[attr-defined]
+        desktop.lock_screen()
 
     def sleep(self) -> None:
-        import ctypes
-        ctypes.windll.powrprof.SetSuspendState(0, 1, 0)  # type: ignore[attr-defined]
+        desktop.sleep_pc()
+
+    def volume(self, action: str, steps: int) -> None:
+        if self.windows:
+            if action == "mute":
+                self.key(VK["volume_mute"])
+            else:
+                self.key(VK["volume_" + action], steps)
+        else:
+            desktop.volume(action, steps)
+
+    def media(self, action: str) -> None:
+        if self.windows:
+            self.key(VK[action])
+        else:
+            desktop.media(action)
+
+    def power(self, action: str) -> str:
+        if self.windows:
+            self.run(["shutdown", {"shutdown": "/s", "restart": "/r"}[action], "/t", "60"])
+            return "in 60 seconds"
+        return desktop.power(action)
+
+    def cancel_power(self) -> None:
+        if self.windows:
+            self.run(["shutdown", "/a"])
+        else:
+            desktop.cancel_power()
 
 
-def _env(name: str) -> str:
-    return os.environ.get(name, "")
+Windows = System  # the old name (tests and older code)
 
-
-def _first(patterns: list[str]) -> str | None:
-    for p in patterns:
-        hits = sorted(glob.glob(p))
-        if hits:
-            return hits[-1]
-    return None
-
-
-# name -> how to start it. Only these can be opened (no arbitrary programs).
-APPS: dict[str, Callable[[], str | None]] = {
-    "chrome": lambda: _first([rf"{_env('ProgramFiles')}\Google\Chrome\Application\chrome.exe",
-                              rf"{_env('ProgramFiles(x86)')}\Google\Chrome\Application\chrome.exe",
-                              rf"{_env('LOCALAPPDATA')}\Google\Chrome\Application\chrome.exe"]),
-    "edge": lambda: "microsoft-edge:",
-    "firefox": lambda: _first([rf"{_env('ProgramFiles')}\Mozilla Firefox\firefox.exe"]),
-    "notepad": lambda: "notepad.exe",
-    "calculator": lambda: "calc.exe",
-    "file explorer": lambda: "explorer.exe",
-    "paint": lambda: "mspaint.exe",
-    "task manager": lambda: "taskmgr.exe",
-    "settings": lambda: "ms-settings:",
-    "spotify": lambda: "spotify:",
-    "discord": lambda: _first([rf"{_env('LOCALAPPDATA')}\Discord\app-*\Discord.exe"]),
-    "steam": lambda: "steam://open/main",
-    "vs code": lambda: _first([rf"{_env('LOCALAPPDATA')}\Programs\Microsoft VS Code\Code.exe",
-                               rf"{_env('ProgramFiles')}\Microsoft VS Code\Code.exe"]),
-    "roblox studio": lambda: _first(
-        [rf"{_env('LOCALAPPDATA')}\Roblox\Versions\*\RobloxStudioBeta.exe"]),
-    "blender": lambda: _first(
-        [rf"{_env('ProgramFiles')}\Blender Foundation\Blender *\blender.exe"]),
-    "obs": lambda: _first([rf"{_env('ProgramFiles')}\obs-studio\bin\64bit\obs64.exe"]),
-    "github desktop": lambda: _first([rf"{_env('LOCALAPPDATA')}\GitHubDesktop\GitHubDesktop.exe"]),
-}
+# name -> how to start it, for this system. Only these can be opened (no arbitrary programs).
+APPS: dict[str, Callable[[], str | None]] = desktop.installed_apps()
 ALIASES = {"google chrome": "chrome", "browser": "chrome", "microsoft edge": "edge",
            "calc": "calculator", "explorer": "file explorer", "files": "file explorer",
            "vscode": "vs code", "visual studio code": "vs code", "code": "vs code",
@@ -139,10 +125,20 @@ class Timers:
             t.cancel()
 
 
+async def _do(fn: Callable[..., Any], *args: Any) -> str | None:
+    """Runs one OS action in a thread; a missing system tool becomes a plain "Not done"."""
+    try:
+        await asyncio.to_thread(fn, *args)
+    except desktop.NotSupported as exc:
+        return f"Not done: {exc}."
+    except OSError as exc:
+        return f"Not done: {exc}."
+    return None
+
+
 def install(box: ToolBox, monitor: SystemMonitor | None, timers: Timers,
-            os_: Windows | None = None) -> None:
-    w = os_ or Windows()
-    is_windows = sys.platform == "win32"
+            os_: System | None = None) -> None:
+    w = os_ or System()
 
     async def open_app(a: dict[str, Any]) -> str:
         key = app_key(a["name"])
@@ -151,30 +147,26 @@ def install(box: ToolBox, monitor: SystemMonitor | None, timers: Timers,
         target = APPS[key]()
         if not target:
             return f"Not done: {key} doesn't seem to be installed on this PC."
-        await asyncio.to_thread(w.start, target)
-        return f"Opened {key}."
+        return await _do(w.start, target) or f"Opened {key}."
 
     async def open_website(a: dict[str, Any]) -> str:
         url = safe_url(a["url"])
-        await asyncio.to_thread(w.start, url)
-        return f"Opened {url} in the default browser."
+        return await _do(w.start, url) or f"Opened {url} in the default browser."
 
     async def web_search(a: dict[str, Any]) -> str:
         url = "https://www.google.com/search?q=" + quote_plus(a["query"])
-        await asyncio.to_thread(w.start, url)
-        return f"Opened a Google search for: {a['query']}. (You can't read the results.)"
+        return (await _do(w.start, url)
+                or f"Opened a Google search for: {a['query']}. (You can't read the results.)")
 
     async def volume(a: dict[str, Any]) -> str:
         action, steps = a["action"], int(a.get("steps", 5))
         if action in ("mute", "unmute"):  # one key toggles mute
-            await asyncio.to_thread(w.key, VK["volume_mute"])
-            return "Toggled mute."
-        await asyncio.to_thread(w.key, VK["volume_" + action], steps)
-        return f"Volume {action} by about {steps * 2}%."
+            return await _do(w.volume, "mute", 1) or "Toggled mute."
+        return await _do(w.volume, action, steps) or f"Volume {action} by about {steps * 2}%."
 
     async def media(a: dict[str, Any]) -> str:
-        await asyncio.to_thread(w.key, VK[a["action"]])
-        return f"Sent media key: {a['action'].replace('_', '/')}."
+        return (await _do(w.media, a["action"])
+                or f"Sent media key: {a['action'].replace('_', '/')}.")
 
     async def timer(a: dict[str, Any]) -> str:
         minutes, label = float(a["minutes"]), a.get("label") or "timer"
@@ -198,21 +190,21 @@ def install(box: ToolBox, monitor: SystemMonitor | None, timers: Timers,
         return "Live readings: " + ", ".join(parts) + "."
 
     async def lock(a: dict[str, Any]) -> str:
-        await asyncio.to_thread(w.lock)
-        return "Locked the PC."
+        return await _do(w.lock) or "Locked the PC."
 
     async def power(a: dict[str, Any]) -> str:
         action = a["action"]
         if action == "sleep":
-            await asyncio.to_thread(w.sleep)
-            return "Putting the PC to sleep."
-        flag = {"shutdown": "/s", "restart": "/r"}[action]
-        await asyncio.to_thread(w.run, ["shutdown", flag, "/t", "60"])
-        return f"{action.capitalize()} in 60 seconds. (Say 'cancel the shutdown' to stop it.)"
+            return await _do(w.sleep) or "Putting the PC to sleep."
+        try:
+            when = await asyncio.to_thread(w.power, action)
+        except (desktop.NotSupported, OSError) as exc:
+            return f"Not done: {exc}."
+        return f"{action.capitalize()} {when}. (Say 'cancel the shutdown' to stop it.)"
 
     async def cancel_power(a: dict[str, Any]) -> str:
-        await asyncio.to_thread(w.run, ["shutdown", "/a"])
-        return "Cancelled the pending shutdown or restart (if there was one)."
+        return (await _do(w.cancel_power)
+                or "Cancelled the pending shutdown or restart (if there was one).")
 
     names = ", ".join(APPS)
     box.add(Tool("open_app", f"Open an app on this PC. Only these: {names}.", Risk.MONITOR,
@@ -241,7 +233,7 @@ def install(box: ToolBox, monitor: SystemMonitor | None, timers: Timers,
                  ("minutes",), summary=lambda a: f"Timer {a['minutes']:g} min"))
     box.add(Tool("get_time", "The current date and time.", Risk.SAFE, now))
     box.add(Tool("system_status", "Live CPU, RAM and GPU readings of this PC.", Risk.SAFE, system))
-    if is_windows or os_ is not None:
+    if True:  # Windows, macOS and Linux (a missing system tool answers "Not done")
         box.add(Tool("lock_pc", "Lock the PC (sign-in screen).", Risk.MONITOR, lock,
                      summary=lambda a: "Lock the PC"))
         box.add(Tool("power", "Sleep, restart or shut down the PC (needs approval).", Risk.ASK,

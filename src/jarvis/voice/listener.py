@@ -328,7 +328,7 @@ class PcAudio:
         import ctypes
         import sys
 
-        if "soundcard" in sys.modules:
+        if sys.platform == "win32" and "soundcard" in sys.modules:
             # soundcard sets up Windows audio (COM) only for the thread that first imports
             # it; a later thread must do it itself. Doing it before that first import makes
             # soundcard fail ("Error 0x100000001"), so only here.
