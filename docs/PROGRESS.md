@@ -237,3 +237,15 @@
 - Tests 243 pass. Not yet tried against real Discord (needs the user's bot token).
 - Next: user pushes + publishes release; then Mac .app (via GitHub Actions macOS runner) and the
   local web command center (wishlist).
+
+## 2026-12-09: v0.3.1 fix release
+- Installed engine died on the first spoken word (no hello, "Engine offline"): piper_tts's
+  espeak-ng-data wasn't packaged (spec collected the "piper" stub only) and espeak exits the process
+  when it can't find its data. Fixed: spec collects piper_tts; tts.espeak_data() passes the folder
+  explicitly; missing data = voice off, not a crash. Verified with the packed engine + real voice files.
+- Updates back up data first (system/backup.py: data/ minus voice+logs, db via SQLite backup API,
+  .env; keeps 3; failed backup = no update).
+- The user's dev data (D:\CODE\JARVIS_V2.1\data) was copied into the installed home
+  (D:\JARVIS Files\App) after backing that up; the installed app is now the one to use.
+- JARVIS-Setup-0.3.1.exe SHA-256 0a5c2e8404eab25f9374eab0df6f78cd07b56d464cba23d3d5486ebfeb343157.
+- Versions: one patch step per release (user's rule).
