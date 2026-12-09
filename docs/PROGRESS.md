@@ -62,3 +62,11 @@
 - System Overview widget (user's favourite design): CPU/GPU/RAM sparklines seeded from history, disk space, network down/up, latest real notification. Assistant widget: reactor, streamed answers, voice-wave that moves while JARVIS thinks, quick jumps. Both see-through, draggable, position saved, right-click for always-on-top/close; toggles in Settings > Desktop widgets.
 - Setup Guide (5 steps): live checks, real PC scan (smartest runnable + uncensored pick, top 15 runnable, disk warning), Start/Get Ollama, model download with confirmation and progress, Voice (M5) and Agents/permissions info, Finish choices. Opens on first run; reopen from Settings. Original reactor art (no Marvel helmet).
 - Engine: setup.scan, ollama.start, models.pull (streamed). 140 tests green.
+
+## 2026-12-08: M5 voice
+- British voice (Piper "Alan"), "Hey Jarvis" wake word (openWakeWord), speech-to-text (faster-whisper base.en, CPU). User approved the ~210 MB download; files in data/voice, size-checked.
+- Spoken welcome at start-up ("Good evening, sir. JARVIS online. All systems operational." / AI-offline variant). Wake word -> records until you stop talking -> Whisper -> answer in a "Voice" chat -> spoken; JARVIS mutes the mic while he speaks.
+- Settings > Voice (speak, wake word, read chat aloud, volume, speed, test, stop, download), Setup Guide Voice step, Assistant widget mic button + live heard/answer text.
+- Verified offline round trip: synthesized "Hey Jarvis, what is the weather like today?" -> wake score 1.00, Whisper transcript exact. 149 tests green.
+- Reference: old projects (D:\CODE\jarvis, JARVIS AI, JARVIS_PRO_REAL) used pyttsx3 + Google speech; their 60+ PC-control tools are a reference for the later PC tools milestone (with permissions).
+- License: "Alan" is non-commercial; pick a CC-BY voice before public release.

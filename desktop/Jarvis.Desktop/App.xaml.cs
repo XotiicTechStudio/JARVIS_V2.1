@@ -40,7 +40,7 @@ public partial class App : Application
         if (snap >= 0 && snap + 1 < e.Args.Length) Snapshot.Folder = e.Args[snap + 1];
         Prefs = Prefs.Load(home);
         Reactor.ReducedMotion = Prefs.ReducedMotion;
-        Engine = new EngineClient(home);
+        Engine = new EngineClient(home) { Quiet = Snapshot.Folder is not null };
         Engine.EventReceived += OnEngineEvent;
         Engine.Exited += _ => { if (_main is null) _boot?.Fail("The engine stopped during start-up. See data\\logs\\jarvis.log."); };
 

@@ -117,3 +117,14 @@ async def test_chat_styles_and_models_via_engine(services):
     models = (await call(e, out, "models.list", rid=3))["result"]
     assert {"main", "fun", "online", "installed"} <= set(models)
     await e.close()
+
+
+async def test_voice_status_and_settings_via_engine(services):
+    e, out = make(services)
+    st = (await call(e, out, "voice.status"))["result"]
+    assert set(st["files"]) == {"tts", "wake", "stt"}
+    assert "error" in await call(e, out, "voice.set", {}, rid=2)
+    assert "error" in await call(e, out, "voice.set", {"wake_enabled": "on"}, rid=3)
+    st = (await call(e, out, "voice.set", {"speak_chat": True}, rid=4))["result"]
+    assert st["speak_chat"] is True
+    await e.close()

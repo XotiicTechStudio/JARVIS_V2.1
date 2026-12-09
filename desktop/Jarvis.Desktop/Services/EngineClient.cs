@@ -40,6 +40,9 @@ public sealed class EngineClient : IDisposable
         File.Exists(Path.Combine(dir, ".venv", "Scripts", "python.exe")) &&
         Directory.Exists(Path.Combine(dir, "src", "jarvis"));
 
+    /// <summary>When true the engine skips the spoken welcome.</summary>
+    public bool Quiet { get; set; }
+
     public void Start()
     {
         var psi = new ProcessStartInfo
@@ -58,6 +61,7 @@ public sealed class EngineClient : IDisposable
         psi.ArgumentList.Add("jarvis.engine");
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
         psi.Environment["PYTHONUNBUFFERED"] = "1";
+        if (Quiet) psi.Environment["JARVIS_QUIET"] = "1"; // snapshot runs: no spoken welcome
         _proc = Process.Start(psi) ?? throw new InvalidOperationException("could not start the engine");
         _proc.StandardInput.AutoFlush = true;
         _proc.StandardInput.NewLine = "\n";

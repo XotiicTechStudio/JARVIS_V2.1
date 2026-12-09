@@ -17,6 +17,7 @@ import contextlib
 import dataclasses
 import json
 import logging
+import os
 import sys
 import threading
 from collections.abc import Awaitable, Callable
@@ -135,7 +136,16 @@ class Engine:
             "memory.search": self.memory_search,
             "memory.add": self.memory_add,
             "memory.delete": self.memory_delete,
+            "voice.status": self.voice_status,
+            "voice.set": self.voice_set,
+            "voice.say": self.voice_say,
+            "voice.stop": self.voice_stop,
+            "voice.download": self.voice_download,
         }
+        from jarvis.voice.service import VoiceService
+
+        self.voice = VoiceService(services.settings.data_dir, self.event, self._voice_command)
+        self._voice_cid: int | None = None
         bus = services.bus
         self._unsub = [
             bus.subscribe(MetricsUpdated, self._on_metrics),
@@ -197,6 +207,14 @@ class Engine:
         self.event("approvals", {"pending": len(await self.s.approvals.pending())})
 
     # --- methods ------------------------------------------------------------------------
+    async def welcome(self) -> None:
+        """Speaks the greeting once at start-up, after the boot chime."""
+        from jarvis.voice.service import greeting
+
+        await asyncio.sleep(1.5)
+        ready = self.s.models.status.ready
+        await self.voice.say(greeting(datetime.now(), ready))
+
     async def hello(self, p: dict[str, Any]) -> dict[str, Any]:
         return {"name": "J.A.R.V.I.S.", "version": __version__, "maker": MAKER,
                 "website": WEBSITE}
@@ -374,9 +392,88 @@ class Engine:
                 self.event("chat.done", {"request": rid})
             except Exception as exc:  # report to the UI; the chat service already logs
                 self.event("chat.error", {"request": rid, "message": str(exc)})
+                return
+            if self.voice.prefs().speak_chat:
+                msgs = await self.s.chat.messages(cid)
+                if msgs and msgs[-1].role == "assistant":
+                    await self.voice.say(msgs[-1].content)
 
         self.spawn(run())
         return {"started": True}
+
+    # --- voice ----------------------------------------------------------------------------
+    async def _voice_command(self, text: str) -> str:
+        """A spoken request: answered in its own "Voice" conversation, shown live in the UI."""
+        if self._voice_cid is None:
+            self._voice_cid = await self.s.chat.new_conversation()
+        parts: list[str] = []
+        async for chunk in self.s.chat.send(self._voice_cid, text):
+            if chunk.content:
+                parts.append(chunk.content)
+                self.event("voice.chunk", {"conversation_id": self._voice_cid,
+                                           "text": chunk.content})
+        self.event("voice.done", {"conversation_id": self._voice_cid})
+        return "".join(parts)
+
+    async def voice_status(self, p: dict[str, Any]) -> dict[str, Any]:
+        return self.voice.status()
+
+    async def voice_set(self, p: dict[str, Any]) -> dict[str, Any]:
+        known = {"voice_enabled", "wake_enabled", "speak_chat", "voice_volume", "voice_speed"}
+        changes = {k: v for k, v in p.items() if k in known}
+        if not changes:
+            raise BadRequest("nothing to change")
+        try:
+            self.voice.update(changes)
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
+        await self.voice.sync_listener()
+        await self.s.audit.record(USER, "voice.settings", "ok", dict(sorted(changes.items())))
+        return self.voice.status()
+
+    async def voice_say(self, p: dict[str, Any]) -> dict[str, Any]:
+        text = _str(p, "text", 2000).strip()
+        self.spawn(self._say(text))
+        return {"started": True}
+
+    async def _say(self, text: str) -> None:
+        await self.voice.say(text, force=True)
+
+    async def voice_stop(self, p: dict[str, Any]) -> None:
+        self.voice.stop_speaking()
+
+    async def voice_download(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Downloads missing voice files (the UI asks the user first). Progress arrives as
+        `voice.download` events tagged with this request's id."""
+        from jarvis.voice import assets
+
+        todo = assets.missing(self.s.settings.data_dir)
+        rid = p.get("_id")
+        if not todo:
+            return {"started": False, "missing": 0}
+        loop = asyncio.get_running_loop()
+        last = [0.0]
+
+        def progress(key: str, done: int, total: int) -> None:
+            now = loop.time()
+            if now - last[0] > 0.5:
+                last[0] = now
+                loop.call_soon_threadsafe(self.event, "voice.download", {
+                    "request": rid, "file": key, "done": done, "total": total})
+
+        async def run() -> None:
+            try:
+                await asyncio.to_thread(assets.download, self.s.settings.data_dir, todo, progress)
+                await self.s.audit.record(USER, "voice.download", "ok", {"files": len(todo)})
+                self.event("voice.download", {"request": rid, "finished": True})
+                await self.voice.sync_listener()
+            except Exception as exc:
+                await self.s.audit.record(USER, "voice.download", "error",
+                                          {"error": str(exc)[:200]})
+                self.event("voice.download", {"request": rid, "error": str(exc)})
+
+        self.spawn(run())
+        return {"started": True, "missing": len(todo)}
 
     async def memory_search(self, p: dict[str, Any]) -> Any:
         return await self.s.memory.search(_str(p, "query", 200, required=False),
@@ -394,6 +491,7 @@ class Engine:
         await self.s.memory.delete(USER, _int(p, "id"))
 
     async def close(self) -> None:
+        await self.voice.stop()
         for unsub in self._unsub:
             unsub()
         if self._tasks:  # let replies already in flight finish, briefly
@@ -421,7 +519,11 @@ async def serve(stdin: IO[str], stdout: IO[str]) -> int:
 
     services = await start_services(settings, progress=progress)
     engine = Engine(services, out)
-    engine.event("ready", await engine.hello({}))
+    hello = await engine.hello({})
+    engine.event("ready", hello)
+    await engine.voice.start()
+    if not os.environ.get("JARVIS_QUIET"):
+        engine.spawn(engine.welcome())
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[str | None] = asyncio.Queue()
     threading.Thread(target=_stdin_lines, args=(loop, queue, stdin), daemon=True).start()

@@ -291,6 +291,9 @@ public sealed class AssistantWidget : DesktopWidget
     private long? _cid;
     private long _req;
     private bool _busy;
+    private Button _mic = null!;
+    private bool _wakeOn;
+    private bool _voiceReply;
 
     public AssistantWidget() : base("assistant", "assistant_widget", 540, 380)
     {
@@ -304,6 +307,9 @@ public sealed class AssistantWidget : DesktopWidget
         t.Children.Add(tt);
         head.Children.Add(t);
         var caps = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        _mic = CaptionButton("", "Listen for “Hey Jarvis”", async (_, _) => await ToggleWake());
+        caps.Children.Add(_mic);
+        caps.Children.Add(CaptionButton("", "Stop talking", async (_, _) => { try { await App.Engine.Call("voice.stop"); } catch (EngineException) { } }));
         caps.Children.Add(CaptionButton("", "Minimize", (_, _) => WindowState = WindowState.Minimized));
         caps.Children.Add(CaptionButton("", "Close", (_, _) => CloseWidget(), close: true));
         head.Children.Add(caps);
@@ -344,7 +350,64 @@ public sealed class AssistantWidget : DesktopWidget
         Content = new HudPanel { Child = dock, Margin = new Thickness(14), Padding = new Thickness(18, 12, 18, 10) };
         App.Engine.EventReceived += OnEvent;
         Closed += (_, _) => App.Engine.EventReceived -= OnEvent;
-        Loaded += (_, _) => _input.Focus();
+        Loaded += async (_, _) => { _input.Focus(); await LoadVoice(); };
+    }
+
+    private async Task LoadVoice()
+    {
+        try
+        {
+            var s = await App.Engine.Call("voice.status");
+            _wakeOn = s?["wake_enabled"]?.GetValue<bool>() == true;
+            ShowMic(s?["state"]?.ToString());
+        }
+        catch (EngineException) { }
+    }
+
+    private async Task ToggleWake()
+    {
+        try
+        {
+            var s = await App.Engine.Call("voice.set", new { wake_enabled = !_wakeOn });
+            _wakeOn = s?["wake_enabled"]?.GetValue<bool>() == true;
+            bool files = s?["files"]?["wake"]?.GetValue<bool>() == true && s?["files"]?["stt"]?.GetValue<bool>() == true;
+            if (_wakeOn && !files) _reply.Text = "The voice files aren't downloaded yet, sir. Settings → Voice.";
+            ShowMic(s?["state"]?.ToString());
+        }
+        catch (EngineException ex) { _reply.Text = ex.Message; }
+    }
+
+    private void ShowMic(string? state)
+    {
+        _mic.Foreground = _wakeOn ? Ui.B(state == "error" ? "Bad" : "Ok") : Ui.B("Text2");
+        _mic.ToolTip = _wakeOn ? "Listening for “Hey Jarvis” (click to stop)" : "Listen for “Hey Jarvis”";
+    }
+
+    private void OnVoice(string name, JsonNode? data)
+    {
+        switch (name)
+        {
+            case "voice.state":
+                var st = data?["state"]?.ToString();
+                ShowMic(st);
+                _wave.Active = st is "awake" or "thinking" or "speaking";
+                _core.Speed = st is "awake" or "thinking" or "speaking" ? 3 : 1;
+                if (st == "awake") { _reply.FontSize = 19; _reply.Text = "Yes, sir?"; }
+                if (st == "error") _reply.Text = "I can't reach the microphone, sir: " + data?["error"];
+                break;
+            case "voice.heard":
+                _reply.FontSize = 14;
+                _reply.Text = "“" + data?["text"] + "”" + Environment.NewLine + Environment.NewLine;
+                _voiceReply = true;
+                break;
+            case "voice.chunk" when _voiceReply:
+                _reply.Text += data?["text"];
+                _replyScroll.ScrollToEnd();
+                break;
+            case "voice.done":
+                _voiceReply = false;
+                break;
+        }
     }
 
     private async Task Ask()
@@ -377,6 +440,7 @@ public sealed class AssistantWidget : DesktopWidget
 
     private void OnEvent(string name, JsonNode? data)
     {
+        if (name.StartsWith("voice.")) { OnVoice(name, data); return; }
         if (!_busy || !name.StartsWith("chat.")) return;
         if (data?["request"] is not JsonValue v || !v.TryGetValue<long>(out var rid) || rid != _req) return;
         if (name == "chat.chunk")

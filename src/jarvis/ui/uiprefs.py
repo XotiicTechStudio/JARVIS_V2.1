@@ -29,6 +29,11 @@ class UiPrefs:
     pet_size: int = 150           # px, 90-260
     pet_x: int = -1               # -1 = not placed yet (bottom-right of the main screen)
     pet_y: int = -1
+    voice_enabled: bool = True    # JARVIS speaks (welcome, voice replies)
+    wake_enabled: bool = False    # listen for "Hey Jarvis" (microphone; off until turned on)
+    speak_chat: bool = False      # also read typed chat replies aloud
+    voice_volume: int = 80        # 0-100
+    voice_speed: int = 100        # 70-140 (% of normal)
     setup_done: bool = False      # first-run Setup Guide finished
     overview_widget: bool = True  # System Overview on the desktop (new UI)
     assistant_widget: bool = False
@@ -40,6 +45,8 @@ class UiPrefs:
 
     def clamp(self) -> UiPrefs:
         self.volume = max(0, min(100, int(self.volume)))
+        self.voice_volume = max(0, min(100, int(self.voice_volume)))
+        self.voice_speed = max(70, min(140, int(self.voice_speed)))
         self.pet_size = max(90, min(260, int(self.pet_size)))
         return self
 

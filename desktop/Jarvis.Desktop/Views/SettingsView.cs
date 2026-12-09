@@ -38,7 +38,7 @@ public sealed class SettingsView : UserControl
         DockPanel.SetDock(_modelStatus, Dock.Top);
         _modelStatus.Margin = new Thickness(0, 0, 0, 10);
         brain.Children.Add(_modelStatus);
-        var tip = Ui.Text("The main brain answers normally; the fun brain (optional) is used when Unfiltered or Funny is on. To download more models, use Setup & scan in the classic app (run.bat) until the Setup Guide is rebuilt.", "Small", 11.5, "Muted", wrap: true);
+        var tip = Ui.Text("The main brain answers normally; the fun brain (optional) is used when Unfiltered or Funny is on. To download more models, open the Setup Guide (Desktop widgets section) and go to AI Setup.", "Small", 11.5, "Muted", wrap: true);
         DockPanel.SetDock(tip, Dock.Bottom);
         tip.Margin = new Thickness(0, 10, 0, 0);
         brain.Children.Add(tip);
@@ -56,6 +56,7 @@ public sealed class SettingsView : UserControl
         style.Children.Add(note);
         _unfiltered.Click += async (_, _) => await SetStyle("unfiltered", _unfiltered);
         _funny.Click += async (_, _) => await SetStyle("funny", _funny);
+        right.Children.Add(Ui.Section("Voice", new VoicePanel(), glyph: ""));
         right.Children.Add(Ui.Section("Chat style", style, glyph: ""));
         right.Children.Add(Ui.Section("Desktop widgets", WidgetsPanel(), glyph: ""));
         right.Children.Add(Ui.Section("Startup and sounds", StartupPanel(), glyph: ""));

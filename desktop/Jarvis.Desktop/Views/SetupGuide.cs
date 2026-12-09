@@ -191,7 +191,13 @@ public sealed class SetupGuide : Window
             checks.Children.Add(Check("Audit log", s?["audit_ok"]?.GetValue<bool>() == true ? "ok" : "bad", "Every action is recorded and tamper-checked."));
         }
         catch (EngineException ex) { checks.Children.Add(Check("Engine", "bad", ex.Message)); }
-        checks.Children.Add(Check("Voice and wake word", "later", "Arrives in M5."));
+        try
+        {
+            var v = await App.Engine.Call("voice.status");
+            bool files = v?["files"]?["tts"]?.GetValue<bool>() == true && v?["files"]?["stt"]?.GetValue<bool>() == true;
+            checks.Children.Add(Check("Voice and wake word", files ? "ok" : "warn", files ? "British voice installed. Wake word: " + (v?["wake_enabled"]?.GetValue<bool>() == true ? "on." : "off (turn it on in the Voice step).") : "Voice files not downloaded yet: Voice step."));
+        }
+        catch (EngineException) { }
         checks.Children.Add(Check("Agent permissions", "later", "Arrives with Agent HQ in M6. JARVIS already asks you before anything sensitive."));
         checks.Children.Add(Check("Customize your experience", "warn", "Start-up, sounds and desktop widgets: last step."));
     }
@@ -306,12 +312,10 @@ public sealed class SetupGuide : Window
     // ---- 3. voice ------------------------------------------------------------------------------
     private static UIElement Voice()
     {
-        var st = Page("Voice", "Talk to JARVIS hands-free and hear him answer.");
-        st.Children.Add(Check("Wake word “Jarvis”", "later", "Runs on your PC; nothing is sent anywhere."));
-        st.Children.Add(Check("British voice", "later", "A natural local voice (Piper), close to the films' butler style."));
-        st.Children.Add(Check("Microphone and speaker test", "later", "Pick your devices and test them here."));
-        var e = Ui.Empty("", "Voice arrives in M5", "This step will let you choose your microphone, test the wake word and pick his voice.", "Arrives in M5");
-        st.Children.Add(e);
+        var st = Page("Voice", "Talk to JARVIS hands-free and hear him answer in a British voice. Download the voice files, test the voice, then turn on the wake word if you like.");
+        var scroll = Ui.Scroll(new VoicePanel());
+        scroll.MaxHeight = 340;
+        st.Children.Add(scroll);
         return st;
     }
 
