@@ -721,7 +721,17 @@ class Engine:
         path, rel = self._update_file, self._update
         if path is None or rel is None or not updates.verify(path, rel["sha256"]):
             raise BadRequest("no checked download to install: download it again")
-        await self.s.audit.record(USER, "updates.install", "ok", {"version": rel["version"]})
+        from jarvis.system.backup import backup_data
+
+        st = self.s.settings
+        try:  # your chats, memories and settings are saved first, every time
+            saved = await asyncio.to_thread(backup_data, st.base_dir, st.data_dir,
+                                            f"before-{rel['version']}")
+        except Exception as exc:
+            raise BadRequest(f"couldn't back up your data first, so the update was not "
+                             f"started: {exc}") from exc
+        await self.s.audit.record(USER, "updates.install", "ok",
+                                  {"version": rel["version"], "backup": str(saved)})
         os.startfile(path)  # type: ignore[attr-defined]  # noqa: S606 - the user's click
         return {"started": True, "version": rel["version"]}
 

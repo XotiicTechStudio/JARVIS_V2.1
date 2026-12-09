@@ -4,7 +4,9 @@
 from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 datas, binaries, hidden = [], [], []
-for pkg in ("faster_whisper", "ctranslate2", "piper", "openwakeword", "soundcard",
+# piper_tts is the real voice package ("piper" is only a renamed stub); its espeak-ng-data
+# folder must ship, or the first spoken word kills the engine
+for pkg in ("faster_whisper", "ctranslate2", "piper", "piper_tts", "openwakeword", "soundcard",
             "sounddevice", "onnxruntime", "tokenizers", "alembic", "jarvis",
             "discord", "davey", "nacl"):
     d, b, h = collect_all(pkg)

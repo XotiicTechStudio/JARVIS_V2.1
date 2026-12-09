@@ -33,6 +33,20 @@ def speakable(text: str) -> str:
     return t
 
 
+def espeak_data() -> Path | None:
+    """piper's pronunciation data. Passed explicitly: piper's default is the path on the
+    machine it was built on, and if espeak can't find it, it ends the whole process."""
+    try:
+        import piper_tts
+    except ImportError:
+        return None
+    d = Path(piper_tts.__file__).resolve().parent / "espeak-ng-data"
+    if (d / "phontab").is_file():
+        return d
+    log.error("voice disabled: %s is missing (reinstall JARVIS)", d)
+    return None
+
+
 class Speaker:
     """Loads the voice on first use; `say` blocks until done (run it in a thread)."""
 
@@ -60,13 +74,17 @@ class Speaker:
 
     @property
     def available(self) -> bool:
-        return self.path.is_file()
+        return self.path.is_file() and espeak_data() is not None
 
     def _get(self) -> object:
         with self._load:
             if self._voice is None:
                 from piper_tts import PiperVoice
-                self._voice = PiperVoice.load(self.path)
+
+                data = espeak_data()
+                if data is None:  # espeak would exit the whole process: refuse instead
+                    raise RuntimeError("the voice's espeak-ng-data folder is missing")
+                self._voice = PiperVoice.load(self.path, espeak_data_dir=data)
                 log.info("voice loaded: %s", self.path.name)
             return self._voice
 
