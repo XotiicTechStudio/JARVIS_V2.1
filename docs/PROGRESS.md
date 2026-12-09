@@ -222,3 +222,18 @@
 - User's big wishlist saved: docs/ideas/USER_WISHLIST_2026-12-09.md (voice changer, AI music
   producer/DAW, holographic web command center, JARVIS 2.0 cross-platform + Neural Link).
 - Tests: 236 pass; ruff, mypy clean; Release build + snapshot checked.
+
+## 2026-12-09 (morning): v0.3.0 built
+- Discord bot: text chat (mentions, replies, /jarvis, owner DMs; owner = full JARVIS, others get
+  web_search/read_webpage/get_time), AI-friend bot chat (typing-aware, nudges after 40 s quiet, 3
+  nudges max, 30-turn cap, /jarvis-friend, "jarvis stop"), /jarvis-panel (animated reactor GIF,
+  live stats, app-emoji icon buttons: mode, main/fun brain, friend chat, leave, delete data),
+  live model as bot status. Discord chats deleted after 5 quiet minutes; "delete Discord data"
+  (UI button, your voice/chat, panel) wipes calls + text; nothing goes to long-term memory.
+- Art: packaging/make_discord_art.py (Pillow, build-time only) -> src/jarvis/assets/discord;
+  packaging/make_bot_art.ps1 -> docs/release/bot-art (avatar, banner); make_icon.ps1 -> exe icon.
+- JARVIS-Setup-0.3.0.exe (154 MB) SHA-256 1f7ad57648f5f224536a9ddf0c0431fcd68d838325785449dcac6d08f210ee26
+  in JARVIS-Releases/release-files with RELEASE_NOTES.md; announcement docs/release/DISCORD_ANNOUNCEMENT_v0.3.0.md.
+- Tests 243 pass. Not yet tried against real Discord (needs the user's bot token).
+- Next: user pushes + publishes release; then Mac .app (via GitHub Actions macOS runner) and the
+  local web command center (wishlist).
