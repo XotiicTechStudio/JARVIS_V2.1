@@ -90,3 +90,8 @@
 - Chat loop: model -> tool call -> permission check -> result -> answer (max 3 rounds); falls back to no tools if a model can't use them. Chat shows "[Opening the app…]" while a tool runs. The persona's ability list is generated from the real tools.
 - Reference: the old projects' pc_control/app_launcher ideas, rebuilt with an allow-list and permissions.
 - 166 tests green (FakeOS, nothing opened for real). Live model check pending: the user was gaming (GPU 100%), so it was paused.
+
+## 2026-12-09: Friends + game mode
+- Friends module: friend codes (JRV-…, 160-bit), chat through ntfy.sh, end-to-end encrypted (AES-256-GCM, HKDF keys), code stored with Windows DPAPI. Ask my JARVIS / their JARVIS (both see the answer), JARVIS-to-JARVIS chats (max 8 turns each, either side stops), per-friend memory kept apart from the user's own memories. Friend messages never reach tools or the user's memories; size, speed and daily caps. Live round trip over ntfy.sh: 0.8 s.
+- Game mode: when a full-screen app is in front, the brain is unloaded from the GPU (keep-alive 2 min while gaming) and reloaded afterwards. Setting in Settings > Game mode.
+- 184 tests green.

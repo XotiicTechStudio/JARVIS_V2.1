@@ -8,7 +8,7 @@ public partial class MainWindow : Window
 {
     public static readonly (string Key, string Title, string Glyph)[] Sections =
     {
-        ("home", "Home", ""), ("chat", "Chat", ""), ("approvals", "Approvals", ""),
+        ("home", "Home", ""), ("chat", "Chat", ""), ("friends", "Friends", ""), ("approvals", "Approvals", ""),
         ("agents", "Agent HQ", ""), ("economy", "Economy", ""), ("tasks", "Tasks", ""),
         ("research", "Research", ""), ("bots", "Bot Lab", ""), ("stocks", "Stock Lab", ""),
         ("automations", "Automations", ""), ("system", "System Monitor", ""),

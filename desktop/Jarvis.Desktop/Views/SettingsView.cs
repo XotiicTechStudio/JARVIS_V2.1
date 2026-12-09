@@ -57,6 +57,7 @@ public sealed class SettingsView : UserControl
         _unfiltered.Click += async (_, _) => await SetStyle("unfiltered", _unfiltered);
         _funny.Click += async (_, _) => await SetStyle("funny", _funny);
         right.Children.Add(Ui.Section("Voice", new VoicePanel(), glyph: ""));
+        right.Children.Add(Ui.Section("Game mode", GamePanel(), glyph: ""));
         right.Children.Add(Ui.Section("Chat style", style, glyph: ""));
         right.Children.Add(Ui.Section("Desktop widgets", WidgetsPanel(), glyph: ""));
         right.Children.Add(Ui.Section("Startup and sounds", StartupPanel(), glyph: ""));
@@ -205,5 +206,38 @@ public sealed class SettingsView : UserControl
         n.Margin = new Thickness(0, 6, 0, 0);
         st.Children.Add(n);
         return st;
+    }
+
+    private static FrameworkElement GamePanel()
+    {
+        var sp = new StackPanel();
+        var box = new CheckBox { Content = "Free the GPU while a full-screen game is in front", IsChecked = true };
+        sp.Children.Add(box);
+        sp.Children.Add(Ui.Text("JARVIS unloads his AI from video memory so it can't cost you FPS, and loads it again when you leave the game. He still hears \"Jarvis\" (answers take a few seconds longer mid-game).", "Small", brush: "Muted", wrap: true));
+        var state = Ui.Text("", "Small", brush: "Accent");
+        sp.Children.Add(state);
+        bool loading = true;
+        box.Click += async (_, _) =>
+        {
+            if (loading) return;
+            try
+            {
+                var r = await App.Engine.Call("game.set", new { enabled = box.IsChecked == true });
+                state.Text = r?["active"]?.GetValue<bool>() == true ? "Active now: " + r?["app"] : "";
+            }
+            catch (EngineException ex) { box.IsChecked = !box.IsChecked; MessageBox.Show(ex.Message, "J.A.R.V.I.S."); }
+        };
+        sp.Loaded += async (_, _) =>
+        {
+            try
+            {
+                var r = await App.Engine.Call("game.status");
+                box.IsChecked = r?["enabled"]?.GetValue<bool>() ?? true;
+                state.Text = r?["active"]?.GetValue<bool>() == true ? "Active now: " + r?["app"] : "";
+            }
+            catch (EngineException) { }
+            finally { loading = false; }
+        };
+        return sp;
     }
 }
