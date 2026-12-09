@@ -393,6 +393,9 @@ public sealed class DockWindow : Window
         Place(_halo, Center - 125, Center - 125);
 
         foreach (var m in Shell.Modules) AddRingItem(m.Key, m.Glyph, m.Title);
+        var custom = AddRingItem("customize", "", "Customize assistant: name, personality, voice");
+        custom.Click -= RingClick;
+        custom.Click += (_, _) => PersonaPanel.Open();
         AddRingItem("assistant", "", "Assistant (talk or type)");
         AddRingItem("overview", "", "System Overview widget");
         var more = AddRingItem("menu", "", "More: Setup Guide, close all, exit");
@@ -425,7 +428,13 @@ public sealed class DockWindow : Window
             if (!_dragging) ClickCore();
             _dragging = false;
         };
-        hit.ContextMenu = Menu();
+        // right-click: fan the module ring out (or fold it back); the text menu lives on its "..." button
+        hit.MouseRightButtonUp += (_, e) =>
+        {
+            SetRing(!_ringOpen);
+            PrefsStore.Write("hub_ring_open", _ringOpen);
+            e.Handled = true;
+        };
         _status.Effect = (Effect)FindResource("TextGlow");
         Place(_status, Center - 110, Center + CoreSize / 2 + 2);
         Content = _canvas;
@@ -679,6 +688,7 @@ public sealed class DockWindow : Window
         Add("Home", () => Shell.Open("home"));
         Add("Chat", () => Shell.Open("chat"));
         Add("Settings", () => Shell.Open("settings"));
+        Add("Customize assistant (name, personality, voice)", PersonaPanel.Open);
         Add("Close all modules", Shell.CloseAll);
         menu.Items.Add(new Separator());
         Add("Setup Guide", Shell.OpenSetupGuide);

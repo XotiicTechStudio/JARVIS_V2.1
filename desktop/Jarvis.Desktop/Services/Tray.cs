@@ -34,6 +34,7 @@ public sealed class Tray : IDisposable
         Add("Chat", () => Shell.Open("chat"));
         Add("Assistant", () => Shell.Open("assistant"));
         Add("Settings", () => Shell.Open("settings"));
+        Add("Customize assistant", Views.PersonaPanel.Open);
         menu.Items.Add(new Forms.ToolStripSeparator());
         Add("Exit JARVIS", Shell.Exit);
         _icon.ContextMenuStrip = menu;

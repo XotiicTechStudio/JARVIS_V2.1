@@ -21,6 +21,27 @@ public sealed class PersonaPanel : StackPanel
     private readonly TextBlock _status = Ui.Text("", "Small", 11.5, "Muted", wrap: true);
     private JsonNode? _data;
     private bool _loading;
+    private static bool _pending;
+    private static event Action? RevealAsked;
+
+    /// <summary>Opens Settings scrolled to this section (right-click menu, ring, tray).</summary>
+    public static void Open()
+    {
+        _pending = true;
+        Shell.Open("settings");
+        RevealAsked?.Invoke();
+    }
+
+    private void Reveal()
+    {
+        if (!_pending) return;
+        _pending = false;
+        Dispatcher.BeginInvoke(() =>
+        {
+            (Parent as FrameworkElement ?? this).BringIntoView();
+            _name.Focus();
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
 
     public PersonaPanel()
     {
@@ -54,8 +75,14 @@ public sealed class PersonaPanel : StackPanel
         _template.SelectionChanged += (_, _) => { if (!_loading) FillFromTemplate(); };
         _voice.SelectionChanged += (_, _) => ShowVoice();
         App.Engine.EventReceived += OnEvent;
-        Unloaded += (_, _) => App.Engine.EventReceived -= OnEvent;
-        Loaded += async (_, _) => { App.Engine.EventReceived -= OnEvent; App.Engine.EventReceived += OnEvent; await Load(); };
+        Unloaded += (_, _) => { App.Engine.EventReceived -= OnEvent; RevealAsked -= Reveal; };
+        Loaded += async (_, _) =>
+        {
+            App.Engine.EventReceived -= OnEvent; App.Engine.EventReceived += OnEvent;
+            RevealAsked -= Reveal; RevealAsked += Reveal;
+            await Load();
+            Reveal();
+        };
     }
 
     private static TextBlock Label(string t)
