@@ -1,8 +1,10 @@
+import shutil
 import wave
 
 from jarvis.services import stop_services
 from jarvis.ui import uiprefs
-from jarvis.ui.boot import SOUNDS, STEPS, BootScreen
+from jarvis.ui.boot import STEPS, BootScreen
+from jarvis.ui.sounds import ASSETS
 from jarvis.ui.uiprefs import UiPrefs
 
 QUIET = UiPrefs(boot_sound=False, step_sound=False, ready_sound=False, reduced_motion=True)
@@ -21,8 +23,8 @@ def test_ui_prefs_validated(tmp_path):
 
 
 def test_sounds_are_real_wavs():
-    for name in ("power_on", "tick", "ready"):
-        with wave.open(str(SOUNDS / f"{name}.wav")) as w:
+    for name in ("power_on", "tick", "ready", "kenney/power_jarvis", "kenney/ready_warm"):
+        with wave.open(str(ASSETS / f"{name}.wav")) as w:
             assert w.getframerate() == 44100 and w.getnframes() > 1000
 
 
@@ -69,16 +71,25 @@ async def test_boot_screen_ticks_only_reported_steps(qtbot):
     assert boot.done and boot.status.startswith("Welcome back") and not boot.isVisible()
 
 
-def test_user_sounds_override_built_ins(tmp_path):
-    import shutil
+def test_sound_choices_and_user_override(tmp_path):
+    from jarvis.ui.sounds import CHOICES, DEFAULTS, path_for
 
-    from jarvis.ui.boot import Sound
+    for slot, options in CHOICES.items():
+        for choice in options:
+            assert path_for(slot, choice).is_file(), (slot, choice)
+        assert path_for(slot, "nonsense") == path_for(slot, DEFAULTS[slot])
+    shutil.copy(path_for("tick", "soft"), tmp_path / "ready.wav")
+    assert path_for("ready", "warm", tmp_path) == tmp_path / "ready.wav"
+    assert path_for("power", "jarvis", tmp_path).parent.name == "kenney"
 
-    shutil.copy(SOUNDS / "tick.wav", tmp_path / "ready.wav")
-    s = Sound("ready", 0.5, tmp_path)
-    if s.effect is not None:  # QtMultimedia available
-        assert s.effect.source().toLocalFile().endswith("/ready.wav")
-        assert "assets" not in s.effect.source().toLocalFile()
-    fallback = Sound("power_on", 0.5, tmp_path)
-    if fallback.effect is not None:
-        assert "assets" in fallback.effect.source().toLocalFile()
+
+def test_startup_settings_save(services, qtbot):
+    from jarvis.ui.widgets.startup_settings import StartupSettings
+
+    w = StartupSettings(services)
+    qtbot.addWidget(w)
+    w.calm.setChecked(True)
+    w.choice["ready"].setCurrentIndex(w.choice["ready"].findData("bright"))
+    w.enabled["power"].setChecked(False)
+    p = uiprefs.load(services.settings.data_dir / "ui.json")
+    assert p.reduced_motion and p.ready_choice == "bright" and not p.boot_sound

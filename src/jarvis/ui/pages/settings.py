@@ -29,6 +29,7 @@ from jarvis.ui import theme
 from jarvis.ui.asyncutil import schedule
 from jarvis.ui.widgets.glass import GlassPanel
 from jarvis.ui.widgets.model_setup import ModelSetup
+from jarvis.ui.widgets.startup_settings import StartupSettings
 
 if TYPE_CHECKING:
     from jarvis.services import Services
@@ -49,6 +50,10 @@ class SettingsPage(QWidget):
         self.setup = ModelSetup(services, setup)
         setup.body.addWidget(self.setup, 1)
         self.tabs.addTab(setup, "Setup && scan")
+        startup = GlassPanel("Startup & sounds", self)
+        self.startup = StartupSettings(services, startup)
+        startup.body.addWidget(self.startup, 1)
+        self.tabs.addTab(startup, "Startup && sounds")
         grid.addWidget(self.tabs, 0, 0)
         side = QVBoxLayout()
         side.setSpacing(16)

@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, QUrl
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -27,9 +27,9 @@ from PySide6.QtWidgets import QWidget
 
 from jarvis import MAKER, WEBSITE, __version__
 from jarvis.ui import theme
+from jarvis.ui.sounds import Sound, path_for
 from jarvis.ui.uiprefs import UiPrefs
 
-SOUNDS = Path(__file__).resolve().parents[1] / "assets" / "sounds"
 STEPS: tuple[tuple[str, str], ...] = (
     ("core", "Initializing core systems"),
     ("audit", "Verifying audit chain"),
@@ -56,27 +56,6 @@ def ease(x: float) -> float:
     return 1 - (1 - x) ** 3
 
 
-class Sound:
-    """Plays one WAV via QtMultimedia if it is available; silently does nothing if not."""
-
-    def __init__(self, name: str, volume: float, custom_dir: Path | None = None) -> None:
-        self.effect = None
-        try:
-            from PySide6.QtMultimedia import QSoundEffect
-        except ImportError:  # pragma: no cover - multimedia missing
-            return
-        custom = custom_dir / f"{name}.wav" if custom_dir else None
-        path = custom if custom is not None and custom.is_file() else SOUNDS / f"{name}.wav"
-        if path.exists():
-            self.effect = QSoundEffect()
-            self.effect.setSource(QUrl.fromLocalFile(str(path)))
-            self.effect.setVolume(volume)
-
-    def play(self) -> None:
-        if self.effect is not None:
-            self.effect.play()
-
-
 class BootScreen(QWidget):
     def __init__(self, prefs: UiPrefs | None = None, sounds_dir: Path | None = None) -> None:
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
@@ -98,10 +77,13 @@ class BootScreen(QWidget):
         self.fade = 0.0
         vol = self.prefs.volume / 100
         # The user's own WAVs in data/sounds (same names) replace the built-in ones.
-        sd = sounds_dir
-        self.snd_power = Sound("power_on", vol, sd) if self.prefs.boot_sound else None
-        self.snd_tick = Sound("tick", vol * 0.8, sd) if self.prefs.step_sound else None
-        self.snd_ready = Sound("ready", vol, sd) if self.prefs.ready_sound else None
+        sd, pr = sounds_dir, self.prefs
+        self.snd_power = (Sound(path_for("power", pr.power_choice, sd), vol)
+                          if pr.boot_sound else None)
+        self.snd_tick = (Sound(path_for("tick", pr.tick_choice, sd), vol * 0.8)
+                         if pr.step_sound else None)
+        self.snd_ready = (Sound(path_for("ready", pr.ready_choice, sd), vol)
+                          if pr.ready_sound else None)
         self._last_reveal = 0.0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._frame)

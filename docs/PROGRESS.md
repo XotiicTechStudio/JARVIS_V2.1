@@ -25,3 +25,9 @@
 - Chat: "remember that …" saves a note (source "chat"); every reply gets pinned notes + the best matches for the message. Persona says JARVIS can't change memory himself.
 - Memory page: add (kind, pin), search, edit, pin/unpin, forget (confirm).
 - Live test with qwen2.5:7b: recalled "Rex, a beagle" in a fresh conversation; honest that he can't delete memories. 110 tests, ruff, mypy green; 3/3 real launches clean.
+
+## 2026-12-08: design v2 + startup sequence (M4D D1/D2)
+- D1: solid navy design system, own line icons, sentence-case UI, Home redesign (hero + rings, AI brain, workforce, activity, quick actions), About panel (XotiicTech).
+- D2: see-through boot screen driven by the real start-up steps; sounds: CC0 Kenney sci-fi/interface picks (licences in assets/sounds/kenney) + built-in synthesised ones; Settings > Startup & sounds (per-sound on/off, choice with preview, volume, reduced motion, boot on/off); data/sounds overrides.
+- Model setup lists the whole Ollama library (snapshot + update), multi-GPU, plan for another PC/server.
+- 121 tests, ruff, mypy green; real launches clean.

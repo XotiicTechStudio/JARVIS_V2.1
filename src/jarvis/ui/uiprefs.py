@@ -19,6 +19,9 @@ class UiPrefs:
     ready_sound: bool = True     # chime when ready
     volume: int = 60             # 0-100
     reduced_motion: bool = False
+    power_choice: str = "jarvis"  # see ui/sounds.py CHOICES
+    tick_choice: str = "select"
+    ready_choice: str = "warm"
 
     def clamp(self) -> UiPrefs:
         self.volume = max(0, min(100, int(self.volume)))
@@ -40,6 +43,9 @@ def load(path: Path) -> UiPrefs:
             if isinstance(value, bool) and f.type in ("bool", bool):
                 setattr(prefs, f.name, value)
             elif isinstance(value, int) and not isinstance(value, bool) and f.type in ("int", int):
+                setattr(prefs, f.name, value)
+            elif (isinstance(value, str) and f.type in ("str", str) and len(value) <= 30
+                  and value.isidentifier()):
                 setattr(prefs, f.name, value)
     return prefs.clamp()
 
