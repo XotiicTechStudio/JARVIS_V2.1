@@ -69,4 +69,4 @@
 - Settings > Voice (speak, wake word, read chat aloud, volume, speed, test, stop, download), Setup Guide Voice step, Assistant widget mic button + live heard/answer text.
 - Verified offline round trip: synthesized "Hey Jarvis, what is the weather like today?" -> wake score 1.00, Whisper transcript exact. 149 tests green.
 - Reference: old projects (D:\CODE\jarvis, JARVIS AI, JARVIS_PRO_REAL) used pyttsx3 + Google speech; their 60+ PC-control tools are a reference for the later PC tools milestone (with permissions).
-- License: "Alan" is non-commercial; pick a CC-BY voice before public release.
+- License: "Alan" is non-commercial; user confirmed JARVIS is personal and free, so Alan stays.
