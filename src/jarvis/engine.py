@@ -209,8 +209,13 @@ class Engine:
             "pc.full_control": self.full_control,
             "game.set": self.game_set,
         }
+        # the Discord page's live feed: memory only, cleared by "delete Discord data"
+        from collections import deque
+
         from jarvis.voice.service import VoiceService
 
+        self._discord_feed: deque[dict[str, Any]] = deque(maxlen=300)
+        self._discord_counts: dict[str, int] = {}
         self.voice = VoiceService(services.settings.data_dir, self.event, self._voice_command)
         self._voice_cid: int | None = None
         self._pc_cid: int | None = None
@@ -219,11 +224,6 @@ class Engine:
         self._bot_cid: int | None = None  # the bot's call conversation (deleted on leave)
         self._text_cids: dict[int, tuple[int, float]] = {}  # Discord channel -> (chat, last)
         self._bot_last = 0.0  # last request in the bot's call (5 quiet minutes = deleted)
-        # the Discord page's live feed: memory only, cleared by "delete Discord data"
-        from collections import deque
-
-        self._discord_feed: deque[dict[str, Any]] = deque(maxlen=300)
-        self._discord_counts: dict[str, int] = {}
         self._update: dict[str, Any] | None = None  # the newer release found by the last check
         self._update_file: Path | None = None
         from jarvis.system.gamemode import GameWatch
@@ -251,6 +251,11 @@ class Engine:
                 self._closed_pipe = True
 
     def event(self, name: str, data: Any) -> None:
+        if name == "discord.activity" and isinstance(data, dict):  # the Discord page's feed
+            self._discord_feed.append(data)
+            if data.get("step") in ("in", "out"):
+                key = f"{data.get('kind')}_{data.get('step')}"
+                self._discord_counts[key] = self._discord_counts.get(key, 0) + 1
         self.emit({"event": name, "data": to_json(data)})
 
     def changed(self, method: str) -> None:
@@ -940,16 +945,12 @@ class Engine:
             return self._voice_command(f"{name}: {text}", guest=BOT_GUEST, bot_call=True)
 
         def emit(name: str, data: object) -> None:
-            if name == "discord.activity" and isinstance(data, dict):
-                self._discord_feed.append(data)
-                if data.get("step") in ("in", "out"):
-                    key = f"{data.get('kind')}_{data.get('step')}"
-                    self._discord_counts[key] = self._discord_counts.get(key, 0) + 1
             if name == "discord.bot" and isinstance(data, dict):
                 # in a call, the bot hears everyone itself: the PC-audio ear would double it
                 self.voice.bot_in_call = data.get("state") == "in-call"
             self.event(name, data)
 
+        self.voice.bot_hears = lambda: self.bot is not None and self.bot.hears_people()
         self.bot = JarvisBot(st.discord_token.get_secret_value(), st.discord_owner_id,
                              lambda a: listener.transcribe(a, careful=True), ask,
                              self.voice.speaker.synth, emit, on_left=self._forget_bot_call,

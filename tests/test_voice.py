@@ -575,7 +575,7 @@ def test_call_leaking_into_the_mic_is_not_the_user() -> None:
 
 def test_call_sentence_with_a_pause_is_one_request() -> None:
     """ "Jarvis, can you ... look up the weather" with a pause inside is ONE request, sent
-    when they stop talking; a bare "Jarvis" gets no reply until the question comes."""
+    when they stop talking; a question right after a bare "Jarvis" joins it."""
     import time
 
     from jarvis.voice import listener as L
@@ -595,12 +595,29 @@ def test_call_sentence_with_a_pause_is_one_request() -> None:
     li._pc_flush()
     assert got == ["can you look up the weather"]
     li._pc_heard(3, piece, now + 10, False)
-    li._pc_pending_at -= 2
+    li._pc_pending_at -= 1
     li._pc_flush()
-    assert got == ["can you look up the weather"]  # bare "Jarvis": waits, says nothing
-    li._pc_heard(4, piece, now + 13, False)
+    assert got == ["can you look up the weather"]  # bare "Jarvis": a moment for the question
+    li._pc_heard(4, piece, now + 11.5, False)
     li._pc_flush(force=True)
     assert got[-1] == "what time is it"
+
+
+def test_bare_jarvis_from_the_call_gets_a_yes() -> None:
+    """ "Jarvis" then quiet: he's handed "" (says "Yes?" and opens the follow-up window)."""
+    import time
+
+    from jarvis.voice import listener as L
+
+    got: list[str] = []
+    li = L.Listener(VOICE, lambda s: None, lambda t: None, None, got.append)
+    li.transcribe = lambda a, careful=False: "Jarvis."  # type: ignore[method-assign]
+    li._pc_heard(1, np.full(RATE, 3000, np.int16), time.monotonic(), False)
+    li._pc_flush()
+    assert got == []
+    li._pc_pending_at -= L.BARE_NAME_S + 0.1
+    li._pc_flush()
+    assert got == [""]
 
 
 def test_laughter_is_not_a_follow_up() -> None:
@@ -641,3 +658,33 @@ def test_envelope_follows_loudness():
     assert len(env) == 4
     assert env[0] == 0 and env[1] == 0 and env[2] > 0.9
     assert envelope(np.zeros(0, dtype=np.float32), rate) == []
+
+
+async def test_pc_ear_answers_when_discord_bot_is_deaf(monkeypatch, tmp_path):
+    import asyncio
+
+    from jarvis.voice import service as svc
+
+    monkeypatch.setattr(svc, "BOT_GRACE_S", 0.01)
+    handled: list[str] = []
+
+    class Fake:
+        bot_in_call = True
+        bot_hears = staticmethod(lambda: False)
+        _bot_covers = svc.VoiceService._bot_covers
+        feed: list[dict] = []
+
+        def emit(self, name, data):
+            self.feed.append(data)
+
+        async def _handle(self, text, from_pc=False, urgent=False):
+            handled.append(text)
+
+    f = Fake()
+    await svc.VoiceService._unless_bot_hears(f, "jarvis hi", True)  # type: ignore[arg-type]
+    assert handled == ["jarvis hi"]
+    assert f.feed[0]["step"] == "in" and f.feed[0]["text"] == "jarvis hi"  # on the Discord page
+    f.bot_hears = staticmethod(lambda: True)  # type: ignore[assignment]
+    await svc.VoiceService._unless_bot_hears(f, "jarvis again", True)  # type: ignore[arg-type]
+    assert handled == ["jarvis hi"]  # the bot hears the call itself: no double answer
+    await asyncio.sleep(0)

@@ -74,6 +74,8 @@ class JarvisBot:
         self.set_model: Callable[[str, str], Awaitable[str]] | None = None
         self.icons: dict[str, Any] = {}  # the panel's app-emoji icons
         self.hear_owner = False  # test mode: hear you in the call too (your PC mic waits)
+        # call audio counters (for the log every 20 s in a call; no audio or words kept)
+        self.audio = {"frames": 0, "no_user": 0, "owner": 0, "fed": 0}
         self.ear = CallEar(transcribe, self._request_from_thread, self._called_from_thread)
         self.client: Any = None
         self.vc: Any = None
@@ -91,8 +93,9 @@ class JarvisBot:
         user = getattr(self.client, "user", None)
         return {"state": self.state, "error": self.error, "bot": str(user) if user else "",
                 "channel": f"{ch.guild.name} / {ch.name}" if ch is not None else "",
-                "people": [m.display_name for m in getattr(ch, "members", [])
-                           if not m.bot and m.id != self.owner_id] if ch is not None else [],
+                "people": [m.display_name + (" (you)" if m.id == self.owner_id else "")
+                           for m in getattr(ch, "members", []) if not m.bot]
+                          if ch is not None else [],
                 "heard": [f"{n}: {t}" for n, t in self.ear.heard],
                 "decrypted": dave.stats["ok"], "decrypt_failed": dave.stats["fail"],
                 "test_mode": self.hear_owner}
@@ -125,11 +128,25 @@ class JarvisBot:
                 return False
 
             def write(self, user: Any, data: Any) -> None:
-                if user is None or getattr(user, "bot", False):
+                a = bot.audio
+                a["frames"] += 1
+                uid = getattr(user, "id", None)
+                if uid is None:  # Discord hasn't said whose voice this is yet: ask by ssrc
+                    try:
+                        uid = bot.vc._get_id_from_ssrc(data.packet.ssrc)  # type: ignore[union-attr]
+                    except Exception:
+                        uid = None
+                    if uid is None:
+                        a["no_user"] += 1
+                        return
+                    user = bot.vc.guild.get_member(uid) if bot.vc is not None else None
+                if getattr(user, "bot", False):
                     return
-                if user.id == bot.owner_id and not bot.hear_owner:
+                if uid == bot.owner_id and not bot.hear_owner:
+                    a["owner"] += 1
                     return
-                bot.ear.feed(user.id, getattr(user, "display_name", str(user)), data.pcm)
+                a["fed"] += 1
+                bot.ear.feed(uid, getattr(user, "display_name", None) or "someone", data.pcm)
 
             def cleanup(self) -> None:
                 pass
@@ -248,6 +265,8 @@ class JarvisBot:
 
         @client.event
         async def on_voice_state_update(member: Any, before: Any, after: Any) -> None:
+            if self.vc is not None and before.channel != after.channel:
+                self.emit("discord.bot", self.status())  # who's in the call changed
             if member.id == self.owner_id and before.channel != after.channel:
                 if after.channel is not None:
                     await self.join(after.channel)  # follow you
@@ -261,6 +280,7 @@ class JarvisBot:
         self.ear.start()
         keep = asyncio.create_task(self._keep_going())
         presence = asyncio.create_task(self._presence_loop())
+        diag = asyncio.create_task(self._audio_log_loop())
         self._set("connecting")
         try:
             await client.start(self.token)
@@ -273,6 +293,7 @@ class JarvisBot:
         finally:
             keep.cancel()
             presence.cancel()
+            diag.cancel()
             self.ear.stop()
             if self.state != "error":
                 self._set("off")
@@ -347,6 +368,24 @@ class JarvisBot:
             f.stop()
             await msg.channel.send(f"(Pausing the AI chat after {FRIEND_TURNS} replies. My owner "
                                    "can type /jarvis-friend to keep going.)")
+
+    def hears_people(self) -> bool:
+        """True once the bot has turned someone's call audio into words (so it really hears)."""
+        return self.ear.words > 0
+
+    async def _audio_log_loop(self) -> None:
+        """While in a call: one line every 20 s saying what audio arrives and what happens to it
+        (counts only), so "he doesn't answer in Discord" can be traced."""
+        last = None
+        while True:
+            await asyncio.sleep(20)
+            if self.vc is None or not self.vc.is_connected():
+                continue
+            now = (dict(self.audio), dict(dave.stats), self.ear.pieces, self.ear.words)
+            if now != last:
+                log.info("call audio: %s | dave %s | speech pieces %d, with words %d",
+                         now[0], now[1], now[2], now[3])
+                last = now
 
     async def _presence_loop(self) -> None:
         """The bot's Discord status shows the brain he's running right now."""

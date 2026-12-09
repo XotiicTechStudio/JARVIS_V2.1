@@ -16,7 +16,7 @@
     <Product>J.A.R.V.I.S.</Product>
     <Authors>XotiicTech</Authors>
     <Copyright>© 2026 XotiicTech · xotiictech.net</Copyright>
-    <Version>0.3.2</Version>
+    <Version>0.3.3</Version>
     <ApplicationIcon>Assets/jarvis.ico</ApplicationIcon>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>

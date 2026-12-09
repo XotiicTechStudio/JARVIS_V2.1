@@ -19,6 +19,7 @@ from jarvis.voice.tts import Speaker
 CROWD_WINDOW_S = 6.0  # this many call interruptions in this window = too many talking
 CROWD_COUNT = 3
 
+BOT_GRACE_S = 3.0  # the Discord bot gets this long to answer a call request itself
 log = logging.getLogger(__name__)
 PC_GUEST = ("someone in a voice call heard through the PC's speakers (probably one of the "
             "user's friends on Discord). Several people may talk at once and the words can be "
@@ -70,6 +71,8 @@ class VoiceService:
         self._busy = False
         self.bot_in_call = False  # the Discord bot hears the call: ignore the PC-audio ear
         self.mic_paused_in_call = False  # Discord test mode: the bot hears you, so the mic waits
+        # does the bot really hear the call? If not, the PC ear / mic answer after all
+        self.bot_hears: Callable[[], bool] | None = None
         self.address = "sir"  # what he calls the user (persona)
         self._current: asyncio.Task[None] | None = None
         self._crowd: deque[float] = deque(maxlen=10)
@@ -294,11 +297,34 @@ class VoiceService:
         if self._loop is not None:
             self._loop.call_soon_threadsafe(self._set_state, state)
 
+    def _bot_covers(self) -> bool:
+        return self.bot_in_call and (self.bot_hears is None or self.bot_hears())
+
+    async def _unless_bot_hears(self, text: str, from_pc: bool) -> None:
+        """The bot is in the call: give it a moment to answer this itself. If it still hasn't
+        heard anyone (its ear isn't working), answer from here so he never goes silent."""
+        await asyncio.sleep(BOT_GRACE_S)
+        if self._bot_covers():
+            return
+        log.warning("the Discord bot hasn't heard anyone in the call: answering from %s",
+                    "PC audio" if from_pc else "the mic")
+        now = time.time()
+        self.emit("discord.activity", {"kind": "call", "step": "in", "who": "someone in the call",
+                                       "text": text[:600], "where": "heard through PC audio",
+                                       "ts": now})
+        self.emit("discord.activity", {"kind": "call", "step": "info", "who": "JARVIS",
+                                       "text": "answering from the PC (the bot can't hear the "
+                                       "call yet)", "where": "", "ts": now})
+        await self._handle(text, from_pc=from_pc)
+
     def _heard_from_thread(self, text: str) -> None:
+        if self._loop is None:
+            return
         if self.mic_paused_in_call and self.bot_in_call:
-            return  # test mode: the bot hears you in the call; no double answers
-        if self._loop is not None:
-            asyncio.run_coroutine_threadsafe(self._handle(text), self._loop)
+            # test mode: the bot hears you in the call; no double answers (unless it's deaf)
+            asyncio.run_coroutine_threadsafe(self._unless_bot_hears(text, False), self._loop)
+            return
+        asyncio.run_coroutine_threadsafe(self._handle(text), self._loop)
 
     def _pc_level_from_thread(self, on: bool, level: float, device: str) -> None:
         if self._loop is not None:
@@ -306,8 +332,12 @@ class VoiceService:
                 self.emit, "voice.pc", {"on": on, "level": round(level, 2), "device": device})
 
     def _heard_pc_from_thread(self, text: str) -> None:
-        if self._loop is not None and not self.bot_in_call:
-            asyncio.run_coroutine_threadsafe(self._handle(text, from_pc=True), self._loop)
+        if self._loop is None:
+            return
+        if self.bot_in_call:
+            asyncio.run_coroutine_threadsafe(self._unless_bot_hears(text, True), self._loop)
+            return
+        asyncio.run_coroutine_threadsafe(self._handle(text, from_pc=True), self._loop)
 
     def _barge_pc_from_thread(self, text: str) -> None:
         if self._loop is not None:

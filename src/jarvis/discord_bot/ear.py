@@ -61,6 +61,9 @@ class Speaker:
 
 
 class CallEar:
+    pieces = 0  # speech pieces sent to Whisper this call
+    words = 0   # ... that came back as words
+
     def __init__(self, transcribe: Callable[[np.ndarray], str],
                  on_request: Callable[[int, str, str], None],
                  on_called: Callable[[int, str], None] | None = None,
@@ -79,6 +82,7 @@ class CallEar:
     # --- lifecycle --------------------------------------------------------------------------
     def start(self) -> None:
         self._stop.clear()
+        self.pieces = self.words = 0
         self._thread = threading.Thread(target=self._work, name="jarvis-bot-ear", daemon=True)
         self._thread.start()
 
@@ -139,6 +143,7 @@ class CallEar:
 
     def clear(self) -> None:
         """Drops everything from the call: buffered audio, pending requests, what was heard."""
+        self.pieces = self.words = 0
         with self._lock:
             self.people.clear()
             self.heard.clear()
@@ -172,9 +177,11 @@ class CallEar:
         sp = self.people.get(user_id)
         if sp is None or len(pcm) < 4000:  # < 0.25 s
             return
+        self.pieces += 1
         text = self.transcribe(pcm.astype(np.float32) / 32768.0).strip()
         if not text:
             return
+        self.words += 1  # the bot really hears people (decryption works)
         start = end - len(pcm) / 16000
         called, request = split_wake(text)
         if sp.pending is not None:

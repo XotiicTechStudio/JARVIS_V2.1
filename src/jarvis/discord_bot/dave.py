@@ -32,7 +32,9 @@ def dave_decrypt(vc: Any, ssrc: int, data: bytes, media: Any) -> bytes:
     """One transport-decrypted frame -> the opus frame (or silence if it can't be read)."""
     conn = getattr(vc, "_connection", None)
     session = getattr(conn, "dave_session", None)
-    if session is None or not getattr(conn, "dave_protocol_version", 0) or not session.ready:
+    # not session.ready: davey keeps that False for a member that joined by MLS welcome (the
+    # usual case for a bot) even once it holds everyone's keys, so just try to decrypt
+    if session is None or not getattr(conn, "dave_protocol_version", 0):
         stats["bypass"] += 1
         return data  # not an encrypted call (yet): nothing to undo
     if data == OPUS_SILENCE:
@@ -64,6 +66,11 @@ def install() -> None:
     global _installed
     if _installed:
         return
+    import os
+
+    if os.environ.get("JARVIS_DAVE_DEBUG"):  # troubleshooting: log the DAVE handshake
+        for name in ("discord.gateway", "discord.voice_state"):
+            logging.getLogger(name).setLevel(logging.DEBUG)
     import davey
     import discord.opus
     from discord.ext.voice_recv import opus as vr_opus
@@ -96,6 +103,7 @@ def install() -> None:
         self.decryptor.decrypt_rtp = decrypt_rtp
 
     reader.AudioReader.__init__ = init  # type: ignore[method-assign]
+    _signal_transitions()
 
     # a corrupt frame must not stop the whole reader: decode it as 20 ms of silence
     decoder_cls = getattr(vr_opus, "PacketDecoder", None)
@@ -110,3 +118,54 @@ def install() -> None:
 
         decoder_cls._decode_packet = decode
     _installed = True
+
+
+def _signal_transitions() -> None:
+    """discord.py 2.7.1 processes the MLS welcome/commit but never tells the DAVE session to
+    switch keys (its own comment: "in the future, the session should be signaled too"), so the
+    session stays not-ready and holds no decryptor for anyone (NoDecryptorForUser). davey says:
+    after a welcome or commit call prepare_transition, and on execute call execute_transition."""
+    import struct
+
+    from discord import gateway, voice_state
+
+    ws_cls = gateway.DiscordVoiceWebSocket
+    original_binary = ws_cls.received_binary_message
+
+    async def received_binary_message(self: Any, msg: bytes) -> None:
+        await original_binary(self, msg)
+        try:
+            op = msg[2]
+            if op not in (ws_cls.MLS_ANNOUNCE_COMMIT_TRANSITION, ws_cls.MLS_WELCOME):
+                return
+            state = self._connection
+            session = state.dave_session
+            if session is None:
+                return
+            tid = struct.unpack_from(">H", msg, 3)[0]
+            version = state.dave_pending_transitions.get(tid, state.dave_protocol_version) or 1
+            session.prepare_transition(tid, version)
+            if tid == 0:  # 0 = use the new keys right away (no execute message follows)
+                session.execute_transition(0)
+            stats["prepared"] = stats.get("prepared", 0) + 1
+        except Exception:
+            log.debug("DAVE prepare_transition failed", exc_info=True)
+
+    ws_cls.received_binary_message = received_binary_message  # type: ignore[method-assign]
+
+    state_cls = voice_state.VoiceConnectionState
+    original_execute = state_cls._execute_transition
+
+    async def execute_transition(self: Any, transition_id: int) -> None:
+        session = self.dave_session
+        if session is not None:
+            try:
+                session.execute_transition(transition_id)
+                stats["executed"] = stats.get("executed", 0) + 1
+                log.info("DAVE keys switched (transition %d, ready=%s)", transition_id,
+                         getattr(session, "ready", None))
+            except Exception:
+                log.debug("DAVE execute_transition failed", exc_info=True)
+        await original_execute(self, transition_id)
+
+    state_cls._execute_transition = execute_transition  # type: ignore[method-assign]

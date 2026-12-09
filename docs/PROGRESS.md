@@ -258,3 +258,15 @@
   played back in step), thinking sweep, wake-up shockwave, orbiting sparks; the speaking pulse is no
   longer a made-up sine. 249 tests pass.
 - JARVIS-Setup-0.3.2.exe SHA-256 8331aca29aa862373c17dc0e9a75f34dbb024f43773e1d083675e0eba842d114 (packed engine tested: voice loads, greeting spoken, clean stop).
+
+## 2026-12-09: v0.3.3
+- Discord bot now HEARS encrypted calls: discord.py 2.7.1 processes the MLS welcome/commit but
+  never calls davey prepare_transition/execute_transition, so the session stayed not-ready with
+  no decryptors (NoDecryptorForUser). dave._signal_transitions() adds both. Verified live with an
+  alt account: keys switched ready=True, 148 frames decrypted / 0 failed, requests heard.
+- Fallback: if the bot hasn't turned any call audio into words, the PC ear / test-mode mic answer
+  after 3 s instead of staying silent (shown in the Discord feed).
+- Mic + PC audio reconnect by themselves (Bluetooth headset mode switch used to kill the listener).
+- Call follow-ups: 8 s window (Discord + Whisper lag), bare "Jarvis" from the call -> "Yes?".
+- Discord page lists everyone in the call (you marked) and refreshes on join/leave.
+- Bot logs call-audio counts every 20 s in a call (no words); JARVIS_DAVE_DEBUG=1 logs the handshake.

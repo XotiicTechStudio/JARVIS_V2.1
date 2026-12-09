@@ -34,7 +34,9 @@ SCAN_MAX_MUTED = 60   # ... and while he talks (~4.8 s, so a "Jarvis" cuts in fa
 JOIN_S = 1.0          # a pause shorter than this (on top of SCAN_GAP) = same sentence
 MAX_CALL_REQUEST_S = 8.0  # words added to a call request after the name, at most
 SENTENCE_END_S = 0.9  # quiet after the last piece before a call request is sent
-PC_FOLLOW_S = 5.0   # the call also gets 5 s for a follow-up without the name
+PC_FOLLOW_S = 8.0   # the call gets 8 s for a follow-up without the name (Discord + Whisper
+                    # delay eat ~3 s of it, so it feels like 5)
+BARE_NAME_S = 1.5   # "Jarvis" then quiet this long: he says "Yes?" and waits for the question
 
 JARVIS_SPELLINGS = ("jarvis", "jarvas", "javis", "jervis", "jarvi", "jarves", "jarvus",
                     "jarviz", "jarvice", "jarbis")
@@ -81,6 +83,14 @@ def split_wake(text: str) -> tuple[bool, str]:
     rest = (m.group(1) + " " + text[m.end():]).strip(" ,.!?")
     return True, rest
 
+
+
+def refresh_devices(sd: Any) -> None:
+    """PortAudio only sees devices that existed when it started: restart it so a headset that
+    came back (or the new default mic) can be opened."""
+    with contextlib.suppress(Exception):
+        sd._terminate()
+        sd._initialize()
 
 class AutoGain:
     """Makes a quiet mic loud enough for the wake word and Whisper: follows how loud your
@@ -421,6 +431,7 @@ class Listener:
 
         self._pc_follow_seq = self._pc_seq + 1
         self._pc_follow_until = time.monotonic() + PC_FOLLOW_S
+        self.on_state("follow")  # the reactor shows he's still listening
 
     def follow_up(self) -> None:
         """Next thing said (within FOLLOW_UP_S) is a request, no name needed."""
@@ -462,36 +473,58 @@ class Listener:
             worker.start()
             pc_ch: _Channel | None = None
             pc: PcAudio | None = None
+            pc_retry_at = 0.0
             peak, n_pc = 0.0, 0
-            with sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=BLOCK) as mic:
-                self.on_state("listening")
-                while not self._stop.is_set():
-                    data, _ = mic.read(BLOCK)  # still read: it paces this loop
-                    if not self.mic_muted.is_set():  # muted: never processed or kept
-                        self._step(mic_ch, self.gain(data[:, 0].copy()))
-                    if self.hear_pc.is_set() and pc is None:
-                        pc = PcAudio()
-                        pc.start()
-                        pc_ch = _Channel("pc", None)  # words only: no wake-word model
-                        pc_ch.speech = SpeechDetector()
-                    elif not self.hear_pc.is_set() and pc is not None:
-                        pc.stop()
-                        pc, pc_ch = None, None
-                        if self.on_pc_level is not None:
-                            self.on_pc_level(False, 0.0, "")
-                    if pc is not None and pc_ch is not None:
-                        if pc.error:
-                            log.warning("PC audio stopped: %s", pc.error)
-                            self.hear_pc.clear()
-                        for block in pc.drain():
-                            self._recent_pc.append((time.monotonic(), block))
-                            self._step(pc_ch, block)
-                            if pc_ch.since_speech == 0.0:  # count words only, not game noise
-                                peak = max(peak, rms(block))
-                            n_pc += 1
-                        if n_pc >= 6 and self.on_pc_level is not None:  # ~0.5 s
-                            self.on_pc_level(True, min(1.0, peak / 6000.0), pc.device)
-                            peak, n_pc = 0.0, 0
+            lost = 0  # failed tries to (re)open the mic in a row
+            while not self._stop.is_set():
+                try:
+                    with sd.InputStream(samplerate=RATE, channels=1, dtype="int16",
+                                        blocksize=BLOCK) as mic:
+                        if lost or self.error:
+                            log.info("microphone back")
+                        lost, self.error = 0, None
+                        self.on_state("listening")
+                        while not self._stop.is_set():
+                            data, _ = mic.read(BLOCK)  # still read: it paces this loop
+                            if not self.mic_muted.is_set():  # muted: never processed or kept
+                                self._step(mic_ch, self.gain(data[:, 0].copy()))
+                            now = time.monotonic()
+                            if self.hear_pc.is_set() and pc is None and now >= pc_retry_at:
+                                pc = PcAudio()
+                                pc.start()
+                                pc_ch = _Channel("pc", None)  # words only: no wake-word model
+                                pc_ch.speech = SpeechDetector()
+                            elif not self.hear_pc.is_set() and pc is not None:
+                                pc.stop()
+                                pc, pc_ch = None, None
+                                if self.on_pc_level is not None:
+                                    self.on_pc_level(False, 0.0, "")
+                            if pc is None or pc_ch is None:
+                                continue
+                            if pc.error:  # headset switched / device gone: retry shortly
+                                log.warning("PC audio stopped, retrying in 3 s: %s", pc.error)
+                                pc.stop()
+                                pc, pc_ch, pc_retry_at = None, None, now + 3.0
+                                continue
+                            for block in pc.drain():
+                                self._recent_pc.append((now, block))
+                                self._step(pc_ch, block)
+                                if pc_ch.since_speech == 0.0:  # count words, not game noise
+                                    peak = max(peak, rms(block))
+                                n_pc += 1
+                            if n_pc >= 6 and self.on_pc_level is not None:  # ~0.5 s
+                                self.on_pc_level(True, min(1.0, peak / 6000.0), pc.device)
+                                peak, n_pc = 0.0, 0
+                except sd.PortAudioError as exc:
+                    # no mic, or it went away (Bluetooth headset switching mode, unplugged):
+                    # reopen it instead of going deaf until a restart
+                    lost += 1
+                    if lost == 1:
+                        log.warning("microphone lost, reconnecting: %s", exc)
+                        self.error = "Microphone disconnected: reconnecting..."
+                        self.on_state("error")
+                    self._stop.wait(2.0)
+                    refresh_devices(sd)
             if pc is not None:
                 pc.stop()
             self._pc_done.set()
@@ -665,7 +698,10 @@ class Listener:
         following = seq >= self._pc_follow_seq and start <= self._pc_follow_until
         if not called and not (following and worth_answering(text)):
             if text.strip():
-                log.debug("call speech without the name: ignored, not kept")
+                if following:  # words aren't logged
+                    log.info("call follow-up ignored (%d words: too short)", len(text.split()))
+                else:
+                    log.debug("call speech without the name: ignored, not kept")
             return
         log.info("heard (pc): %r", text[:80])
         self._pc_follow_until = 0.0  # the window is used up
@@ -690,12 +726,10 @@ class Listener:
         if not force:
             if self._pc_pending and now - self._pc_pending_at < SENTENCE_END_S:
                 return  # still listening for the rest of the sentence
-            if not self._pc_pending and now - self._pc_pending_at < PC_FOLLOW_S:
-                return  # "Jarvis" alone: waiting for the question
+            if not self._pc_pending and now - self._pc_pending_at < BARE_NAME_S:
+                return  # "Jarvis" alone: a moment for the question to follow
         request, self._pc_pending = self._pc_pending, None
-        if not request:
-            self.on_state("listening")
-            return
+        # "" = just "Jarvis": he answers "Yes?" and opens the follow-up window for the question
         (self.on_heard_pc or (lambda _t: None))(request)
 
     def _finish(self, rec: CommandRecorder, sure: bool, follow: bool, source: str = "mic") -> None:
