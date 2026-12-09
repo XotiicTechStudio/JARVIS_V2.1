@@ -24,6 +24,8 @@ dependencies = [
     "sounddevice>=0.5,<0.6",
     # friends (M6): end-to-end encryption of messages through the relay
     "cryptography>=44,<47",
+    # hearing PC audio (Discord calls) through Windows loopback; opt-in
+    "soundcard>=0.4.3,<0.5",
 ]
 
 [project.optional-dependencies]

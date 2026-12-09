@@ -264,9 +264,14 @@ class ChatService:
         msgs += [{"role": m.role, "content": m.content} for m in history]
         return msgs
 
-    async def send(self, conversation_id: int, text: str) -> AsyncIterator[ChatChunk]:
+    async def send(self, conversation_id: int, text: str,
+                   guest: str = "") -> AsyncIterator[ChatChunk]:
         """Save the user's message, then stream JARVIS's reply. Closing the iterator early
-        (the Stop button) saves the partial reply as 'stopped'."""
+        (the Stop button) saves the partial reply as 'stopped'.
+
+        guest: set when the words did not come from the user (e.g. a friend heard through the
+        PC's audio in a Discord call). Then: no tools, nothing saved to memory, and JARVIS is
+        told who is talking."""
         text = text.strip()
         if not text:
             raise ValueError("message is empty")
@@ -274,8 +279,10 @@ class ChatService:
             raise ValueError(f"message is too long (max {MAX_INPUT} characters)")
         first = not await self.messages(conversation_id)
         await self._add(conversation_id, "user", text, retitle=first)
-        note = ""
-        fact = parse_remember(text)
+        note = (f"This message was said by {guest}, not by the user. Answer them politely and "
+                "briefly. Do not reveal private things about the user, and you cannot act on "
+                "the PC for them.") if guest else ""
+        fact = None if guest else parse_remember(text)
         if fact and self.memory is not None:
             try:
                 await self.memory.add(USER, fact, source="chat")
@@ -287,7 +294,8 @@ class ChatService:
         messages = await self.build_messages(conversation_id, model, query=text, note=note)
         parts: list[str] = []
         status, tokens, tps = "stopped", None, None
-        schemas = self.tools.schemas() if self.tools and self.tools.tools else None
+        schemas = (self.tools.schemas() if self.tools and self.tools.tools and not guest
+                   else None)
         try:
             for _ in range(MAX_TOOL_ROUNDS + 1):
                 calls: list[ToolCall] = []
@@ -323,7 +331,8 @@ class ChatService:
         finally:
             await self._add(conversation_id, "assistant", "".join(parts),
                             model=model, status=status, tokens=tokens, tps=tps)
-        if status == "ok" and not fact and self.memory is not None and _PERSONAL.search(text):
+        if (status == "ok" and not fact and not guest and self.memory is not None
+                and _PERSONAL.search(text)):
             task = asyncio.create_task(self.learn_from(text, model))
             self._learning.add(task)
             task.add_done_callback(self._learning.discard)

@@ -32,6 +32,8 @@ class UiPrefs:
     voice_enabled: bool = True    # JARVIS speaks (welcome, voice replies)
     wake_enabled: bool = True     # always listening for "Jarvis" (on this PC only)
     speak_chat: bool = False      # also read typed chat replies aloud
+    interrupt_enabled: bool = True  # saying "Jarvis" while he talks stops him and he listens
+    hear_pc_audio: bool = False   # also listen to what the PC plays (Discord calls); opt-in
     voice_volume: int = 80        # 0-100
     voice_speed: int = 100        # 70-140 (% of normal)
     setup_done: bool = False      # first-run Setup Guide finished

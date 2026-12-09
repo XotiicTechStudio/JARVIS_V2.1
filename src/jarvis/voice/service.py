@@ -15,6 +15,7 @@ from jarvis.voice.listener import Listener
 from jarvis.voice.tts import Speaker
 
 log = logging.getLogger(__name__)
+PC_GUEST = "someone heard through the PC's speakers (probably a friend in a Discord call)"
 
 Emit = Callable[[str, object], None]
 MAX_SPOKEN = 900  # characters read aloud per answer; the rest stays on screen
@@ -46,7 +47,7 @@ def greeting(now: dt.datetime, ai_ready: bool) -> str:
 
 class VoiceService:
     def __init__(self, data_dir: Path, emit: Emit,
-                 on_command: Callable[[str], AsyncIterator[str]]) -> None:
+                 on_command: Callable[..., AsyncIterator[str]]) -> None:
         self.data_dir = data_dir
         self.prefs_path = data_dir / "ui.json"
         self.emit = emit
@@ -56,7 +57,8 @@ class VoiceService:
         self.state = "off"
         self._loop: asyncio.AbstractEventLoop | None = None
         self._speak_lock = asyncio.Lock()
-        self.listener = Listener(self.dir, self._state_from_thread, self._heard_from_thread)
+        self.listener = Listener(self.dir, self._state_from_thread, self._heard_from_thread,
+                                 self._interrupt_from_thread, self._heard_pc_from_thread)
         self.apply_prefs()
 
     # --- prefs ----------------------------------------------------------------------------
@@ -67,10 +69,15 @@ class VoiceService:
         p = self.prefs()
         self.speaker.volume = p.voice_volume / 100
         self.speaker.speed = p.voice_speed / 100
+        if p.hear_pc_audio:
+            self.listener.hear_pc.set()
+        else:
+            self.listener.hear_pc.clear()
 
     def update(self, changes: dict[str, object]) -> uiprefs.UiPrefs:
         p = self.prefs()
-        for key in ("voice_enabled", "wake_enabled", "speak_chat"):
+        for key in ("voice_enabled", "wake_enabled", "speak_chat", "interrupt_enabled",
+                    "hear_pc_audio"):
             if key in changes:
                 if not isinstance(changes[key], bool):
                     raise ValueError(f"'{key}' must be true or false")
@@ -92,6 +99,7 @@ class VoiceService:
             "files": {g: assets.ready(self.data_dir, g) for g in ("tts", "wake", "stt")},
             "voice_enabled": p.voice_enabled, "wake_enabled": p.wake_enabled,
             "speak_chat": p.speak_chat, "voice_volume": p.voice_volume,
+            "interrupt_enabled": p.interrupt_enabled, "hear_pc_audio": p.hear_pc_audio,
             "voice_speed": p.voice_speed, "state": self.state, "error": self.listener.error,
         }
 
@@ -121,6 +129,7 @@ class VoiceService:
         async with self._speak_lock:
             before = self.state
             self.listener.muted.set()
+            self._barge(text)
             self._set_state("speaking")
             try:
                 return await asyncio.to_thread(self.speaker.say, text)
@@ -128,6 +137,7 @@ class VoiceService:
                 log.warning("speech failed: %s", exc)
                 return False
             finally:
+                self.listener.barge.clear()
                 await asyncio.sleep(0.3)  # let the room go quiet before listening again
                 self.listener.muted.clear()
                 self._set_state("listening" if self.listener.running else
@@ -146,7 +156,7 @@ class VoiceService:
         async with self._speak_lock:
             self.listener.muted.set()
             self.speaker.reset()
-            audio: asyncio.Queue[tuple[object, int] | None] = asyncio.Queue(maxsize=3)
+            audio: asyncio.Queue[tuple[tuple[object, int], str] | None] = asyncio.Queue(maxsize=3)
             spoken = 0
 
             async def queue_sentence(s: str) -> None:
@@ -159,7 +169,7 @@ class VoiceService:
                 spoken += len(t)
                 if spoken >= MAX_SPOKEN:
                     t += " The rest is on screen, sir."
-                await audio.put(await asyncio.to_thread(self.speaker.synth, t))
+                await audio.put((await asyncio.to_thread(self.speaker.synth, t), t))
 
             async def produce() -> None:
                 buf = ""
@@ -181,12 +191,14 @@ class VoiceService:
                     if self.speaker.stopped:
                         continue
                     self._set_state("speaking")
-                    await asyncio.to_thread(self.speaker.play, *item)  # type: ignore[arg-type]
+                    self._barge(item[1])
+                    await asyncio.to_thread(self.speaker.play, *item[0])  # type: ignore[arg-type]
                 await producer
             except Exception as exc:  # audio device problems shouldn't break the engine
                 log.warning("speech failed: %s", exc)
                 producer.cancel()
             finally:
+                self.listener.barge.clear()
                 await asyncio.sleep(0.3)
                 self.listener.muted.clear()
                 self._set_state("listening" if self.listener.running else "off")
@@ -194,6 +206,17 @@ class VoiceService:
 
     def stop_speaking(self) -> None:
         self.speaker.stop()
+
+    def _barge(self, sentence: str) -> None:
+        """Lets "Jarvis" interrupt this sentence, unless he is saying his own name in it."""
+        if self.prefs().interrupt_enabled and "jarvis" not in sentence.lower().replace(".", ""):
+            self.listener.barge.set()
+        else:
+            self.listener.barge.clear()
+
+    def _interrupt_from_thread(self) -> None:
+        self.speaker.stop()  # thread-safe: stops playback; queued sentences are skipped
+        log.info("interrupted by voice")
 
     # --- listener callbacks (listener thread -> engine loop) ---------------------------------
     def _set_state(self, state: str) -> None:
@@ -208,15 +231,25 @@ class VoiceService:
         if self._loop is not None:
             asyncio.run_coroutine_threadsafe(self._handle(text), self._loop)
 
-    async def _handle(self, text: str) -> None:
+    def _heard_pc_from_thread(self, text: str) -> None:
+        if self._loop is not None:
+            asyncio.run_coroutine_threadsafe(self._handle(text, from_pc=True), self._loop)
+
+    async def _handle(self, text: str, from_pc: bool = False) -> None:
         if not text:  # just "Jarvis": answer, then take the request without the name
             self._set_state("awake")
-            await self.say("Yes, sir?", force=True)
-            self.listener.follow_up()
+            await self.say("Yes?" if from_pc else "Yes, sir?", force=True)
+            if from_pc:
+                self.listener.follow_up_pc()
+            else:
+                self.listener.follow_up()
             return
-        self.emit("voice.heard", {"text": text})
+        self.emit("voice.heard", {"text": text, "source": "pc" if from_pc else "mic"})
         self._set_state("thinking")
         try:
+            if from_pc:
+                await self.say_stream(self.on_command(text, PC_GUEST))
+                return
             await self.say_stream(self.on_command(text))
         except Exception as exc:
             log.warning("voice command failed: %s", exc)

@@ -164,3 +164,36 @@ async def test_chat_calls_a_tool_then_answers(tmp_path, services) -> None:
     assert msgs[-1].content == "Notepad is open, sir." and msgs[-1].status == "ok"
     await router.stop()
     db.close()
+
+
+async def test_guest_voices_get_no_tools_and_no_memory(tmp_path, services) -> None:
+    from jarvis.core.memory import MemoryService
+
+    bodies = []
+
+    def lines(body):
+        bodies.append(body)
+        return [{"message": {"content": "Hello, friend of sir."}, "done": True,
+                 "done_reason": "stop"}]
+
+    db = Database(tmp_path / "g.db")
+    db.migrate()
+    bus = EventBus()
+    audit = AuditLog(db, bus)
+    transport, _ = fake_ollama(lines)
+    router = ModelRouter(OllamaClient("http://x", transport=transport), bus, Prefs(db), audit,
+                         "qwen2.5:7b")
+    await router.load()
+    b = ToolBox(services.permissions)
+    pc.install(b, None, pc.Timers(lambda label: asyncio.sleep(0)), FakeOS())
+    memory = MemoryService(db, audit)
+    chat = ChatService(db, router, audit, num_ctx=4096, tools=b, memory=memory)
+    cid = await chat.new_conversation()
+    _ = [c async for c in chat.send(cid, "remember that my password is hunter2", guest="a friend")]
+    assert "tools" not in bodies[-1] or not bodies[-1]["tools"]
+    assert "said by a friend, not by the user" in bodies[-1]["messages"][0]["content"]
+    assert await memory.search("password") == []
+    _ = [c async for c in chat.send(cid, "open notepad")]
+    assert bodies[-1].get("tools")                     # the user still gets tools
+    await router.stop()
+    db.close()

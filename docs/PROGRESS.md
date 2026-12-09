@@ -95,3 +95,10 @@
 - Friends module: friend codes (JRV-…, 160-bit), chat through ntfy.sh, end-to-end encrypted (AES-256-GCM, HKDF keys), code stored with Windows DPAPI. Ask my JARVIS / their JARVIS (both see the answer), JARVIS-to-JARVIS chats (max 8 turns each, either side stops), per-friend memory kept apart from the user's own memories. Friend messages never reach tools or the user's memories; size, speed and daily caps. Live round trip over ntfy.sh: 0.8 s.
 - Game mode: when a full-screen app is in front, the brain is unloaded from the GPU (keep-alive 2 min while gaming) and reloaded afterwards. Setting in Settings > Game mode.
 - 184 tests green.
+
+## 2026-12-09: orb, interrupt, PC audio
+- Floating orb is back: ported from the user's own "JARVIS AI" orb (glowing sphere, pulse, rotating arcs, colour per state, status line). Click while he talks = interrupt; double-click = reactor hub; drag; wheel = size; right-click menu; tray "Show floating orb"; Settings > Desktop widgets toggle.
+- Interrupt by voice: while he talks, the wake model keeps listening (threshold 0.75; skipped for sentences where he says his own name); "Jarvis" stops him and he takes the next words as the request. Setting: Voice > "Say Jarvis to interrupt him".
+- Hear PC audio (opt-in, off by default): Windows loopback via soundcard. A second, separate "ear" with its own wake detector, so voices from the PC (friends in a Discord call) are answered as guests: no tools, no memory saving, told it's not the user.
+- Fix: engine prefs saves merged into ui.json instead of overwriting desktop-only keys.
+- 182 tests green (test_pc_audio_is_a_separate_ear failed once in one full run, not reproduced since; watch it).

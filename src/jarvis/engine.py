@@ -449,12 +449,13 @@ class Engine:
         return {"started": True}
 
     # --- voice ----------------------------------------------------------------------------
-    async def _voice_command(self, text: str) -> AsyncIterator[str]:
+    async def _voice_command(self, text: str, guest: str = "") -> AsyncIterator[str]:
         """A spoken request: answered in its own "Voice" conversation, shown live in the UI
-        and spoken sentence by sentence while it is written."""
+        and spoken sentence by sentence while it is written. guest: heard through the PC's
+        audio (a Discord call), so no tools and no memory."""
         if self._voice_cid is None:
             self._voice_cid = await self.s.chat.new_conversation()
-        async for chunk in self.s.chat.send(self._voice_cid, text):
+        async for chunk in self.s.chat.send(self._voice_cid, text, guest=guest):
             if chunk.extra.get("tool"):
                 self.event("voice.tool", {"conversation_id": self._voice_cid, **chunk.extra})
             if chunk.content:
@@ -511,7 +512,8 @@ class Engine:
         return self.voice.status()
 
     async def voice_set(self, p: dict[str, Any]) -> dict[str, Any]:
-        known = {"voice_enabled", "wake_enabled", "speak_chat", "voice_volume", "voice_speed"}
+        known = {"voice_enabled", "wake_enabled", "speak_chat", "voice_volume", "voice_speed",
+                 "interrupt_enabled", "hear_pc_audio"}
         changes = {k: v for k, v in p.items() if k in known}
         if not changes:
             raise BadRequest("nothing to change")

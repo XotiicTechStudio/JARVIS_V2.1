@@ -203,4 +203,113 @@ def test_saving_prefs_keeps_desktop_keys(tmp_path) -> None:
     p.voice_volume = 55
     uiprefs.save(path, p)
     raw = json.loads(path.read_text())
-    assert raw["mod_chat_x"] == 120 and raw["modules_open"] == ["chat"] and raw["voice_volume"] == 55
+    assert raw["mod_chat_x"] == 120 and raw["modules_open"] == ["chat"]
+    assert raw["voice_volume"] == 55
+
+
+@needs_models
+@pytest.mark.parametrize("barge", [True, False])
+def test_saying_jarvis_interrupts_him(monkeypatch: pytest.MonkeyPatch, barge: bool) -> None:
+    import sounddevice as sd
+
+    from jarvis.voice.listener import Listener
+    from jarvis.voice.tts import Speaker
+
+    sp = Speaker(VOICE)
+    sp.variation = False
+
+    def pcm_of(text: str) -> np.ndarray:
+        a, r = sp.synth(text)
+        return np.interp(np.arange(0, len(a), r / RATE), np.arange(len(a)), a)
+
+    pcm = (np.concatenate([np.zeros(RATE // 2), pcm_of("Jarvis."), np.zeros(RATE // 2),
+                           pcm_of("What time is it?"), np.zeros(RATE * 3)]) * 32767
+           ).astype(np.int16)
+    heard: list[str] = []
+    stops: list[int] = []
+    li: Listener
+
+    class FakeMic:
+        pos = 0
+
+        def __init__(self, **_: object) -> None: ...
+        def __enter__(self) -> FakeMic:
+            return self
+
+        def __exit__(self, *_: object) -> None: ...
+        def read(self, n: int) -> tuple[np.ndarray, bool]:
+            if self.pos + n > len(pcm):
+                li._stop.set()
+                return np.zeros((n, 1), np.int16), False
+            block = pcm[self.pos:self.pos + n].reshape(-1, 1)
+            self.pos += n
+            return block, False
+
+    def interrupted() -> None:
+        stops.append(1)
+        li.muted.clear()  # the voice service does this once playback has stopped
+
+    monkeypatch.setattr(sd, "InputStream", FakeMic)
+    li = Listener(VOICE, lambda s: None, heard.append, interrupted)
+    li.muted.set()  # JARVIS is talking
+    if barge:
+        li.barge.set()
+    li._run()
+    if barge:
+        assert stops == [1] and [h.lower().strip(" .?!,") for h in heard] == ["what time is it"]
+    else:
+        assert stops == [] and heard == []
+
+
+@needs_models
+def test_pc_audio_is_a_separate_ear(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A friend in a Discord call says "Jarvis, open notepad": it arrives on the PC ear,
+    never as if the user said it."""
+    import sounddevice as sd
+
+    from jarvis.voice import listener as L
+    from jarvis.voice.tts import Speaker
+
+    sp = Speaker(VOICE)
+    sp.variation = False
+    a, r = sp.synth("Jarvis, open notepad.")
+    x = np.interp(np.arange(0, len(a), r / RATE), np.arange(len(a)), a)
+    pc_pcm = (np.concatenate([np.zeros(RATE // 2), x, np.zeros(RATE * 3)]) * 32767
+              ).astype(np.int16)
+    blocks = [pc_pcm[i:i + L.BLOCK] for i in range(0, len(pc_pcm) - L.BLOCK, L.BLOCK)]
+    total = len(blocks) + 5
+    li: L.Listener
+
+    class FakeMic:
+        n = 0
+
+        def __init__(self, **_: object) -> None: ...
+        def __enter__(self) -> FakeMic:
+            return self
+
+        def __exit__(self, *_: object) -> None: ...
+        def read(self, n: int) -> tuple[np.ndarray, bool]:
+            self.n += 1
+            if self.n > total:
+                li._stop.set()
+            return np.zeros((n, 1), np.int16), False
+
+    class FakePc:
+        error = None
+
+        def __init__(self) -> None:
+            self.left = list(blocks)
+
+        def start(self) -> None: ...
+        def stop(self) -> None: ...
+        def drain(self) -> list[np.ndarray]:
+            return [self.left.pop(0)] if self.left else []
+
+    monkeypatch.setattr(sd, "InputStream", FakeMic)
+    monkeypatch.setattr(L, "PcAudio", FakePc)
+    mine: list[str] = []
+    theirs: list[str] = []
+    li = L.Listener(VOICE, lambda s: None, mine.append, None, theirs.append)
+    li.hear_pc.set()
+    li._run()
+    assert mine == [] and [t.lower().strip(" .?!,") for t in theirs] == ["open notepad"]
