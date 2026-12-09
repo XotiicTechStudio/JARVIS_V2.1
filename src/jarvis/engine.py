@@ -111,6 +111,15 @@ class Engine:
             "hello": self.hello,
             "status": self.status,
             "metrics": self.metrics,
+            "metrics.full": self.metrics_full,
+            "metrics.history": self.metrics_history,
+            "chat.styles": self.chat_styles,
+            "chat.set_style": self.chat_set_style,
+            "chat.delete": self.chat_delete,
+            "models.list": self.models_list,
+            "models.set": self.models_set,
+            "models.set_fun": self.models_set_fun,
+            "models.refresh": self.models_refresh,
             "activity.recent": self.activity,
             "notifications.recent": self.notifications,
             "notifications.read_all": self.read_all,
@@ -206,9 +215,62 @@ class Engine:
         snap = self.s.monitor.latest
         return metrics_json(snap) if snap else None
 
+    async def metrics_full(self, p: dict[str, Any]) -> dict[str, Any] | None:
+        s = self.s.monitor.latest
+        if s is None:
+            return None
+        return metrics_json(s) | {
+            "cores": list(s.cpu_per_core),
+            "cpu_freq": s.cpu_freq_mhz,
+            "disks": [{"mount": d.mount, "used": d.used, "total": d.total} for d in s.disks],
+            "gpus": [to_json(g) for g in s.gpus],
+            "gpu_note": s.gpu_note,
+            "procs": [to_json(x) for x in s.top_procs],
+        }
+
+    async def metrics_history(self, p: dict[str, Any]) -> list[dict[str, Any]]:
+        """The last few minutes of readings (oldest first), so graphs start full."""
+        return [metrics_json(s) for s in self.s.monitor.history]
+
     async def activity(self, p: dict[str, Any]) -> list[dict[str, Any]]:
-        limit = max(1, min(_int(p, "limit", 20), 200))
-        return [audit_json(e) for e in await self.s.audit.recent(limit)]
+        limit = max(1, min(_int(p, "limit", 20), 500))
+        text = _str(p, "text", 200, required=False)
+        rows = await self.s.audit.recent(limit, text=text)
+        return [audit_json(e) | {"details": e.details[:400]} for e in rows]
+
+    async def chat_styles(self, p: dict[str, Any]) -> dict[str, bool]:
+        return await self.s.chat.styles()
+
+    async def chat_set_style(self, p: dict[str, Any]) -> dict[str, bool]:
+        on = p.get("on")
+        if not isinstance(on, bool):
+            raise BadRequest("'on' must be true or false")
+        await self.s.chat.set_style(USER, _str(p, "name", 30), on)
+        return await self.s.chat.styles()
+
+    async def chat_delete(self, p: dict[str, Any]) -> None:
+        await self.s.chat.delete(_int(p, "conversation_id"))
+
+    async def models_list(self, p: dict[str, Any]) -> dict[str, Any]:
+        r = self.s.models
+        return {"main": r.model, "fun": r.fun_model, "online": r.status.online,
+                "error": r.status.error, "version": r.status.version,
+                "installed": [to_json(m) for m in r.models]}
+
+    async def models_refresh(self, p: dict[str, Any]) -> dict[str, Any]:
+        await self.s.models.refresh()
+        return await self.models_list(p)
+
+    async def models_set(self, p: dict[str, Any]) -> dict[str, Any]:
+        await self.s.models.set_model(USER, _str(p, "name", 200))
+        return await self.models_list(p)
+
+    async def models_set_fun(self, p: dict[str, Any]) -> dict[str, Any]:
+        name = p.get("name")
+        if name is not None and (not isinstance(name, str) or not 0 < len(name) <= 200):
+            raise BadRequest("'name' must be a model name or null")
+        await self.s.models.set_fun_model(USER, name)
+        return await self.models_list(p)
 
     async def notifications(self, p: dict[str, Any]) -> Any:
         return await self.s.notifications.recent(max(1, min(_int(p, "limit", 20), 200)))

@@ -53,6 +53,20 @@ public partial class MainWindow : Window
             page = key switch
             {
                 "home" => new HomeView(this),
+                "chat" => new ChatView(),
+                "approvals" => new ApprovalsView(),
+                "memory" => new MemoryView(),
+                "activity" => new ActivityView(),
+                "system" => new SystemView(),
+                "settings" => new SettingsView(),
+                "agents" => FuturePages.Agents(),
+                "economy" => FuturePages.Economy(),
+                "tasks" => FuturePages.Tasks(),
+                "research" => FuturePages.Research(),
+                "bots" => FuturePages.Bots(),
+                "stocks" => FuturePages.Stocks(),
+                "automations" => FuturePages.Automations(),
+                "files" => FuturePages.Files(),
                 _ => new PlaceholderView(Sections.First(s => s.Key == key).Title),
             };
             _pages[key] = page;

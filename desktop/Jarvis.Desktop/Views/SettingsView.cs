@@ -1,0 +1,207 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using Jarvis.Desktop.Controls;
+using Jarvis.Desktop.Services;
+
+namespace Jarvis.Desktop.Views;
+
+/// <summary>AI brain, chat style, start-up and sounds, about.</summary>
+public sealed class SettingsView : UserControl
+{
+    private readonly StackPanel _models = new();
+    private readonly TextBlock _modelStatus = Ui.Text("", "Small", wrap: true);
+    private readonly CheckBox _unfiltered = new() { Content = "Unfiltered mode", Margin = new Thickness(0, 0, 0, 4) };
+    private readonly CheckBox _funny = new() { Content = "Funny mode", Margin = new Thickness(0, 8, 0, 4) };
+    private bool _loading;
+
+    private static readonly (string Key, string Label, string Hint)[] Switches =
+    {
+        ("boot_enabled", "Show the startup sequence", "The see-through boot screen with the reactor."),
+        ("boot_sound", "Power-on sound", "Plays when JARVIS starts."),
+        ("step_sound", "Step tick", "A quiet tap as each start-up step finishes."),
+        ("ready_sound", "Ready chime", "Plays when JARVIS is ready."),
+        ("reduced_motion", "Reduced motion", "No spinning, short fades."),
+    };
+
+    public SettingsView()
+    {
+        var g = PageGrid.Make("Settings", "Brains, chat style, start-up and sounds.");
+        var cols = new Grid();
+        cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) });
+        cols.ColumnDefinitions.Add(new ColumnDefinition());
+
+        var brain = new DockPanel();
+        DockPanel.SetDock(_modelStatus, Dock.Top);
+        _modelStatus.Margin = new Thickness(0, 0, 0, 10);
+        brain.Children.Add(_modelStatus);
+        var tip = Ui.Text("The main brain answers normally; the fun brain (optional) is used when Unfiltered or Funny is on. To download more models, use Setup & scan in the classic app (run.bat) until the Setup Guide is rebuilt.", "Small", 11.5, "Muted", wrap: true);
+        DockPanel.SetDock(tip, Dock.Bottom);
+        tip.Margin = new Thickness(0, 10, 0, 0);
+        brain.Children.Add(tip);
+        brain.Children.Add(Ui.Scroll(_models));
+        cols.Children.Add(Ui.Section("AI brain", brain, Ui.Button("Refresh", "", click: async (_, _) => await LoadModels(true)), ""));
+
+        var right = new StackPanel();
+        var style = new StackPanel();
+        style.Children.Add(_unfiltered);
+        style.Children.Add(Ui.Text("Frank talk, cussing, mature and dark topics without lectures.", "Small", wrap: true));
+        style.Children.Add(_funny);
+        style.Children.Add(Ui.Text("Sarcasm, roasts and jokes with every answer.", "Small", wrap: true));
+        var note = Ui.Text("Both only change how JARVIS talks, never what he is allowed to do.", "Small", 11.5, "Muted", wrap: true);
+        note.Margin = new Thickness(0, 10, 0, 0);
+        style.Children.Add(note);
+        _unfiltered.Click += async (_, _) => await SetStyle("unfiltered", _unfiltered);
+        _funny.Click += async (_, _) => await SetStyle("funny", _funny);
+        right.Children.Add(Ui.Section("Chat style", style, glyph: ""));
+        right.Children.Add(Ui.Section("Startup and sounds", StartupPanel(), glyph: ""));
+        right.Children.Add(Ui.Section("About", About(), glyph: ""));
+        var rs = Ui.Scroll(right);
+        Grid.SetColumn(rs, 1);
+        cols.Children.Add(rs);
+        PageGrid.Put(g, cols, 2);
+        Content = g;
+        Loaded += async (_, _) => { await LoadModels(false); await LoadStyles(); };
+    }
+
+    // ---- AI brain -------------------------------------------------------------------------
+    private async Task LoadModels(bool refresh)
+    {
+        JsonNode? info;
+        try { info = await App.Engine.Call(refresh ? "models.refresh" : "models.list"); }
+        catch (EngineException ex) { _modelStatus.Text = "Engine offline: " + ex.Message; return; }
+        bool online = info?["online"]?.GetValue<bool>() ?? false;
+        var main = info?["main"]?.ToString();
+        var fun = info?["fun"]?.ToString();
+        _modelStatus.Text = online ? $"Ollama {info?["version"]} online · main brain: {main} · fun brain: {fun ?? "none"}" : $"Ollama offline: {info?["error"]}";
+        _modelStatus.Foreground = Ui.B(online ? "Ok" : "Warn");
+        _models.Children.Clear();
+        var widths = new double[] { 0, 90, 220 };
+        _models.Children.Add(Ui.HeaderRow(widths, "Installed model", "Size", ""));
+        foreach (var m in info?["installed"]?.AsArray() ?? new JsonArray())
+        {
+            if (m is null) continue;
+            var name = m["name"]!.ToString();
+            var nameStack = new StackPanel { Orientation = Orientation.Horizontal };
+            nameStack.Children.Add(Ui.Text(name));
+            if (name == main) { var t = Ui.Tag("MAIN"); t.Margin = new Thickness(8, 0, 0, 0); nameStack.Children.Add(t); }
+            if (name == fun) { var t = Ui.Tag("FUN", "Warn"); t.Margin = new Thickness(8, 0, 0, 0); nameStack.Children.Add(t); }
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var asMain = Ui.Button("Main", click: async (_, _) => await Set("models.set", name));
+            asMain.IsEnabled = name != main;
+            var asFun = Ui.Button(name == fun ? "Clear fun" : "Fun", click: async (_, _) => await Set("models.set_fun", name == fun ? null : name));
+            buttons.Children.Add(asMain);
+            buttons.Children.Add(asFun);
+            _models.Children.Add(Ui.Row(widths, nameStack, Ui.Text(Ui.Bytes(m["size"]?.GetValue<double>()), "Small"), buttons));
+            _models.Children.Add(Ui.Line());
+        }
+    }
+
+    private async Task Set(string method, string? name)
+    {
+        try { await App.Engine.Call(method, new { name }); }
+        catch (EngineException ex) { MessageBox.Show(ex.Message, "J.A.R.V.I.S."); }
+        await LoadModels(false);
+    }
+
+    private async Task LoadStyles()
+    {
+        _loading = true;
+        try
+        {
+            var s = await App.Engine.Call("chat.styles");
+            _unfiltered.IsChecked = s?["unfiltered"]?.GetValue<bool>() ?? false;
+            _funny.IsChecked = s?["funny"]?.GetValue<bool>() ?? false;
+        }
+        catch (EngineException) { }
+        finally { _loading = false; }
+    }
+
+    private async Task SetStyle(string name, CheckBox box)
+    {
+        if (_loading) return;
+        try { await App.Engine.Call("chat.set_style", new { name, on = box.IsChecked == true }); }
+        catch (EngineException ex) { box.IsChecked = !box.IsChecked; MessageBox.Show(ex.Message, "J.A.R.V.I.S."); }
+    }
+
+    // ---- start-up & sounds (data/ui.json, shared with the engine) ---------------------------
+    private string PrefsPath => Path.Combine(App.Home, "data", "ui.json");
+
+    private JsonObject ReadPrefs()
+    {
+        try { return JsonNode.Parse(File.ReadAllText(PrefsPath)) as JsonObject ?? new JsonObject(); }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new JsonObject(); }
+    }
+
+    private void WritePref(string key, JsonNode value)
+    {
+        var j = ReadPrefs();
+        j[key] = value;
+        Directory.CreateDirectory(Path.GetDirectoryName(PrefsPath)!);
+        var tmp = PrefsPath + ".tmp";
+        File.WriteAllText(tmp, j.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(tmp, PrefsPath, overwrite: true);
+    }
+
+    private UIElement StartupPanel()
+    {
+        var p = App.Prefs;
+        var current = new Dictionary<string, bool>
+        {
+            ["boot_enabled"] = p.BootEnabled, ["boot_sound"] = p.BootSound, ["step_sound"] = p.StepSound,
+            ["ready_sound"] = p.ReadySound, ["reduced_motion"] = p.ReducedMotion,
+        };
+        var st = new StackPanel();
+        foreach (var (key, label, hint) in Switches)
+        {
+            var cb = new CheckBox { Content = label, IsChecked = current[key], ToolTip = hint, Margin = new Thickness(0, 4, 0, 4) };
+            cb.Click += (_, _) =>
+            {
+                WritePref(key, cb.IsChecked == true);
+                if (key == "reduced_motion") Reactor.ReducedMotion = cb.IsChecked == true;
+            };
+            st.Children.Add(cb);
+        }
+        var vol = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var label2 = Ui.Text("Volume", "Small");
+        label2.Width = 60;
+        DockPanel.SetDock(label2, Dock.Left);
+        var val = Ui.Text($"{p.Volume}%", "Small");
+        val.Width = 44;
+        DockPanel.SetDock(val, Dock.Right);
+        var slider = new Slider { Minimum = 0, Maximum = 100, Value = p.Volume, VerticalAlignment = VerticalAlignment.Center };
+        slider.ValueChanged += (_, e) => val.Text = $"{(int)e.NewValue}%";
+        slider.PreviewMouseUp += (_, _) => WritePref("volume", (int)slider.Value);
+        vol.Children.Add(label2);
+        vol.Children.Add(val);
+        vol.Children.Add(slider);
+        st.Children.Add(vol);
+        var preview = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        preview.Children.Add(Ui.Button("Power-on", "", click: (_, _) => Sounds.Play(App.Home, "power", p.PowerChoice, (int)slider.Value)));
+        preview.Children.Add(Ui.Button("Ready", "", click: (_, _) => Sounds.Play(App.Home, "ready", p.ReadyChoice, (int)slider.Value)));
+        st.Children.Add(preview);
+        var n = Ui.Text("Sound effects: built-in, or CC0 sounds by Kenney (kenney.nl). Your own power_on.wav, tick.wav or ready.wav in data\\sounds replace them.", "Small", 11, "Muted", wrap: true);
+        n.Margin = new Thickness(0, 10, 0, 0);
+        st.Children.Add(n);
+        return st;
+    }
+
+    private static UIElement About()
+    {
+        var st = new StackPanel();
+        st.Children.Add(Ui.Text($"J.A.R.V.I.S. {App.Info?["version"] ?? ""}", "PanelTitle", 15));
+        var link = new Hyperlink(new Run("xotiictech.net")) { NavigateUri = new Uri("https://xotiictech.net"), Foreground = Ui.B("Accent") };
+        link.RequestNavigate += (_, e) => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
+        var maker = new TextBlock { Style = (Style)Application.Current.FindResource("Body"), Margin = new Thickness(0, 6, 0, 0) };
+        maker.Inlines.Add(new Run("Made by XotiicTech · "));
+        maker.Inlines.Add(link);
+        st.Children.Add(maker);
+        var n = Ui.Text("Runs locally. Paper trading only; J-COINS are simulated.", "Small", wrap: true);
+        n.Margin = new Thickness(0, 6, 0, 0);
+        st.Children.Add(n);
+        return st;
+    }
+}

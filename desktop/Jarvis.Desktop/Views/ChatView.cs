@@ -1,0 +1,254 @@
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using Jarvis.Desktop.Controls;
+using Jarvis.Desktop.Services;
+
+namespace Jarvis.Desktop.Views;
+
+/// <summary>Chat with JARVIS: conversations on the left, the thread and composer on the right.</summary>
+public sealed class ChatView : UserControl
+{
+    private readonly StackPanel _convs = new();
+    private readonly StackPanel _thread = new();
+    private readonly ScrollViewer _scroll;
+    private readonly TextBox _input;
+    private readonly Button _send;
+    private readonly TextBlock _title = Ui.Text("New conversation", "PanelTitle", 16);
+    private readonly TextBlock _brain = Ui.Text("", "Small");
+    private readonly CheckBox _unfiltered = new() { Content = "Unfiltered" };
+    private readonly CheckBox _funny = new() { Content = "Funny" };
+    private long? _cid;
+    private long _streamId;
+    private TextBlock? _streaming;
+    private bool _loadingStyles;
+
+    public ChatView()
+    {
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition());
+        root.Children.Add(Ui.Header("Chat", "Talk to JARVIS. He remembers what you ask him to."));
+        var body = new Grid();
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(270) });
+        body.ColumnDefinitions.Add(new ColumnDefinition());
+        Grid.SetRow(body, 1);
+        root.Children.Add(body);
+
+        var newBtn = Ui.Button("New", "", click: (_, _) => NewChat());
+        var left = Ui.Section("Conversations", Ui.Scroll(_convs), newBtn, "");
+        body.Children.Add(left);
+
+        var right = new DockPanel();
+        var head = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        var titleStack = new StackPanel();
+        titleStack.Children.Add(_title);
+        titleStack.Children.Add(_brain);
+        head.Children.Add(titleStack);
+        var toggles = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        _unfiltered.Margin = new Thickness(0, 0, 18, 0);
+        _unfiltered.ToolTip = "Frank talk, cussing, mature topics. Never changes what JARVIS is allowed to do.";
+        _funny.ToolTip = "Sarcasm, roasts and jokes with every answer.";
+        _unfiltered.Click += async (_, _) => await SetStyle("unfiltered", _unfiltered);
+        _funny.Click += async (_, _) => await SetStyle("funny", _funny);
+        toggles.Children.Add(_unfiltered);
+        toggles.Children.Add(_funny);
+        head.Children.Add(toggles);
+        DockPanel.SetDock(head, Dock.Top);
+        right.Children.Add(head);
+
+        var composer = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+        _send = Ui.Button("Send", "", primary: true, click: async (_, _) => await Send());
+        _send.Margin = new Thickness(10, 0, 0, 0);
+        DockPanel.SetDock(_send, Dock.Right);
+        composer.Children.Add(_send);
+        _input = Ui.Input("Message JARVIS… (Enter to send, Shift+Enter for a new line)", 8000);
+        _input.AcceptsReturn = true;
+        _input.TextWrapping = TextWrapping.Wrap;
+        _input.MaxHeight = 140;
+        _input.PreviewKeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0) { e.Handled = true; await Send(); }
+        };
+        composer.Children.Add(_input);
+        DockPanel.SetDock(composer, Dock.Bottom);
+        right.Children.Add(composer);
+
+        _thread.Margin = new Thickness(0, 0, 8, 0);
+        _scroll = Ui.Scroll(_thread);
+        right.Children.Add(_scroll);
+        var rp = new HudPanel { Child = right, Margin = new Thickness(0, 0, 0, 10) };
+        Grid.SetColumn(rp, 1);
+        body.Children.Add(rp);
+        Content = root;
+
+        App.Engine.EventReceived += OnEvent;
+        Loaded += async (_, _) => await Load();
+        ShowWelcome();
+    }
+
+    private void ShowWelcome()
+    {
+        _thread.Children.Clear();
+        _thread.Children.Add(Ui.Empty("", "How can I help you, sir?", "Ask anything. Say “remember that …” and JARVIS will keep it in Memory."));
+    }
+
+    private async Task Load()
+    {
+        try
+        {
+            var st = await App.Engine.Call("status");
+            _brain.Text = $"Brain: {st?["brain"]}";
+            _loadingStyles = true;
+            var styles = await App.Engine.Call("chat.styles");
+            _unfiltered.IsChecked = styles?["unfiltered"]?.GetValue<bool>() ?? false;
+            _funny.IsChecked = styles?["funny"]?.GetValue<bool>() ?? false;
+        }
+        catch (EngineException ex) { _brain.Text = "Engine offline: " + ex.Message; }
+        finally { _loadingStyles = false; }
+        await LoadConversations();
+    }
+
+    private async Task SetStyle(string name, CheckBox box)
+    {
+        if (_loadingStyles) return;
+        try { await App.Engine.Call("chat.set_style", new { name, on = box.IsChecked == true }); }
+        catch (EngineException ex) { box.IsChecked = !box.IsChecked; MessageBox.Show(ex.Message, "J.A.R.V.I.S."); }
+    }
+
+    private async Task LoadConversations()
+    {
+        JsonNode? list;
+        try { list = await App.Engine.Call("chat.conversations"); }
+        catch (EngineException) { return; }
+        _convs.Children.Clear();
+        var items = list?.AsArray() ?? new JsonArray();
+        if (items.Count == 0) _convs.Children.Add(Ui.Text("No conversations yet.", "Small", brush: "Muted"));
+        foreach (var c in items)
+        {
+            if (c is null) continue;
+            long id = c["id"]!.GetValue<long>();
+            var title = c["title"]?.ToString() ?? "Conversation";
+            var st = new StackPanel();
+            st.Children.Add(Ui.Text(title, "Body"));
+            st.Children.Add(Ui.Text(Ui.Ago(c["updated_at"]?.ToString()), "Small", 11, "Muted"));
+            var b = new Button
+            {
+                Content = st, Style = (Style)FindResource("GlowButton"), HorizontalContentAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 0, 4, 6), Padding = new Thickness(12, 8, 12, 8),
+                Background = id == _cid ? new SolidColorBrush(Color.FromArgb(0xCC, 0x15, 0x50, 0xB8)) : (Brush)FindResource("Panel"),
+            };
+            b.Click += async (_, _) => await Open(id, title);
+            _convs.Children.Add(b);
+        }
+    }
+
+    private void NewChat()
+    {
+        _cid = null;
+        _title.Text = "New conversation";
+        ShowWelcome();
+        _ = LoadConversations();
+        _input.Focus();
+    }
+
+    private async Task Open(long id, string title)
+    {
+        _cid = id;
+        _title.Text = title;
+        _thread.Children.Clear();
+        try
+        {
+            var msgs = await App.Engine.Call("chat.messages", new { conversation_id = id });
+            foreach (var m in msgs?.AsArray() ?? new JsonArray())
+                if (m is not null && m["role"]?.ToString() is "user" or "assistant")
+                    AddBubble(m["role"]!.ToString() == "user", m["content"]?.ToString() ?? "");
+        }
+        catch (EngineException ex) { AddBubble(false, "Could not load this conversation: " + ex.Message); }
+        await LoadConversations();
+        ScrollDown();
+    }
+
+    private TextBlock AddBubble(bool mine, string text)
+    {
+        if (_thread.Children.Count == 1 && _thread.Children[0] is StackPanel sp && sp.Children.Count > 0 && sp.Children[0] is Grid) _thread.Children.Clear();
+        var body = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White, FontSize = 13.5, FontFamily = (FontFamily)FindResource("Ui") };
+        var bubble = new Border
+        {
+            Child = body, Padding = new Thickness(14, 10, 14, 10), MaxWidth = 640,
+            CornerRadius = mine ? new CornerRadius(12, 12, 2, 12) : new CornerRadius(12, 12, 12, 2),
+            Background = mine ? (Brush)FindResource("PrimaryFill") : new SolidColorBrush(Color.FromArgb(0xD0, 0x0A, 0x1A, 0x36)),
+            BorderBrush = mine ? new SolidColorBrush(Color.FromArgb(0x90, 0x4F, 0xC3, 0xFF)) : (Brush)FindResource("Edge"),
+            BorderThickness = new Thickness(1), HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            Margin = new Thickness(mine ? 80 : 0, 6, mine ? 0 : 80, 6),
+        };
+        if (mine) { _thread.Children.Add(bubble); return body; }
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        var mark = new Reactor { Width = 30, Height = 30, Speed = 0.5, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 8, 0) };
+        row.Children.Add(mark);
+        row.Children.Add(bubble);
+        _thread.Children.Add(row);
+        return body;
+    }
+
+    private void ScrollDown() => Dispatcher.BeginInvoke(() => _scroll.ScrollToEnd(), System.Windows.Threading.DispatcherPriority.Background);
+
+    private async Task Send()
+    {
+        var text = _input.Text.Trim();
+        if (text.Length == 0 || _streaming is not null) return;
+        _input.Clear();
+        _send.IsEnabled = false;
+        try
+        {
+            if (_cid is null)
+            {
+                var id = await App.Engine.Call("chat.new");
+                _cid = id!.GetValue<long>();
+                _title.Text = "New conversation";
+                _thread.Children.Clear();
+            }
+            AddBubble(true, text);
+            _streaming = AddBubble(false, "…");
+            ScrollDown();
+            var (rid, reply) = App.Engine.Send("chat.send", new { conversation_id = _cid, text });
+            _streamId = rid;
+            await reply;
+        }
+        catch (EngineException ex)
+        {
+            if (_streaming is not null) _streaming.Text = "I couldn't answer: " + ex.Message;
+            Finish();
+        }
+    }
+
+    private void Finish()
+    {
+        _streaming = null;
+        _send.IsEnabled = true;
+        _input.Focus();
+        _ = LoadConversations();
+    }
+
+    private void OnEvent(string name, JsonNode? data)
+    {
+        if (!name.StartsWith("chat.") || _streaming is null) return;
+        if (data?["request"] is not JsonValue v || !v.TryGetValue<long>(out var rid) || rid != _streamId) return;
+        switch (name)
+        {
+            case "chat.chunk":
+                _streaming.Text = (_streaming.Text == "…" ? "" : _streaming.Text) + data["text"];
+                ScrollDown();
+                break;
+            case "chat.done":
+                Finish();
+                break;
+            case "chat.error":
+                _streaming.Text = "I couldn't answer: " + data["message"];
+                Finish();
+                break;
+        }
+    }
+}

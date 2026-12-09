@@ -49,3 +49,11 @@
 - desktop/Jarvis.Desktop (.NET 8 WPF, no NuGet packages): starts the Python engine over a stdin/stdout pipe; glowing theme; own Reactor, RingGauge, Sparkline controls; see-through boot screen driven by real start-up steps (same sounds/prefs as before); frameless main window with title bar, sidebar, Home (hero + live rings, J-COINS card (simulated, 0 until M6), agents, real activity, quick tiles). Other pages show an honest "being rebuilt" note.
 - `run-desktop.bat` builds and starts it. `JARVIS.exe --snapshot <dir>` renders its own windows to PNG (never the screen).
 - Next: Chat page, System Overview desktop widget, Assistant window, Setup Guide, then the remaining pages.
+
+## 2026-12-08: WPF interface complete (all 15 pages)
+- User: "finish the UI before anything", "the menu is empty". Every menu page now has its final layout.
+- Live data: Home, Chat (streaming, conversations, Unfiltered/Funny), Approvals (approve/deny), Memory (add/pin/search/forget), Activity Log (search), System Monitor (CPU/GPU/RAM/VRAM/network graphs seeded from history, GPU details, disks, top processes), Settings (main/fun brain, chat style, start-up and sounds writing data/ui.json, About).
+- Later features (Agent HQ, Economy, Tasks, Research, Bot Lab, Stock Lab, Automations, File Manager) have their finished layout with honest empty states and disabled "arrives in Mx" buttons; no fake data.
+- HUD look: chamfered glowing panels, light-beam/grid backdrop, bloom reactor, chrome titles. J-COINS card removed from Home (no credits yet).
+- Engine: metrics.full/history, chat styles/delete, models list/set/refresh, activity search. 140 tests green.
+- Next: desktop widgets (System Overview, Assistant), Setup Guide window, then the code behind the later pages.

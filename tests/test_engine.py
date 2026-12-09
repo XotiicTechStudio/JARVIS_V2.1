@@ -93,3 +93,27 @@ def test_to_json_handles_nested_values():
     from datetime import datetime
 
     assert to_json({"a": (1, datetime(2026, 1, 2))}) == {"a": [1, "2026-01-02T00:00:00"]}
+
+
+async def test_full_metrics_history_and_activity_search(services):
+    e, out = make(services)
+    await services.monitor.tick()
+    full = (await call(e, out, "metrics.full"))["result"]
+    assert "disks" in full and "procs" in full and "cores" in full
+    hist = (await call(e, out, "metrics.history", rid=2))["result"]
+    assert len(hist) >= 1 and "cpu" in hist[-1]
+    await call(e, out, "memory.add", {"text": "zebra facts"}, rid=3)
+    found = (await call(e, out, "activity.recent", {"text": "memory.add"}, rid=4))["result"]
+    assert found and all("memory.add" in a["action"] for a in found)
+    await e.close()
+
+
+async def test_chat_styles_and_models_via_engine(services):
+    e, out = make(services)
+    styles = (await call(e, out, "chat.set_style", {"name": "funny", "on": True}))["result"]
+    assert styles["funny"] is True
+    bad = await call(e, out, "chat.set_style", {"name": "evil", "on": True}, rid=2)
+    assert "error" in bad
+    models = (await call(e, out, "models.list", rid=3))["result"]
+    assert {"main", "fun", "online", "installed"} <= set(models)
+    await e.close()

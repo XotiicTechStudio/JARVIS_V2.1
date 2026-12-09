@@ -87,10 +87,19 @@ public partial class App : Application
         _boot.Core.Power = 1;
         _boot.CoreBloom.Power = 1;
         Snapshot.Save((FrameworkElement)_boot.Content, _boot.Width, _boot.Height, "boot");
-        var main = new MainWindow();
-        await main.Home.LoadAsync();
-        await Task.Delay(3500); // a few live metric updates
+        // The window is placed far off-screen so pages load normally; only its own content is rendered.
+        var main = new MainWindow { Left = -30000, Top = -30000, ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual };
+        main.Show();
+        await Task.Delay(4000); // a few live metric updates
         Snapshot.Save((FrameworkElement)main.Content, main.Width, main.Height, "main");
+        foreach (var (key, _, _) in Views.MainWindow.Sections)
+        {
+            if (key == "home") continue;
+            main.Navigate(key);
+            await Task.Delay(key == "system" ? 5000 : 1200);
+            Snapshot.Save((FrameworkElement)main.Content, main.Width, main.Height, key);
+        }
+        main.Close();
         Shutdown();
     }
 
