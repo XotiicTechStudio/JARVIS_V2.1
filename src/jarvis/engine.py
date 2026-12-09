@@ -204,6 +204,7 @@ class Engine:
             "discord.leave": self.discord_leave,
             "updates.download": self.updates_download,
             "updates.install": self.updates_install,
+            "avatar.info": self.avatar_info,
             "voice.download": self.voice_download,
             "game.status": self.game_status,
             "pc.full_control": self.full_control,
@@ -693,6 +694,13 @@ class Engine:
         return {"muted": on}
 
     # --- updates (public releases repo on GitHub) --------------------------------------------
+    async def avatar_info(self, p: dict[str, Any]) -> dict[str, Any]:
+        """The talking-face picture (made with `python -m jarvis.avatar`), or none."""
+        from jarvis import avatar
+
+        info = await asyncio.to_thread(avatar.load, self.s.settings.data_dir)
+        return {"available": info is not None, **(info or {})}
+
     async def updates_check(self, p: dict[str, Any]) -> dict[str, Any]:
         from jarvis.system import updates
 

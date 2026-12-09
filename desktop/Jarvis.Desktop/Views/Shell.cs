@@ -358,6 +358,9 @@ public sealed class DockWindow : Window
     private const double Size = 480, Center = Size / 2, CoreSize = 176, RingRadius = 196, IconSize = 46;
     private readonly Canvas _canvas = new() { Width = Size, Height = Size };
     private readonly GlowReactor _core = new() { Width = CoreSize, Height = CoreSize, Sparks = true };
+    private const double FaceSize = 230;
+    private readonly GlowFace _face = new() { Width = FaceSize, Height = FaceSize };
+    private bool _showFace = PrefsStore.Bool("dock_face", false);
     private readonly System.Windows.Shapes.Ellipse _halo = new() { Width = 250, Height = 250, IsHitTestVisible = false };
     private readonly ScaleTransform _haloScale = new(1, 1, 125, 125);
     private readonly TextBlock _status = new() { FontSize = 12.5, Foreground = Brushes.White, Opacity = 0, IsHitTestVisible = false, TextAlignment = TextAlignment.Center, Width = 220 };
@@ -414,6 +417,8 @@ public sealed class DockWindow : Window
         Place(hit, Center - (CoreSize - 16) / 2, Center - (CoreSize - 16) / 2);
         _core.IsHitTestVisible = false;
         Place(_core, Center - CoreSize / 2, Center - CoreSize / 2);
+        Place(_face, Center - FaceSize / 2, Center - FaceSize / 2);
+        SetFace(_showFace);
         hit.ToolTip = "JARVIS: click to talk (or to stop him), drag to move";
         hit.MouseLeftButtonDown += (_, e) => { _down = e.GetPosition(this); _dragging = false; hit.CaptureMouse(); e.Handled = true; };
         hit.MouseMove += (_, e) =>
@@ -616,6 +621,17 @@ public sealed class DockWindow : Window
         }
     }
 
+    /// <summary>Show the talking face instead of the reactor (remembered).</summary>
+    public void SetFace(bool on)
+    {
+        _showFace = on;
+        _face.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        _core.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        PrefsStore.Write("dock_face", on);
+    }
+
+    public void ToggleFace() => SetFace(!_showFace);
+
     /// <summary>A click on the core: stop him if he's talking or thinking, else listen now.</summary>
     private async void ClickCore()
     {
@@ -717,6 +733,14 @@ public sealed class DockWindow : Window
         _core.Speed = speed;
         _core.Power = power;
         _core.Color = _online ? Th.T(Color.FromRgb(0x45, 0xC8, 0xFF)) : Th.T(Color.FromRgb(0xFF, 0x6A, 0x6A));
+        if (_showFace)
+        {
+            _face.Level = calm ? 0 : _level;
+            _face.Think = calm ? 0 : _think;
+            _face.Flash = _flash;
+            _face.Power = power;
+            _face.Color = _online ? Th.T(Color.FromRgb(0x45, 0xC8, 0xFF)) : Th.T(Color.FromRgb(0xFF, 0x6A, 0x6A));
+        }
         _haloScale.ScaleX = _haloScale.ScaleY = halo;
         _halo.Opacity = Math.Clamp(0.55 + 0.45 * (power - 0.75) / 0.45, 0.3, 1);
         var show = _t < _statusUntil ? 1.0 : 0.0;
@@ -736,6 +760,10 @@ public sealed class DockWindow : Window
         ring.Click += (_, _) => { SetRing(ring.IsChecked); PrefsStore.Write("hub_ring_open", ring.IsChecked); };
         menu.Opened += (_, _) => ring.IsChecked = _ringOpen;
         menu.Items.Add(ring);
+        var face = new MenuItem { Header = "Talking face instead of the reactor", IsCheckable = true };
+        face.Click += (_, _) => SetFace(face.IsChecked);
+        menu.Opened += (_, _) => face.IsChecked = _showFace;
+        menu.Items.Add(face);
         Add("Home", () => Shell.Open("home"));
         Add("Chat", () => Shell.Open("chat"));
         Add("Settings", () => Shell.Open("settings"));

@@ -36,6 +36,7 @@ public sealed class Tray : IDisposable
         Add("Settings", () => Shell.Open("settings"));
         Add("Customize assistant", Views.PersonaPanel.Open);
         Add("Mute / unmute my mic", () => _ = Views.DockWindow.ToggleMute());
+        Add("Switch reactor / talking face", () => { Shell.ShowReactor(); Shell.Dock?.ToggleFace(); });
         menu.Items.Add(new Forms.ToolStripSeparator());
         Add("Exit JARVIS", Shell.Exit);
         _icon.ContextMenuStrip = menu;

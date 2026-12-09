@@ -74,6 +74,7 @@ function show(name) {
 function refreshAll() {
   call("hello").then((h) => { $("version").textContent = "v" + h.version; document.title = h.name; }).catch(() => {});
   call("metrics").then(showMetrics).catch(() => {});
+  call("avatar.info").then(loadPhotoFace).catch(() => {});
   call("voice.status").then((v) => { showVoiceState(v.state, v.error); showMute(!!v.muted, false); }).catch(() => {});
   call("approvals.pending").then((a) => setApprovalBadge(a.length)).catch(() => {});
   show(page);
@@ -175,7 +176,8 @@ function frame(now) {
   if (R.wave >= 0) { R.wave += dt * 1.1; if (R.wave >= 1) R.wave = -1; }
   if (page === "home") {
     const cv = $("reactor"), size = cv.clientWidth || 520;
-    if (view === "face" && typeof drawAvatar === "function") drawAvatar(cv, size, R, online, dt);
+    if (view === "face" && PF.img) drawPhotoAvatar(cv, size, R, online, dt);
+    else if (view === "face") drawAvatar(cv, size, R, online, dt);
     else drawReactor(cv, size, false);
   }
   drawReactor($("brand-reactor"), 28, true);

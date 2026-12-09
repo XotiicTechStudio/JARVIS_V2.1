@@ -77,6 +77,7 @@ class WebServer:
         self.port = port
         self.secret = secrets.token_urlsafe(32)
         self.engine: Any = None
+        self.data_dir: Path | None = None  # where the face picture lives (the engine's data)
         self.hub: Hub | None = None
         self._runner: web.AppRunner | None = None
 
@@ -126,6 +127,17 @@ class WebServer:
             raise web.HTTPNotFound()
         return web.FileResponse(path, headers=_no_cache())
 
+    async def face(self, request: web.Request) -> web.StreamResponse:
+        """The talking-face picture from the data folder (never bundled with the app)."""
+        if not self._own_host(request) or not self._signed_in(request):
+            raise web.HTTPForbidden()
+        if self.data_dir is None:
+            raise web.HTTPNotFound()
+        path = self.data_dir / "avatar" / "face.png"
+        if not path.is_file():
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={**_no_cache(), "Content-Type": "image/png"})
+
     async def socket(self, request: web.Request) -> web.StreamResponse:
         if not self._own_host(request) or not self._signed_in(request):
             raise web.HTTPForbidden()
@@ -157,6 +169,7 @@ class WebServer:
         app.router.add_get("/open", self.open_page)
         app.router.add_get("/ws", self.socket)
         app.router.add_get("/static/{name}", self.static)
+        app.router.add_get("/avatar/face.png", self.face)
         return app
 
     async def start(self, with_engine: bool = True) -> None:
@@ -174,6 +187,7 @@ class WebServer:
             from jarvis.engine import start_engine
 
             self.engine = await start_engine(self.hub)  # type: ignore[arg-type]
+            self.data_dir = self.engine.s.settings.data_dir
 
     async def stop(self) -> None:
         if self.engine is not None:

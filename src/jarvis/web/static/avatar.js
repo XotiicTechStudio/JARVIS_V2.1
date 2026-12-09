@@ -232,3 +232,130 @@ function drawAvatar(cv, size, R, online, dt) {
     g.ellipse(cx0, cy0 - S * 0.1, S * 1.1, S * 0.22, 0, a0, a0 + 1.4); g.stroke();
   }
 }
+
+// ---------------------------------------------------------------- picture face
+// The user's own picture (made with `python -m jarvis.avatar`, kept in the data folder) brought
+// to life: breathing, eye glow that follows his voice, blinks, a mouth that opens with his real
+// loudness, a pulsing chest light, hologram scanlines and a little flicker.
+const PF = { img: null, info: null, slice: null, blinkAt: 3, blink: 0, jaw: 0, glitch: 0 };
+
+function loadPhotoFace(info) {
+  if (!info || !info.available) { PF.img = null; PF.info = null; return; }
+  const img = new Image();
+  img.onload = () => { PF.img = img; PF.info = info; PF.slice = null; };
+  img.onerror = () => { PF.img = null; };
+  img.src = "/avatar/face.png?v=" + encodeURIComponent(info.version || 0);
+}
+
+function drawPhotoAvatar(cv, size, R, online, dt) {
+  const img = PF.img, f = PF.info;
+  const g = cv.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== size * dpr) { cv.width = cv.height = size * dpr; }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, size, size);
+  const t = R.t, lv = R.level;
+
+  PF.blinkAt -= dt;
+  if (PF.blinkAt <= 0) { PF.blink = 1; PF.blinkAt = 2.5 + Math.random() * 4; }
+  PF.blink = Math.max(0, PF.blink - dt * 6);
+  PF.jaw += (lv - PF.jaw) * Math.min(1, dt * 18);
+  if (Math.random() < 0.006) PF.glitch = 0.12;
+  PF.glitch = Math.max(0, PF.glitch - dt);
+
+  // fit the picture, breathing gently
+  const breath = 1 + 0.008 * Math.sin(t * 1.3);
+  const h = size * 0.98 * breath, w = h * f.aspect;
+  const x0 = (size - w) / 2, y0 = (size - h) / 2 + size * 0.01 + 1.5 * Math.sin(t * 1.3);
+  const X = (u) => x0 + u * w, Y = (v) => y0 + v * h;
+  const power = (online ? 1 : 0.55) * (0.88 + 0.12 * Math.sin(t * 1.3) + 0.25 * lv + 0.35 * R.flash);
+
+  g.save();
+  g.globalAlpha = Math.min(1, 0.92 * power + 0.1) * (PF.glitch > 0 ? 0.75 : 1);
+  g.drawImage(img, x0 + (PF.glitch > 0 ? (Math.random() - 0.5) * 8 : 0), y0, w, h);
+  g.restore();
+
+  // mouth: the chin below the lips drops with his voice
+  const m = f.mouth, mx = X(m.x), my = Y(m.y), mw = m.w * w;
+  const drop = PF.jaw * h * 0.022;
+  if (drop > 0.4) {
+    const sx = (m.x - m.w * 0.75) * img.width, sy = m.y * img.height;
+    const sw = m.w * 1.5 * img.width, sh = m.w * 0.9 * img.height * f.aspect;
+    if (!PF.slice) PF.slice = document.createElement("canvas");
+    const c = PF.slice, cw = Math.ceil(sw), ch = Math.ceil(sh);
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+    const q = c.getContext("2d");
+    q.globalCompositeOperation = "source-over";
+    q.clearRect(0, 0, cw, ch);
+    q.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+    // feather the slice so its edges don't show
+    q.globalCompositeOperation = "destination-in";
+    const fx = q.createLinearGradient(0, 0, cw, 0);
+    fx.addColorStop(0, "rgba(0,0,0,0)"); fx.addColorStop(0.25, "#000"); fx.addColorStop(0.75, "#000"); fx.addColorStop(1, "rgba(0,0,0,0)");
+    q.fillStyle = fx; q.fillRect(0, 0, cw, ch);
+    const fy = q.createLinearGradient(0, 0, 0, ch);
+    fy.addColorStop(0, "#000"); fy.addColorStop(0.7, "#000"); fy.addColorStop(1, "rgba(0,0,0,0)");
+    q.fillStyle = fy; q.fillRect(0, 0, cw, ch);
+    // the open mouth (dark, faint inner glow), then the chin moved down over it
+    g.save();
+    g.fillStyle = "rgba(2,6,14,0.95)";
+    g.beginPath(); g.ellipse(mx, my + drop * 0.45, mw * 0.36, drop * 0.75 + 1, 0, 0, Math.PI * 2); g.fill();
+    g.globalCompositeOperation = "lighter";
+    const inner = g.createRadialGradient(mx, my + drop * 0.5, 0, mx, my + drop * 0.5, mw * 0.4);
+    inner.addColorStop(0, `rgba(90,190,255,${0.35 * PF.jaw})`); inner.addColorStop(1, "rgba(90,190,255,0)");
+    g.fillStyle = inner; g.fillRect(mx - mw, my - mw, mw * 2, mw * 2);
+    g.restore();
+    const dw = (sw / img.width) * w, dh = (sh / img.height) * h;
+    g.drawImage(c, X(m.x - m.w * 0.75), my + drop, dw, dh);
+  }
+
+  // eyes: glow with his voice, flash when woken, close when blinking
+  const lid = PF.blink > 0 ? Math.abs(PF.blink * 2 - 1) : 1;      // 1 open .. 0 shut .. 1
+  const eyeW = w * 0.055;
+  g.save();
+  for (const [ex, ey] of f.eyes) {
+    const cx = X(ex), cy = Y(ey);
+    if (lid < 0.95) {                                                // the lid
+      g.fillStyle = "rgba(8,22,44,0.92)";
+      g.beginPath(); g.ellipse(cx, cy, eyeW, eyeW * 0.42 * (1 - lid) + 0.5, 0, 0, Math.PI * 2); g.fill();
+    }
+    g.globalCompositeOperation = "lighter";
+    const a = (0.35 + 0.45 * lv + 0.6 * R.flash + 0.15 * Math.sin(t * 2.1)) * lid * (online ? 1 : 0.4);
+    const eg = g.createRadialGradient(cx, cy, 0, cx, cy, eyeW * 1.8);
+    eg.addColorStop(0, `rgba(220,245,255,${Math.min(1, a)})`); eg.addColorStop(0.3, `rgba(60,180,255,${Math.min(1, a * 0.7)})`);
+    eg.addColorStop(1, "rgba(60,180,255,0)");
+    g.fillStyle = eg; g.fillRect(cx - eyeW * 2, cy - eyeW * 2, eyeW * 4, eyeW * 4);
+    g.globalCompositeOperation = "source-over";
+  }
+  g.restore();
+
+  // chest light pulses with his voice
+  if (f.chest) {
+    const cx = X(f.chest.x), cy = Y(f.chest.y), r = f.chest.r * w;
+    g.save(); g.globalCompositeOperation = "lighter";
+    const a = (0.45 + 0.55 * lv + 0.4 * R.flash) * (0.85 + 0.15 * Math.sin(t * 2.4)) * (online ? 1 : 0.4);
+    const cg = g.createRadialGradient(cx, cy, 0, cx, cy, r * 2.6);
+    cg.addColorStop(0, `rgba(235,250,255,${Math.min(1, a)})`); cg.addColorStop(0.35, `rgba(70,190,255,${a * 0.6})`);
+    cg.addColorStop(1, "rgba(70,190,255,0)");
+    g.fillStyle = cg; g.fillRect(cx - r * 3, cy - r * 3, r * 6, r * 6);
+    g.restore();
+  }
+
+  // hologram: fine scanlines and a bright band sweeping down
+  g.save();
+  g.globalCompositeOperation = "destination-out";
+  g.fillStyle = "rgba(0,0,0,0.16)";
+  for (let y = 0; y < size; y += 3) g.fillRect(0, y, size, 1);
+  g.globalCompositeOperation = "lighter";
+  const band = ((t * 0.18) % 1.3) * size - size * 0.15;
+  const bg = g.createLinearGradient(0, band - 30, 0, band + 30);
+  bg.addColorStop(0, "rgba(80,190,255,0)"); bg.addColorStop(0.5, `rgba(80,190,255,${0.10 + 0.1 * lv})`); bg.addColorStop(1, "rgba(80,190,255,0)");
+  g.fillStyle = bg; g.fillRect(0, band - 30, size, 60);
+  // thinking: a ring of light circling the head
+  if (R.think > 0.02) {
+    g.strokeStyle = `rgba(90,200,255,${0.7 * R.think})`; g.lineWidth = 3;
+    const a0 = t * 2.2;
+    g.beginPath(); g.ellipse(size / 2, Y(f.eyes[0][1]) - h * 0.02, w * 0.42, h * 0.07, 0, a0, a0 + 1.5); g.stroke();
+  }
+  g.restore();
+}
