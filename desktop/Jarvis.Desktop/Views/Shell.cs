@@ -76,13 +76,16 @@ public static class Shell
         if (Dock.WindowState == WindowState.Minimized) Dock.WindowState = WindowState.Normal;
         Dock.Activate();
         PrefsStore.Write("reactor_hidden", false);
+        SyncOrb();
     }
 
     public static void HideReactor()
     {
         Dock?.Hide();
         PrefsStore.Write("reactor_hidden", true);
-        Tray?.Notify("JARVIS is still here", "Click the reactor icon by the clock to bring him back.");
+        SyncOrb();
+        if (Orb is null || !Orb.IsVisible)
+            Tray?.Notify("JARVIS is still here", "Click the reactor icon by the clock to bring him back.");
     }
 
     public static void Start()
@@ -96,17 +99,26 @@ public static class Shell
                    ?? new List<string> { "home" };
         foreach (var k in keys) Open(k, save: false);
         ApplyWidgetPrefs();
-        if (PrefsStore.Bool("pet_enabled", true)) SetOrb(true);
+        SyncOrb();
         if (!PrefsStore.Bool("setup_done", false)) OpenSetupGuide();
     }
 
     public static OrbWindow? Orb { get; private set; }
 
-    /// <summary>Shows or hides the floating orb (remembered).</summary>
+    /// <summary>Turns the floating orb on or off (remembered). Only one JARVIS shows at a time:
+    /// the orb takes over while the reactor hub is hidden.</summary>
     public static void SetOrb(bool on)
     {
         PrefsStore.Write("pet_enabled", on);
-        if (on)
+        if (on && Dock is not null && Dock.IsVisible) { HideReactor(); return; }  // swap to the orb
+        SyncOrb();
+    }
+
+    /// <summary>The orb is shown only when it's enabled and the hub is hidden (never two orbs).</summary>
+    public static void SyncOrb()
+    {
+        var want = PrefsStore.Bool("pet_enabled", true) && (Dock is null || !Dock.IsVisible);
+        if (want)
         {
             Orb ??= new OrbWindow();
             Orb.Show();
@@ -372,7 +384,7 @@ public sealed class DockWindow : Window
         Place(hit, Center - (CoreSize - 16) / 2, Center - (CoreSize - 16) / 2);
         _core.IsHitTestVisible = false;
         Place(_core, Center - CoreSize / 2, Center - CoreSize / 2);
-        hit.ToolTip = "JARVIS: click for modules, drag to move, right-click for more";
+        hit.ToolTip = "JARVIS: click to show/hide the module ring, drag to move, right-click for more";
         hit.MouseLeftButtonDown += (_, e) => { _down = e.GetPosition(this); _dragging = false; hit.CaptureMouse(); e.Handled = true; };
         hit.MouseMove += (_, e) =>
         {
@@ -385,7 +397,12 @@ public sealed class DockWindow : Window
             PrefsStore.Write("hub_x", (int)Left);
             PrefsStore.Write("hub_y", (int)Top);
         };
-        hit.MouseLeftButtonUp += (_, _) => { hit.ReleaseMouseCapture(); if (!_dragging) SetRing(!_ringOpen); _dragging = false; };
+        hit.MouseLeftButtonUp += (_, _) =>
+        {
+            hit.ReleaseMouseCapture();
+            if (!_dragging) { SetRing(!_ringOpen); PrefsStore.Write("hub_ring_open", _ringOpen); }
+            _dragging = false;
+        };
         hit.ContextMenu = Menu();
         _status.Effect = (Effect)FindResource("TextGlow");
         Place(_status, Center - 110, Center + CoreSize / 2 + 2);
@@ -395,9 +412,14 @@ public sealed class DockWindow : Window
         Shell.OnlineChanged += (online, text) => { _online = online; if (!online) Say(text); };
         App.Engine.Exited += _ => Dispatcher.Invoke(() => { _online = false; Say("Engine stopped"); });
         App.Engine.EventReceived += OnEvent;
-        Loaded += (_, _) => { CompositionTarget.Rendering += Tick; _ = LoadVoiceState(); };
+        Loaded += (_, _) =>
+        {
+            CompositionTarget.Rendering += Tick;
+            _ = LoadVoiceState();
+            if (PrefsStore.Bool("hub_ring_open", true)) SetRing(true, focus: false);  // menu always on
+        };
         Closed += (_, _) => { CompositionTarget.Rendering -= Tick; App.Engine.EventReceived -= OnEvent; };
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) SetRing(false); };
+
         Closing += (_, e) => { if (!Shell.Exiting) { e.Cancel = true; Shell.HideReactor(); } };
     }
 
@@ -465,7 +487,7 @@ public sealed class DockWindow : Window
     }
 
     /// <summary>Fans the module ring out of the reactor (or folds it back in).</summary>
-    public void SetRing(bool open)
+    public void SetRing(bool open, bool focus = true)
     {
         _ringOpen = open;
         for (int i = 0; i < _ring.Count; i++)
@@ -480,7 +502,7 @@ public sealed class DockWindow : Window
             b.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(open ? 1 : 0, dur) { BeginTime = delay });
             b.IsHitTestVisible = open;
         }
-        if (open) Activate();
+        if (open && focus) Activate();
     }
 
     private async Task LoadVoiceState()

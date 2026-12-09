@@ -139,12 +139,12 @@ public sealed class SettingsView : UserControl
     private static UIElement WidgetsPanel()
     {
         var st = new StackPanel();
-        foreach (var (key, label, fallback) in new[] { ("overview_widget", "System Overview", true), ("assistant_widget", "JARVIS Assistant", false), ("pet_enabled", "Floating JARVIS orb (always on top)", true) })
+        foreach (var (key, label, fallback) in new[] { ("overview_widget", "System Overview", true), ("assistant_widget", "JARVIS Assistant", false), ("pet_enabled", "Floating orb when the hub is hidden", true) })
         {
             var cb = new CheckBox { Content = label, IsChecked = PrefsStore.Bool(key, fallback), Margin = new Thickness(0, 4, 0, 4) };
             cb.Click += (_, _) =>
             {
-                if (key == "pet_enabled") { Shell.SetOrb(cb.IsChecked == true); return; }
+                if (key == "pet_enabled") { PrefsStore.Write("pet_enabled", cb.IsChecked == true); Shell.SyncOrb(); return; }
                 PrefsStore.Write(key, cb.IsChecked == true);
                 Shell.ApplyWidgetPrefs();
             };

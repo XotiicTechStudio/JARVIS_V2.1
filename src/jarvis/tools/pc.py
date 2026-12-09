@@ -221,7 +221,7 @@ def install(box: ToolBox, monitor: SystemMonitor | None, timers: Timers,
     box.add(Tool("open_website", "Open a web address in the default browser.", Risk.MONITOR,
                  open_website, {"url": Param("string", "Address, e.g. youtube.com", max_len=500)},
                  ("url",), summary=lambda a: f"Open {a['url']}"))
-    box.add(Tool("web_search", "Open a Google search in the browser (you cannot read results).",
+    box.add(Tool("browser_search", "Open a Google search in the user's browser (to show them).",
                  Risk.MONITOR, web_search, {"query": Param("string", "What to search for")},
                  ("query",), summary=lambda a: f"Search: {a['query']}"))
     box.add(Tool("set_volume", "Turn the PC volume up or down, or mute/unmute.", Risk.MONITOR,

@@ -108,7 +108,7 @@ def _int(params: dict[str, Any], key: str, default: int | None = None) -> int:
 CHANGES = frozenset({
     "chat.set_style", "chat.new", "chat.delete", "models.set", "models.set_fun",
     "models.refresh", "memory.add", "memory.delete", "voice.set", "game.set",
-    "approvals.decide", "notifications.read_all", "pc.full_control",
+    "approvals.decide", "notifications.read_all",
 })
 
 
@@ -160,7 +160,8 @@ class Engine:
 
         self.voice = VoiceService(services.settings.data_dir, self.event, self._voice_command)
         self._voice_cid: int | None = None
-        self._pc_cid: int | None = None  # what friends in a call say goes here
+        self._pc_cid: int | None = None
+        self._pc_last = 0.0  # what friends in a call say goes here
         from jarvis.system.gamemode import GameWatch
 
         self.game = GameWatch(self._on_game)
@@ -453,15 +454,21 @@ class Engine:
         and spoken sentence by sentence while it is written. guest: heard through the PC's
         audio (a Discord call), so no tools and no memory."""
         if guest:  # calls get their own conversation, apart from yours
-            if self._pc_cid is None:
+            import time
+
+            # remembers the call's conversation, but starts fresh after 20 quiet minutes so an
+            # old chat can't confuse him
+            if self._pc_cid is None or time.monotonic() - self._pc_last > 1200:
                 self._pc_cid = await self.s.chat.new_conversation()
+            self._pc_last = time.monotonic()
             cid = self._pc_cid
         else:
             if self._voice_cid is None:
                 self._voice_cid = await self.s.chat.new_conversation()
             cid = self._voice_cid
         allow = bool(guest) and self.voice.prefs().pc_guest_tools
-        async for chunk in self.s.chat.send(cid, text, guest=guest, guest_tools=allow):
+        async for chunk in self.s.chat.send(cid, text, guest=guest, guest_tools=allow,
+                                            voice=True):
             if chunk.extra.get("tool"):
                 self.event("voice.tool", {"conversation_id": cid, **chunk.extra})
             if chunk.extra.get("style"):
@@ -503,6 +510,7 @@ class Engine:
                 raise BadRequest("'on' must be true or false")
             await self.s.prefs.set(FULL_CONTROL, on)
             await self.s.audit.record(USER, "pc.full_control", "ok", {"on": on})
+            self.changed("pc.full_control")  # only on a real change (reads must not loop)
         return {"on": bool(await self.s.prefs.get(FULL_CONTROL, False))}
 
     async def game_status(self, p: dict[str, Any]) -> dict[str, Any]:

@@ -27,7 +27,8 @@ PREROLL_S = 2.0        # audio kept from before the wake word, so the name is in
 MAX_COMMAND_S = 15.0
 SILENCE_END_S = 1.6    # a pause this long means you've finished (shorter cut people off)
 NO_SPEECH_GIVE_UP_S = 4.0
-FOLLOW_UP_S = 10.0      # after an answer, listen this long for a follow-up without the name
+FOLLOW_UP_S = 10.0  # after an answer, listen this long for a follow-up without the name
+PC_FOLLOW_S = 2.5   # the call: only the rest of the sentence that had "Jarvis" in it
 
 _NAME = re.compile(r"^(.*?)\b(?:hey|okay|ok|hi|yo)?[ ,]*"
                    r"\b(jarvis|jarvas|javis|jervis|jarvi|jarves)\b[\s,.!?:;-]*", re.I)
@@ -328,8 +329,11 @@ class Listener:
         if ch.recorder is None:
             if follow_flag.is_set():
                 follow_flag.clear()
-                ch.recorder = CommandRecorder(ch.floor, give_up_s=FOLLOW_UP_S,
-                                              is_speech=ch.speech)
+                # you get 10 s for more; the call only gets to finish the same sentence, so
+                # every request from the call has "Jarvis" in it
+                ch.recorder = CommandRecorder(ch.floor, is_speech=ch.speech,
+                                              give_up_s=FOLLOW_UP_S if ch.name == "mic"
+                                              else PC_FOLLOW_S)
                 ch.sure = ch.follow = True
                 ch.recorder.add(block)
                 if ch.name == "mic":

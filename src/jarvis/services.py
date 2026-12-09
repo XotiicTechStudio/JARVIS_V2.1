@@ -25,7 +25,7 @@ from jarvis.models.ollama import OllamaClient
 from jarvis.models.router import ModelRouter
 from jarvis.security.audit import AuditLog, VerifyResult
 from jarvis.system.monitor import MetricsUpdated, SystemMonitor, pressure_reason
-from jarvis.tools import code, control, pc
+from jarvis.tools import code, control, pc, web
 from jarvis.tools.base import ToolBox
 
 log = logging.getLogger(__name__)
@@ -160,6 +160,7 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
         return "".join(out)
 
     code.install(toolbox, generate, settings.code_dir)
+    web.install(toolbox)
     chat = ChatService(db, models, audit, num_ctx=settings.num_ctx, memory=memory, tools=toolbox)
     step("monitor", "System monitor live")
     problems = (not check.ok) + (not st.ready)

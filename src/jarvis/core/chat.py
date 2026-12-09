@@ -98,6 +98,38 @@ def style_switch(text: str) -> bool | None:
     return None
 
 
+# Thinking: typed messages always (when the model can), spoken ones only when they're hard,
+# so quick voice chat stays fast.
+HARD = re.compile(r"\b(why|how (do|does|would|can|could|should)|explain|plan|compare|figure out|"
+                  r"write|code|debug|fix|should i|what if|calculate|solve|design|best way)\b",
+                  re.I)
+# Less repetition: penalties + a reminder of how his last replies opened.
+VARIETY = {"repeat_penalty": 1.12, "presence_penalty": 0.5, "frequency_penalty": 0.3,
+           "temperature": 0.8, "top_p": 0.92}
+
+
+def wants_thinking(text: str, voice: bool) -> bool:
+    return not voice or len(text.split()) >= 14 or bool(HARD.search(text))
+
+
+def variety_note(history: list[Any]) -> str:
+    """Tells the model how its recent replies started, so it doesn't reuse them."""
+    starts = []
+    for m in reversed(history):
+        if m.role == "assistant" and m.content.strip():
+            starts.append(" ".join(m.content.split()[:7]))
+        if len(starts) >= 4:
+            break
+    if not starts:
+        return ""
+    return ("Talk like a real person in a real conversation: react to what was just said, "
+            "match the length to it (one line for small talk, more when they want depth), and "
+            "don't recycle phrases. Your last replies began: "
+            + " | ".join(f'"{s}"' for s in starts)
+            + ". Start differently this time and don't repeat jokes or points already made.")
+
+
+THINK_PREF = "chat.think"
 MAX_TOOL_ROUNDS = 8     # tool call -> result -> next step; enough for "open X, type Y, save"
 MAX_TURNS = 16          # messages of recent history sent with each question
 RECENT_CHARS = 7000     # ...and at most this much text (long prompts cost seconds per reply)
@@ -211,6 +243,9 @@ class ChatService:
         return {name: bool(await self.router.prefs.get(key, False))
                 for name, key in STYLES.items()}
 
+    async def thinking_on(self) -> bool:
+        return bool(await self.router.prefs.get(THINK_PREF, True))
+
     async def unfiltered(self) -> bool:
         return (await self.styles())["unfiltered"]
 
@@ -273,7 +308,8 @@ class ChatService:
                     "mention or continue the earlier topic.\n" + note).strip()
         style = await self.styles()
         remembered = await self.memory.relevant(query) if self.memory else []
-        extra = "\n\n".join(p for p in (prompt_block(remembered), note) if p)
+        extra = "\n\n".join(p for p in (prompt_block(remembered), variety_note(history), note)
+                              if p)
         msgs: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt(
                 model or self.router.model, extra=extra, unfiltered=style["unfiltered"],
@@ -283,7 +319,8 @@ class ChatService:
         return msgs
 
     async def send(self, conversation_id: int, text: str,
-                   guest: str = "", guest_tools: bool = False) -> AsyncIterator[ChatChunk]:
+                   guest: str = "", guest_tools: bool = False,
+                   voice: bool = False) -> AsyncIterator[ChatChunk]:
         """Save the user's message, then stream JARVIS's reply. Closing the iterator early
         (the Stop button) saves the partial reply as 'stopped'.
 
@@ -334,13 +371,16 @@ class ChatService:
             allowed = self.tools.guest_names() if guest_tools else set()
         schemas = ((self.tools.schemas(allowed) or None)
                    if self.tools and self.tools.tools else None)
+        think = wants_thinking(text, voice) and await self.thinking_on()
         try:
             for _ in range(MAX_TOOL_ROUNDS + 1):
                 calls: list[ToolCall] = []
                 said: list[str] = []
                 try:
                     async for chunk in self.router.chat(messages, model=model, tools=schemas,
-                                                        options={"num_ctx": self.num_ctx}):
+                                                        options={"num_ctx": self.num_ctx,
+                                                                 **VARIETY},
+                                                        think=think or None):
                         calls.extend(chunk.tool_calls)
                         parts.append(chunk.content)
                         said.append(chunk.content)
@@ -348,6 +388,9 @@ class ChatService:
                             status, tokens, tps = "ok", chunk.eval_tokens, chunk.tokens_per_second
                         yield chunk
                 except OllamaError as e:
+                    if think and "think" in str(e).lower() and not "".join(parts):
+                        think = False  # this model can't think first: answer directly
+                        continue
                     if schemas and "support tools" in str(e) and not "".join(parts):
                         schemas = None  # this model can't use tools: answer without them
                         continue

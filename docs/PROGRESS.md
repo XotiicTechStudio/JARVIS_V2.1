@@ -125,3 +125,12 @@
 - Orb: always-visible buttons (stop, chat, assistant, hub, more).
 - PC control switch fix: the confirm pop-up opened behind the topmost windows, so the switch never saved. Removed it; the switch shows its state.
 - Tests: 193 pass.
+
+## 2026-12-09 (evening): hub, web, thinking, call rules, switch fix
+- Hub: one orb at a time. The floating orb only shows while the hub is hidden, and the tray "Show floating orb" swaps to it. The module ring stays open (clicking the core toggles it, and the choice is remembered).
+- Call ear: people must say "Jarvis" in each request. Their follow-up window is 2.5 s (finishing the same sentence). The call conversation starts fresh after 20 quiet minutes.
+- Web: `web_search` (DuckDuckGo HTML, no key) and `read_webpage` (public hosts only, private/local IPs blocked, text marked untrusted). The old browser-opening search is renamed `browser_search`.
+- Thinking: typed messages think first (qwen3 measured about 10 s versus 0.8 s); spoken ones only when the question is hard. Falls back if the model can't think. Pref `chat.think`.
+- Variety: repeat, presence and frequency penalties, plus a note listing how his last 4 replies opened so he doesn't reuse them; length matched to the message.
+- PC control switch really fixed: a read sent a "changed" event, which made the panel re-read in a loop, so it stayed "loading" and ignored clicks. Now only a real change announces itself (regression test added).
+- Tests: 197 pass.

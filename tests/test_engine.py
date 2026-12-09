@@ -149,3 +149,11 @@ async def test_full_control_switch(services):
     assert r.get("result") == {"on": True}, r
     assert (await call(e, out, "pc.full_control", rid=3))["result"] == {"on": True}
     assert "error" in await call(e, out, "pc.full_control", {"on": "yes"}, rid=4)
+
+
+async def test_reading_the_switch_does_not_announce_a_change(services):
+    e, out = make(services)
+    await call(e, out, "pc.full_control")
+    assert not [m for m in lines(out) if m.get("event") == "changed"]  # no refresh loop
+    await call(e, out, "pc.full_control", {"on": True}, rid=2)
+    assert [m for m in lines(out) if m.get("event") == "changed"]

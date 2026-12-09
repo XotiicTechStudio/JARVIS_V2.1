@@ -239,7 +239,14 @@ public sealed class ChatView : UserControl
         "open_app" => "Opening the app", "open_website" => "Opening the website", "web_search" => "Searching the web",
         "set_volume" => "Changing the volume", "media_control" => "Media controls", "set_timer" => "Setting a timer",
         "get_time" => "Checking the time", "system_status" => "Reading system status", "lock_pc" => "Locking the PC",
-        "power" => "Waiting for your approval", "cancel_shutdown" => "Cancelling the shutdown", _ => "Working",
+        "power" => "Waiting for your approval", "cancel_shutdown" => "Cancelling the shutdown",
+        "read_webpage" => "Reading a web page", "browser_search" => "Opening a search",
+        "type_text" => "Typing", "press_keys" => "Pressing keys", "mouse_click" => "Clicking", "mouse_scroll" => "Scrolling",
+        "screenshot" => "Taking a screenshot", "write_note" => "Writing a note", "open_any_app" => "Opening the app",
+        "focus_window" => "Switching window", "discord_message" => "Messaging on Discord",
+        "list_own_code" or "read_own_code" => "Reading my own code", "write_code" => "Writing code",
+        "propose_self_fix" => "Working on a fix to myself", "apply_self_fix" or "run_code" => "Waiting for your approval",
+        _ => "Working",
     };
 
     private void OnEvent(string name, JsonNode? data)

@@ -77,7 +77,7 @@ async def test_safe_tools_run_and_are_audited(box) -> None:
     assert "Error" in await b.call("set_volume", {"action": "explode"})
     assert "Error" in await b.call("set_volume", {"action": "up", "steps": 99})
     assert "Error" in await b.call("rm_rf", {})
-    r = await b.call("web_search", {"query": "weather london"})
+    r = await b.call("browser_search", {"query": "weather london"})
     assert "Google search" in r
     assert ("start", "https://www.google.com/search?q=weather+london") in fake.did
     entries = await services.audit.recent(limit=20)
