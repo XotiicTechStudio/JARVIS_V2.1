@@ -54,8 +54,9 @@ public partial class BootWindow : Window
             TitleScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.08, 1, TimeSpan.FromMilliseconds(1400)) { EasingFunction = ease });
             TitleScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.08, 1, TimeSpan.FromMilliseconds(1400)) { EasingFunction = ease });
             Core.BeginAnimation(Controls.Reactor.PowerProperty, new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(1500)) { EasingFunction = ease });
+            CoreBloom.BeginAnimation(Controls.Reactor.PowerProperty, new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(1500)) { EasingFunction = ease });
         }
-        else Core.Power = 1;
+        else { Core.Power = 1; CoreBloom.Power = 1; }
         if (App.Prefs.BootSound) Services.Sounds.Play(App.Home, "power", App.Prefs.PowerChoice, App.Prefs.Volume);
     }
 
@@ -78,6 +79,7 @@ public partial class BootWindow : Window
         var width = ((FrameworkElement)Bar.Parent).ActualWidth * Math.Clamp(p, 0, 1);
         Bar.BeginAnimation(WidthProperty, new DoubleAnimation(width, TimeSpan.FromMilliseconds(350)));
         Core.Progress = p;
+        CoreBloom.Progress = p;
         Percent.Text = $"{p * 100:0}%";
     }
 
@@ -85,7 +87,7 @@ public partial class BootWindow : Window
     {
         Status.Text = message;
         Status.Foreground = (Brush)FindResource("Bad");
-        Core.Color = Color.FromRgb(0xFF, 0x5A, 0x6E);
+        Core.Color = CoreBloom.Color = Color.FromRgb(0xFF, 0x5A, 0x6E);
         MouseDown += (_, _) => Application.Current.Shutdown(1);
     }
 

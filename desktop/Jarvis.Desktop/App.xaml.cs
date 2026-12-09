@@ -85,6 +85,7 @@ public partial class App : Application
     {
         _boot!.Root.Opacity = 1;
         _boot.Core.Power = 1;
+        _boot.CoreBloom.Power = 1;
         Snapshot.Save((FrameworkElement)_boot.Content, _boot.Width, _boot.Height, "boot");
         var main = new MainWindow();
         await main.Home.LoadAsync();

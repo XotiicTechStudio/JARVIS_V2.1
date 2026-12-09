@@ -66,6 +66,11 @@ public partial class HomeView : UserControl
             var st = await App.Engine.Call("status");
             ApplyPresence(st?["presence"]?["state"]?.ToString() ?? "idle", st?["presence"]?["reason"]?.ToString() ?? "");
             var model = st?["model"];
+            BrainText.Text = st?["brain"]?.ToString() ?? "none";
+            MemText.Text = $"{st?["memories"]} notes";
+            ApprText.Text = st?["approvals"]?.ToString() == "0" ? "none waiting" : $"{st?["approvals"]} waiting";
+            AuditText.Text = st?["audit_ok"]?.GetValue<bool>() == true ? "verified" : "CHECK FAILED";
+            AuditText.Foreground = (Brush)FindResource(st?["audit_ok"]?.GetValue<bool>() == true ? "Ok" : "Bad");
             bool ready = model?["ready"]?.GetValue<bool>() ?? false;
             Quote.Text = Greeting() + (ready
                 ? $" Everything is running smoothly.”"
@@ -165,6 +170,13 @@ public partial class HomeView : UserControl
         GpuRing.Value = Num(m["gpu"]);
         RamRing.Value = Num(m["ram"]);
         VramRing.Value = Num(m["vram"]);
+        var gpu = m["gpu_name"]?.ToString() ?? "";
+        GpuText.Text = gpu.Length == 0 ? "not found" : gpu.Replace("NVIDIA GeForce ", "");
+        if (Num(m["uptime"]) is double up)
+        {
+            var t = TimeSpan.FromSeconds(up);
+            UptimeText.Text = t.TotalDays >= 1 ? $"{(int)t.TotalDays}d {t.Hours}h" : $"{t.Hours}h {t.Minutes}m";
+        }
     }
 
     private void ApplyPresence(string state, string reason)

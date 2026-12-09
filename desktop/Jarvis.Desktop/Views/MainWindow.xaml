@@ -8,35 +8,9 @@
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="52" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
-    <Border x:Name="Frame" BorderBrush="#801A62C8" BorderThickness="1">
+    <Border x:Name="Frame" BorderBrush="#C02677E8" BorderThickness="1">
         <Grid>
-            <!-- backdrop: deep navy with blue light pools and faint light streaks -->
-            <Rectangle>
-                <Rectangle.Fill>
-                    <RadialGradientBrush Center="0.75,0.05" RadiusX="0.7" RadiusY="0.6" GradientOrigin="0.75,0.05">
-                        <GradientStop Color="#2A1E5FC8" Offset="0"/>
-                        <GradientStop Color="#0002060F" Offset="1"/>
-                    </RadialGradientBrush>
-                </Rectangle.Fill>
-            </Rectangle>
-            <Rectangle>
-                <Rectangle.Fill>
-                    <RadialGradientBrush Center="0.1,1" RadiusX="0.6" RadiusY="0.5" GradientOrigin="0.1,1">
-                        <GradientStop Color="#221E78F0" Offset="0"/>
-                        <GradientStop Color="#0002060F" Offset="1"/>
-                    </RadialGradientBrush>
-                </Rectangle.Fill>
-            </Rectangle>
-            <Canvas IsHitTestVisible="False" ClipToBounds="True" Opacity="0.5">
-                <Rectangle Canvas.Left="900" Canvas.Top="-40" Width="2" Height="420" RenderTransformOrigin="0.5,0.5">
-                    <Rectangle.RenderTransform><RotateTransform Angle="35"/></Rectangle.RenderTransform>
-                    <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#002E8BFF" Offset="0"/><GradientStop Color="#802E8BFF" Offset="0.5"/><GradientStop Color="#002E8BFF" Offset="1"/></LinearGradientBrush></Rectangle.Fill>
-                </Rectangle>
-                <Rectangle Canvas.Left="1180" Canvas.Top="360" Width="1.5" Height="520" RenderTransformOrigin="0.5,0.5">
-                    <Rectangle.RenderTransform><RotateTransform Angle="-28"/></Rectangle.RenderTransform>
-                    <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#002E8BFF" Offset="0"/><GradientStop Color="#702E8BFF" Offset="0.5"/><GradientStop Color="#002E8BFF" Offset="1"/></LinearGradientBrush></Rectangle.Fill>
-                </Rectangle>
-            </Canvas>
+            <c:HudBackdrop/>
 
             <Grid>
                 <Grid.RowDefinitions>
@@ -69,7 +43,7 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <!-- sidebar -->
-                    <Border Margin="12,4,6,14" Style="{StaticResource GlowPanel}" Padding="10,12">
+                    <c:HudPanel Margin="12,4,8,14" Padding="10,14">
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Bottom" Margin="6,8,0,0">
                                 <TextBlock Text="XotiicTech" Style="{StaticResource Small}" Foreground="{StaticResource Muted}"/>
@@ -78,7 +52,7 @@
                                 <StackPanel x:Name="Nav"/>
                             </ScrollViewer>
                         </DockPanel>
-                    </Border>
+                    </c:HudPanel>
                     <ContentControl x:Name="Page" Grid.Column="1" Margin="8,4,16,14" Focusable="False"/>
                 </Grid>
             </Grid>

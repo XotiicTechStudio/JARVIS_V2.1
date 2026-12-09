@@ -11,7 +11,7 @@ public sealed class Reactor : FrameworkElement
 {
     public static readonly DependencyProperty ColorProperty = DependencyProperty.Register(
         nameof(Color), typeof(Color), typeof(Reactor),
-        new FrameworkPropertyMetadata(Color.FromRgb(0x38, 0xB6, 0xFF), FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(Color.FromRgb(0x45, 0xC8, 0xFF), FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty SpeedProperty = DependencyProperty.Register(
         nameof(Speed), typeof(double), typeof(Reactor), new PropertyMetadata(1.0));
     public static readonly DependencyProperty ProgressProperty = DependencyProperty.Register(
@@ -126,6 +126,17 @@ public sealed class Reactor : FrameworkElement
             dc.DrawRoundedRectangle(coilFill, coil, new Rect(c.X + 64 * s, c.Y - 8 * s, 18 * s, 16 * s), 2.5 * s, 2.5 * s);
             dc.Pop();
         }
+
+        // iris: radial spokes around the core
+        var spoke = P(0.85, Math.Max(1, 2.2 * s));
+        for (int i = 0; i < 48; i++)
+        {
+            double a = (i * 7.5 - spin * 4) * Math.PI / 180;
+            double r1 = 40 * s, r2 = (i % 2 == 0 ? 56 : 51) * s;
+            dc.DrawLine(spoke, new Point(c.X + r1 * Math.Cos(a), c.Y + r1 * Math.Sin(a)),
+                new Point(c.X + r2 * Math.Cos(a), c.Y + r2 * Math.Sin(a)));
+        }
+        dc.DrawEllipse(null, P(0.9, Math.Max(1.5, 4 * s)), c, 132 * s, 132 * s);
 
         // core
         double pulse = ReducedMotion ? 1 : 0.86 + 0.14 * Math.Sin(_t * 2.4 / Math.Max(0.3, Speed));

@@ -5,8 +5,7 @@
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="300"/>
+            <ColumnDefinition Width="1.25*"/>
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -15,17 +14,28 @@
         </Grid.RowDefinitions>
 
         <!-- hero -->
-        <Border Grid.ColumnSpan="2" Style="{StaticResource GlowPanel}" Margin="0,0,8,8" Padding="20,16">
+        <c:HudPanel Grid.ColumnSpan="2" Margin="0,0,0,10" Padding="22,16">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <c:Reactor x:Name="Core" Width="200" Height="200" VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="2" VerticalAlignment="Center" Width="230" Margin="10,0,6,0">
+                    <TextBlock Text="CORE STATUS" Style="{StaticResource Small}" Foreground="{StaticResource Accent}" FontWeight="SemiBold"/>
+                    <Rectangle Height="1" Margin="0,6,0,8" Fill="#552E8BFF"/>
+                    <Grid Margin="0,3"><TextBlock Text="AI brain" Style="{StaticResource Small}"/><TextBlock x:Name="BrainText" Style="{StaticResource Body}" HorizontalAlignment="Right"/></Grid>
+                    <Grid Margin="0,3"><TextBlock Text="Memory" Style="{StaticResource Small}"/><TextBlock x:Name="MemText" Style="{StaticResource Body}" HorizontalAlignment="Right"/></Grid>
+                    <Grid Margin="0,3"><TextBlock Text="Approvals" Style="{StaticResource Small}"/><TextBlock x:Name="ApprText" Style="{StaticResource Body}" HorizontalAlignment="Right"/></Grid>
+                    <Grid Margin="0,3"><TextBlock Text="Audit chain" Style="{StaticResource Small}"/><TextBlock x:Name="AuditText" Style="{StaticResource Body}" HorizontalAlignment="Right"/></Grid>
+                    <Grid Margin="0,3"><TextBlock Text="GPU" Style="{StaticResource Small}"/><TextBlock x:Name="GpuText" Style="{StaticResource Body}" HorizontalAlignment="Right"/></Grid>
+                    <Grid Margin="0,3"><TextBlock Text="Uptime" Style="{StaticResource Small}"/><TextBlock x:Name="UptimeText" Style="{StaticResource Body}" HorizontalAlignment="Right"/></Grid>
+                </StackPanel>
+                <c:GlowReactor x:Name="Core" Width="215" Height="215" VerticalAlignment="Center"/>
                 <StackPanel Grid.Column="1" Margin="26,6,0,0" VerticalAlignment="Center">
-                    <TextBlock Text="J.A.R.V.I.S." FontFamily="{StaticResource Display}" FontSize="36" FontWeight="SemiBold"
-                               Foreground="White" Effect="{StaticResource SoftGlow}"/>
-                    <TextBlock x:Name="StateText" Text="System Online" FontSize="21" Foreground="White" Margin="0,2,0,0"/>
+                    <TextBlock Text="J.A.R.V.I.S." FontFamily="{StaticResource Display}" FontSize="40" FontWeight="SemiBold"
+                               Foreground="{StaticResource Chrome}" Effect="{StaticResource TextGlow}"/>
+                    <TextBlock x:Name="StateText" Text="System Online" FontSize="22" Foreground="White" Margin="0,2,0,0" Effect="{StaticResource SoftGlow}"/>
                     <TextBlock x:Name="Quote" Text="" FontSize="14" Foreground="{StaticResource Text2}" Margin="0,12,0,0"
                                TextWrapping="Wrap" MaxWidth="460" HorizontalAlignment="Left"/>
                     <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
@@ -36,41 +46,10 @@
                     </StackPanel>
                 </StackPanel>
             </Grid>
-        </Border>
-
-        <!-- J-COINS (simulated credits; the economy arrives in M6) -->
-        <Border Grid.Column="2" Style="{StaticResource GlowPanel}" Margin="0,0,0,8">
-            <DockPanel>
-                <TextBlock DockPanel.Dock="Top" Text="J-COINS" Style="{StaticResource PanelTitle}"/>
-                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,12,0,0">
-                    <Grid Width="40" Height="40">
-                        <Ellipse>
-                            <Ellipse.Fill>
-                                <RadialGradientBrush GradientOrigin="0.35,0.3">
-                                    <GradientStop Color="#FFE58A" Offset="0"/>
-                                    <GradientStop Color="#E0A21A" Offset="0.7"/>
-                                    <GradientStop Color="#9A6A08" Offset="1"/>
-                                </RadialGradientBrush>
-                            </Ellipse.Fill>
-                            <Ellipse.Effect><DropShadowEffect Color="#FFB020" BlurRadius="14" ShadowDepth="0" Opacity="0.6"/></Ellipse.Effect>
-                        </Ellipse>
-                        <TextBlock Text="J" FontSize="20" FontWeight="Bold" Foreground="#5A3A00" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Grid>
-                    <StackPanel Margin="12,0,0,0">
-                        <TextBlock x:Name="Coins" Text="0" FontSize="28" FontWeight="SemiBold" Foreground="#FFC940" FontFamily="{StaticResource Display}"/>
-                        <TextBlock x:Name="CoinsNote" Text="Simulated credits" Style="{StaticResource Small}"/>
-                    </StackPanel>
-                </StackPanel>
-                <Grid Margin="0,12,0,0">
-                    <c:Sparkline x:Name="CoinChart" Max="0" LineColor="#38B6FF"/>
-                    <TextBlock Text="Wallets and the ledger open with Agent HQ (M6)." Style="{StaticResource Small}" TextWrapping="Wrap"
-                               Foreground="{StaticResource Muted}" VerticalAlignment="Center" HorizontalAlignment="Center" TextAlignment="Center"/>
-                </Grid>
-            </DockPanel>
-        </Border>
+        </c:HudPanel>
 
         <!-- active agents -->
-        <Border Grid.Row="1" Style="{StaticResource GlowPanel}" Margin="0,0,8,8">
+        <c:HudPanel Grid.Row="1" Margin="0,0,10,10">
             <DockPanel>
                 <Grid DockPanel.Dock="Top">
                     <TextBlock x:Name="AgentsTitle" Text="Active Agents (1)" Style="{StaticResource PanelTitle}"/>
@@ -91,10 +70,10 @@
                     </Border>
                 </StackPanel>
             </DockPanel>
-        </Border>
+        </c:HudPanel>
 
         <!-- recent activity (real audit log) -->
-        <Border Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource GlowPanel}" Margin="0,0,0,8">
+        <c:HudPanel Grid.Row="1" Grid.Column="1" Margin="0,0,0,10">
             <DockPanel>
                 <Grid DockPanel.Dock="Top">
                     <TextBlock Text="Recent Activity" Style="{StaticResource PanelTitle}"/>
@@ -104,9 +83,9 @@
                     <StackPanel x:Name="ActivityList"/>
                 </ScrollViewer>
             </DockPanel>
-        </Border>
+        </c:HudPanel>
 
         <!-- quick actions -->
-        <UniformGrid Grid.Row="2" Grid.ColumnSpan="3" Rows="1" x:Name="Quick"/>
+        <UniformGrid Grid.Row="2" Grid.ColumnSpan="2" Rows="1" x:Name="Quick"/>
     </Grid>
 </UserControl>

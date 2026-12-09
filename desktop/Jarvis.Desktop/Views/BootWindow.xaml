@@ -23,7 +23,12 @@
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <c:Reactor x:Name="Core" Width="250" Height="250" HorizontalAlignment="Center" Progress="0" Power="0.2" Speed="1.4"/>
+            <Grid HorizontalAlignment="Center" Width="260" Height="260">
+                <c:Reactor x:Name="CoreBloom" Progress="0" Power="0.2" Speed="1.4" Opacity="0.95">
+                    <c:Reactor.Effect><BlurEffect Radius="24"/></c:Reactor.Effect>
+                </c:Reactor>
+                <c:Reactor x:Name="Core" Progress="0" Power="0.2" Speed="1.4"/>
+            </Grid>
             <StackPanel Grid.Row="1" HorizontalAlignment="Center" Margin="0,4,0,0">
                 <TextBlock x:Name="BootTitle" Text="J.A.R.V.I.S." FontFamily="{StaticResource Display}" FontSize="64"
                            FontWeight="Bold" HorizontalAlignment="Center" Effect="{StaticResource TextGlow}">
