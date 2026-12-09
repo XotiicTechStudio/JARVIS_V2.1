@@ -27,8 +27,34 @@ public sealed class EngineClient : IDisposable
     public EngineClient(string home) => Home = home;
 
     /// <summary>The project folder: JARVIS_HOME, else the first parent folder holding .venv + src/jarvis.</summary>
+    /// <summary>The packed engine of an installed JARVIS (engine\jarvis-engine.exe next to the
+    /// app), or null when running from the source folder.</summary>
+    public static string? PackedEngine
+    {
+        get
+        {
+            var exe = Path.Combine(AppContext.BaseDirectory, "engine", "jarvis-engine.exe");
+            return File.Exists(exe) ? exe : null;
+        }
+    }
+
+    /// <summary>Where an installed JARVIS keeps its data: D:\JARVIS Files\App (C: is for
+    /// programs), or the user's AppData when the PC has no D: drive.</summary>
+    public static string InstalledHome()
+    {
+        var env = Environment.GetEnvironmentVariable("JARVIS_HOME");
+        if (!string.IsNullOrWhiteSpace(env)) return env;
+        var d = new DriveInfo("D");
+        var dir = d.IsReady && d.DriveType == DriveType.Fixed
+            ? @"D:\JARVIS Files\App"
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JARVIS");
+        Directory.CreateDirectory(Path.Combine(dir, "data"));
+        return dir;
+    }
+
     public static string? FindHome()
     {
+        if (PackedEngine is not null) return InstalledHome();
         var env = Environment.GetEnvironmentVariable("JARVIS_HOME");
         if (!string.IsNullOrWhiteSpace(env) && IsHome(env)) return env;
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
@@ -47,7 +73,7 @@ public sealed class EngineClient : IDisposable
     {
         var psi = new ProcessStartInfo
         {
-            FileName = Path.Combine(Home, ".venv", "Scripts", "python.exe"),
+            FileName = PackedEngine ?? Path.Combine(Home, ".venv", "Scripts", "python.exe"),
             WorkingDirectory = Home,
             UseShellExecute = false,
             RedirectStandardInput = true,
@@ -57,8 +83,12 @@ public sealed class EngineClient : IDisposable
             StandardOutputEncoding = new UTF8Encoding(false),
             StandardErrorEncoding = new UTF8Encoding(false),
         };
-        psi.ArgumentList.Add("-m");
-        psi.ArgumentList.Add("jarvis.engine");
+        if (PackedEngine is null)
+        {
+            psi.ArgumentList.Add("-m");
+            psi.ArgumentList.Add("jarvis.engine");
+        }
+        psi.Environment["JARVIS_HOME"] = Home;
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
         psi.Environment["PYTHONUNBUFFERED"] = "1";
         if (Quiet) psi.Environment["JARVIS_QUIET"] = "1"; // snapshot runs: no spoken welcome

@@ -185,3 +185,9 @@
 - Optional check at start (default on): a tray notice if a newer version is out; nothing downloads by itself.
 - Version unified to 0.2.0 (engine said 0.1.0, app 0.2.0).
 - Tests: 214 pass.
+
+## 2026-12-09 (late): installer
+- `packaging\build.ps1` builds `D:\JARVIS Build\release\JARVIS-Setup-<version>.exe` (+ SHA256SUMS.txt): PyInstaller packs the engine (packaging\jarvis-engine.spec, ~375 MB folder, no Qt), `dotnet publish` self-contained app, sounds, then Inno Setup (packaging\jarvis.iss) into Program Files with Start menu / optional desktop + startup shortcuts. Setup is ~145 MB. Fails the build if user data (.env, jarvis.db, ui.json) is found in the staging folder.
+- Installed mode: the app finds engine\jarvis-engine.exe next to itself and keeps data in D:\JARVIS Files\App (or %LOCALAPPDATA%\JARVIS without a D: drive); uninstall keeps the data. code/files dirs fall back to Documents without D:.
+- Tested: packed engine on an empty home (DB created, Ollama reached, voice files reported missing for the setup page), staged app in installed mode (all page snapshots, 0 errors). Not yet tested: running the setup.exe itself (needs admin/UAC), voice in the packed engine.
+- Tools installed with the user's OK: PyInstaller 6.22 (venv), Inno Setup 6.7.3 (winget).

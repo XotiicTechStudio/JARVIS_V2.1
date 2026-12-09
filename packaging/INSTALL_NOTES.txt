@@ -1,0 +1,15 @@
+J.A.R.V.I.S. by XotiicTech (https://xotiictech.net)
+
+A local AI assistant for Windows. Everything runs on this PC: chats, memory and voice stay here.
+
+What this installs: the JARVIS app and its engine (in Program Files).
+
+What JARVIS needs, set up on first start (it asks before each download):
+- Ollama, the program that runs the AI brains (https://ollama.com)
+- At least one AI brain, for example qwen2.5:7b (about 4.7 GB)
+- Voice files: wake word, speech recognition and voice (about 200 MB)
+
+Recommended: Windows 10/11 64-bit, 16 GB RAM, an NVIDIA GPU with 8 GB.
+
+Your data is saved in D:\JARVIS Files\App (or %LOCALAPPDATA%\JARVIS when there's no D: drive)
+and is kept if you uninstall.

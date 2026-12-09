@@ -64,6 +64,8 @@ public static class Sounds
             var opts = Choices[slot];
             var rel = opts.TryGetValue(choice, out var r) ? r : opts.Values.First();
             path = Path.Combine(home, "src", "jarvis", "assets", "sounds", rel.Replace('/', Path.DirectorySeparatorChar) + ".wav");
+            if (!File.Exists(path)) // installed: the sounds ship next to the app
+                path = Path.Combine(AppContext.BaseDirectory, "assets", "sounds", rel.Replace('/', Path.DirectorySeparatorChar) + ".wav");
         }
         if (!File.Exists(path)) return;
         var p = new MediaPlayer { Volume = volume / 100.0 };
