@@ -255,7 +255,7 @@ public sealed class SettingsView : UserControl
     private static FrameworkElement ControlPanel()
     {
         var sp = new StackPanel();
-        var box = new CheckBox { Content = "Full PC control: keyboard, mouse, screenshots, notes, any app, Discord messages" };
+        var box = new CheckBox { Content = "Full PC control (keyboard, mouse, apps, Discord)" };
         sp.Children.Add(box);
         sp.Children.Add(Ui.Text("When on, JARVIS does these without asking (all logged in Activity). Only your own voice and typed chat can use them; people in a Discord call never can. Emergency stop: say “Jarvis”, click the orb, or push the mouse into the top-left corner of the screen. Shutdown/restart still need your click. Files he makes go on D: (folders JARVIS Files and JARVIS Code).", "Small", brush: "Muted", wrap: true));
         bool loading = true;
