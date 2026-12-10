@@ -17,6 +17,7 @@ import glob
 import os
 import re
 import struct
+import subprocess  # noqa: S404 (errors from the Mac/Linux tools)
 import sys
 import time
 import zlib
@@ -27,6 +28,7 @@ from typing import Any
 
 from jarvis.core.permissions import Risk
 from jarvis.tools.base import Param, Tool, ToolBox
+from jarvis.tools.desk_unix import Aborted
 
 MAX_TYPE = 2000
 NOTE_MAX = 20000
@@ -93,10 +95,6 @@ def shrink(width: int, height: int, bgra: bytes, max_w: int = 1600) -> tuple[int
     xs = (np.arange(max_w) * f).astype(int)
     small = img[ys][:, xs]
     return small.shape[1], small.shape[0], small.tobytes()
-
-
-class Aborted(Exception):
-    pass
 
 
 class Desktop:
@@ -242,6 +240,32 @@ def start_menu_apps() -> dict[str, str]:
     return apps
 
 
+def installed_apps() -> dict[str, str]:
+    """Installed apps on this system: lowercase name -> what start() opens."""
+    from jarvis.tools import desk_unix
+
+    if sys.platform == "darwin":
+        return desk_unix.mac_installed_apps()
+    if sys.platform.startswith("linux"):
+        return desk_unix.linux_installed_apps()
+    return start_menu_apps()
+
+
+def make_desktop() -> Any:
+    """The keyboard/mouse/screen backend for this system (same methods everywhere)."""
+    from jarvis.tools import desk_unix
+
+    if sys.platform == "darwin":
+        return desk_unix.MacDesktop()
+    if sys.platform.startswith("linux"):
+        return desk_unix.LinuxDesktop()
+    return Desktop()
+
+
+# the "command" key on a Mac does what Ctrl does on Windows/Linux (copy, Discord's Ctrl+K)
+MOD = "win" if sys.platform == "darwin" else "ctrl"
+
+
 def find_app(name: str, apps: dict[str, str]) -> tuple[str, str] | None:
     n = name.lower().strip()
     if n in apps:
@@ -260,8 +284,8 @@ Describe = Callable[[bytes, str], Awaitable[str]]  # (png, question) -> what the
 
 
 def install(box: ToolBox, enabled: Callable[[], Awaitable[bool]], files_dir: Path,
-            desk: Desktop | None = None, describe: Describe | None = None) -> None:
-    d = desk or Desktop()
+            desk: Any = None, describe: Describe | None = None) -> None:
+    d = desk or make_desktop()
     shots = files_dir / "Screenshots"   # on D: by default (settings.files_dir)
     notes = files_dir / "Notes"
 
@@ -274,6 +298,8 @@ def install(box: ToolBox, enabled: Callable[[], Awaitable[bool]], files_dir: Pat
             try:
                 return await fn(a)
             except Aborted as e:
+                return f"Not done: {e}."
+            except (OSError, RuntimeError, subprocess.SubprocessError) as e:
                 return f"Not done: {e}."
         return run
 
@@ -325,7 +351,7 @@ def install(box: ToolBox, enabled: Callable[[], Awaitable[bool]], files_dir: Pat
         return f"Saved the note to {path}."
 
     async def open_any(a: dict[str, Any]) -> str:
-        hit = find_app(a["name"], await asyncio.to_thread(start_menu_apps))
+        hit = find_app(a["name"], await asyncio.to_thread(installed_apps))
         if hit is None:
             return f"Not done: no installed app matches {a['name']!r}."
         await asyncio.to_thread(d.start, hit[1])
@@ -347,13 +373,13 @@ def install(box: ToolBox, enabled: Callable[[], Awaitable[bool]], files_dir: Pat
             return "Not done: Discord isn't open (start it and log in first)."
         await asyncio.sleep(0.5)
         if a.get("server") and kind == "channel":
-            await asyncio.to_thread(d.keys, parse_keys("ctrl+k"))
+            await asyncio.to_thread(d.keys, parse_keys(MOD + "+k"))
             await asyncio.sleep(0.6)
             await asyncio.to_thread(d.type_text, "*" + a["server"].strip())
             await asyncio.sleep(1.0)
             await asyncio.to_thread(d.keys, [VK_NAMES["enter"]])
             await asyncio.sleep(1.2)
-        await asyncio.to_thread(d.keys, parse_keys("ctrl+k"))
+        await asyncio.to_thread(d.keys, parse_keys(MOD + "+k"))
         await asyncio.sleep(0.6)
         await asyncio.to_thread(d.type_text, prefix + target)
         await asyncio.sleep(1.2)  # let the switcher find it
@@ -374,7 +400,9 @@ def install(box: ToolBox, enabled: Callable[[], Awaitable[bool]], files_dir: Pat
              "first). New lines press Enter.", Risk.MONITOR, gated(type_text),
              {"text": Param("string", "Text to type", max_len=MAX_TYPE)}, ("text",),
              summary=lambda a: f"Type {len(a['text'])} chars"),
-        Tool("press_keys", "Press a key or shortcut, e.g. enter, ctrl+s, alt+tab, win+d, f5.",
+        Tool("press_keys", "Press a key or shortcut, e.g. enter, ctrl+s, alt+tab, f5. "
+             "win = the Windows key, "
+             "Command on a Mac, Super on Linux.",
              Risk.MONITOR, gated(press), {"keys": Param("string", "Keys joined by +",
                                                         max_len=40)}, ("keys",),
              summary=lambda a: f"Press {a['keys']}"),
@@ -390,20 +418,21 @@ def install(box: ToolBox, enabled: Callable[[], Awaitable[bool]], files_dir: Pat
              Risk.MONITOR, gated(scroll),
              {"amount": Param("integer", "Notches, -20 to 20", minimum=-20, maximum=20)},
              ("amount",), summary=lambda a: f"Scroll {a['amount']}"),
-        Tool("screenshot", "Take a screenshot and save it (in the JARVIS Files folder on D:).",
+        Tool("screenshot", "Take a screenshot and save it (in the JARVIS Files folder).",
              Risk.MONITOR, gated(screenshot), summary=lambda a: "Screenshot"),
         Tool("look_at_screen", "Actually look at the user's screen now (screenshot + vision "
              "model) and answer a question about it. The only way you can see the screen.",
              Risk.MONITOR, gated(look),
              {"question": Param("string", "What to look for", max_len=500)}, (),
              summary=lambda a: "Look at the screen"),
-        Tool("write_note", "Save a note in JARVIS Files/Notes on D: (adds to the note if it "
+        Tool("write_note", "Save a note in JARVIS Files/Notes (adds to the note if it "
              "exists). open=1 opens it afterwards.", Risk.MONITOR, gated(note),
              {"title": Param("string", "Note name", max_len=80),
               "text": Param("string", "The note", max_len=NOTE_MAX),
               "open": Param("integer", "1 to open it", minimum=0, maximum=1)},
              ("text",), summary=lambda a: f"Note: {a.get('title') or 'Notes'}"),
-        Tool("open_any_app", "Open any installed app by name (searches the Start menu).",
+        Tool("open_any_app", "Open any installed app by name (Start menu, Applications "
+             "folder or app menu).",
              Risk.MONITOR, gated(open_any),
              {"name": Param("string", "App name, e.g. Photoshop", max_len=80)}, ("name",),
              summary=lambda a: f"Open {a['name']}"),

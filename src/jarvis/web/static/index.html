@@ -113,6 +113,12 @@
       <div class="panel"><h3>AI brain</h3><div id="models" class="kv"></div></div>
       <div class="panel"><h3>Voice</h3><div id="voice-info" class="kv"></div></div>
     </div>
+    <div class="panel"><h3>PC control</h3>
+      <label class="check"><input type="checkbox" id="full-control"> Full PC control (keyboard, mouse, screen, any app, Discord)</label>
+      <p class="small-text">Off by default. Only you can switch it. Emergency stop: push the mouse into the top-left corner.
+        macOS: allow JARVIS under Privacy &amp; Security &gt; Accessibility and Screen Recording.
+        Linux: needs an X11 session with xdotool, plus a screenshot tool (gnome-screenshot, spectacle, scrot or grim).</p>
+    </div>
     <div class="panel"><h3>Activity log</h3><ul id="activity" class="list small-text"></ul></div>
   </section>
 </main>

@@ -18,6 +18,12 @@ SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Windows.UI.Core.CoreWin
 
 def fullscreen_app(ignore_pids: frozenset[int] = frozenset()) -> str | None:
     """Name of the process whose window fills its whole monitor, or None."""
+    if sys.platform == "darwin":
+        from jarvis.tools.desk_unix import mac_fullscreen_app
+        return mac_fullscreen_app(ignore_pids)
+    if sys.platform.startswith("linux"):
+        from jarvis.tools.desk_unix import linux_fullscreen_app
+        return linux_fullscreen_app(ignore_pids)
     if sys.platform != "win32":
         return None
     import ctypes

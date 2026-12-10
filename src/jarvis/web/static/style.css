@@ -109,3 +109,6 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--a
 .view-switch { display: flex; gap: 6px; margin-top: 6px; }
 .view-switch button { padding: 4px 14px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; opacity: .6; }
 .view-switch button.active { opacity: 1; border-color: var(--accent); box-shadow: 0 0 10px rgba(232,16,44,.45); }
+
+label.check { display: flex; gap: 8px; align-items: center; margin: 4px 0 8px; cursor: pointer; }
+label.check input { accent-color: var(--accent, #3fd0ff); width: 16px; height: 16px; }

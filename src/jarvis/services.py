@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -168,8 +167,8 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
             out.append(c.content)
         return "".join(out)
 
-    if sys.platform == "win32":  # mouse/keyboard/screen control uses the Windows API
-        control.install(toolbox, full_control, settings.files_dir, describe=describe)
+    # keyboard/mouse/screen: Windows API, macOS CoreGraphics, Linux xdotool (tools/desk_unix)
+    control.install(toolbox, full_control, settings.files_dir, describe=describe)
 
     async def generate(system: str, prompt: str) -> str:
         """The coding brain (qwen2.5-coder when installed, else the main model)."""

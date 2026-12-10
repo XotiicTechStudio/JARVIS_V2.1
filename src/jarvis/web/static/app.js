@@ -472,12 +472,18 @@ async function loadSystem() {
       ["Wake word", v.wake_enabled ? "On" : "Off"], ["Spoken replies", v.voice_enabled ? "On" : "Off"],
       ["Hear PC audio (calls)", v.hear_pc_audio ? "On" : "Off"], ["Volume", v.voice_volume + "%"]]);
   } catch (e) { kv($("voice-info"), [["Error", e.message]]); }
+  try { $("full-control").checked = !!(await call("pc.full_control")).on; } catch (e) { toast(e.message); }
   try {
     const a = await call("activity.recent");
     const ul = $("activity"); ul.textContent = "";
     for (const r of a) ul.appendChild(el("li", "", `${(r.ts || "").replace("T", " ").slice(0, 19)}  ${r.actor}  ${r.action}  ${r.outcome}`));
   } catch (e) { toast(e.message); }
 }
+$("full-control").addEventListener("change", async (ev) => {
+  const box = ev.target;
+  try { box.checked = !!(await call("pc.full_control", { on: box.checked })).on; }
+  catch (e) { box.checked = !box.checked; toast(e.message); }
+});
 on("changed", (d) => {
   if (d.area === "persona" && page === "assistant") loadPersona();
   if (d.area === "memory" && page === "memory") loadMemory();

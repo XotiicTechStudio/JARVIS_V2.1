@@ -31,6 +31,8 @@ dependencies = [
     "davey==0.2.0",
     # the web command center (python -m jarvis.web): Mac/Linux UI, also works on Windows
     "aiohttp>=3.9,<4",
+    # screenshots on macOS/Linux and preparing the face picture
+    "pillow>=10,<14",
 ]
 
 [project.optional-dependencies]

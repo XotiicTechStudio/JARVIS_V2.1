@@ -340,3 +340,15 @@
 - `run-web.bat` still opens it on its own (without the Windows app).
 - Tests 265 passed (attached mode, reply routing, voice phrases), ruff + mypy clean, dock builds.
 - Rebuilt v0.3.4 with "open web view" (voice, chat, dock menu, tray): SHA-256 eac18615a1fdbb62c248b27ebc69cf7e1cede915bf40974e5adc545a61e4a2d7. Not published.
+
+## 2026-12-10 - Mac/Linux get the same PC control as Windows
+- CI fix: the tests need Pillow; it is now a normal dependency (screenshots + face prep on Mac/Linux).
+- Full PC control on macOS (CoreGraphics keys/mouse, `screencapture`, AppleScript windows, the
+  Applications folders) and Linux (xdotool on X11, grim/gnome-screenshot/spectacle/scrot/import,
+  .desktop app menu): type, keys, click, scroll, screenshot, look at screen, focus window, open
+  any app, Discord messages (Cmd+K on a Mac). Same switch, same emergency corner, same audit.
+- Game mode notices full-screen games on Linux (xprop) and macOS (AppleScript).
+- The web command center (the Mac/Linux UI) gets the "Full PC control" switch on the System page.
+- Tests 276 passed (new tests/test_desk_unix.py fakes every system call), ruff, mypy for
+  win32/linux/darwin clean. Not run on a real Mac or Linux PC (CI runs the tests there).
+- Next: JARVIS across computers on the same Wi-Fi (pairing, approval on each PC).
