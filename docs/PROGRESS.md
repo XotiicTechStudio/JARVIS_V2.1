@@ -360,3 +360,17 @@
 - Slowness: `think=think or None` left the switch out, so qwen3 thought silently on every reply
   (measured 3.2 s vs 0.3 s for one line). Now think is always sent; he thinks once before
   choosing a tool and answers the tool result without thinking again. Thinking stays on.
+
+## 2026-12-10 - Hologram builds itself, has moods; CI fixes
+- CI: macOS runners have no psutil.cpu_freq (now guarded); tool tests use the Windows code
+  path on every OS (Linux had no pactl, "notepad" not in its app list).
+- Face picture background cut out (silhouette from eye/mouth points + light key, no AI model;
+  `python -m jarvis.avatar --recut`, original kept as face.orig.png).
+- Web hologram: assembles itself on load and when he comes back online (shards fly in top
+  first, wireframe lines, scan line; skipped with reduced motion). Head no longer follows the
+  mouse all the time: an occasional glance after the pointer rests. Moods (calm, happy,
+  curious, focused, concerned, bored, surprised) change tilt, nod, eye glow, lids and eye
+  colour; picked from what he says (chat and voice) and when idle/thinking.
+- Checked in the browser: no console errors; 278 tests, ruff, mypy clean.
+- Next: same head/mood/build-up in the WPF dock, then website redesign + Discord bot
+  control panel (web + app), then JARVIS across PCs on the same Wi-Fi.
