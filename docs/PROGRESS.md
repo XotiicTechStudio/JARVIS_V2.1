@@ -323,3 +323,10 @@
 - Checked: browser (turned right, left+up, talking while turned, pointer follow; 0.3 ms/frame,
   no console errors) and dock snapshots `dock-face-turned`, `dock-face-looking-up`.
   Browsers without WebGL get the still picture. Tests 263 passed, ruff + mypy clean.
+
+## 2026-12-10: v0.3.4 built (not published)
+- Includes the moving picture face in the dock (tray: Switch reactor / talking face) plus the
+  overnight Mac/Linux engine work. JARVIS-Setup-0.3.4.exe (184 MB) in D:\JARVIS Build\release,
+  SHA-256 24532271e749681f978b8e6786568c80aea06d43d504d82505b93e4b4a4519b0.
+- Packed engine tested: reports 0.3.4 and finds the face in D:\JARVIS Files\App\data\avatar.
+- Publishing to JARVIS-Releases waits for the user's OK.
