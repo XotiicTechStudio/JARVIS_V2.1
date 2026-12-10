@@ -409,3 +409,7 @@
 - `JARVIS-Setup-0.3.5.exe` built (184 MB), smoke-tested with `--snapshot` (all screens, version 0.3.5), SHA-256 b85f93f4…5794.
   Copied to the public repo with notes, SHA256SUMS and the Discord announcement. User commits and publishes.
 - Next: Mac/Linux parity (desktop dock window with reactor + hologram via pywebview, missing pages), then Music Studio.
+- Rebuilt v0.3.5 with the repeat fix (sentences he already said in his last 4 replies are left out). SHA-256 bcdc1689…9127, smoke-tested, copied to the public repo.
+- User's JARVIS memory reset on request (backup in D:/JARVIS Files/App/backups/jarvis-before-memory-reset-20261209-205340.db).
+- Mac: pywebview dock window added (see-through, hologram, page ring). User wants the Mac app to be a real native app, not a web view:
+  next is a PySide6 (Qt) desktop app with the Windows look (frameless, glowing frames, side menu, pages, native hologram dock).
