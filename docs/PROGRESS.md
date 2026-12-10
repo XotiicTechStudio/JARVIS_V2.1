@@ -374,3 +374,14 @@
 - Checked in the browser: no console errors; 278 tests, ruff, mypy clean.
 - Next: same head/mood/build-up in the WPF dock, then website redesign + Discord bot
   control panel (web + app), then JARVIS across PCs on the same Wi-Fi.
+
+## 2026-12-10 - Desktop dock face: build-up, moods, occasional glance
+- Same behaviour as the web hologram in the WPF dock (tray > "Switch reactor / talking face"):
+  HeadMotion has the 7 moods (tilt, nod, eye glow, lids, warm/cool eye colour), picked from
+  what he says (voice.chunk / chat.chunk) and when idle/thinking; he only glances at the mouse
+  sometimes when it starts moving after a rest. The face assembles itself when the picture
+  loads (startup and every reconnect): points fly in top first, triangles appear as they
+  arrive, glowing grid lines and a scan line; skipped with reduced motion.
+- Checked: Release build 0 warnings; `JARVIS.exe --snapshot` new shots dock-face-building,
+  dock-face-happy, dock-face-concerned look right.
+- Next: website redesign + Discord bot control panel (web + app), then JARVIS across PCs.

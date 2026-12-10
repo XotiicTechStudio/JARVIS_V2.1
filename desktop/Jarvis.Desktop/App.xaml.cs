@@ -140,7 +140,11 @@ public partial class App : Application
         Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-title");
         dock.SetRing(false);
         dock.SetFace(true, save: false);
-        await Task.Delay(1500);
+        dock.HoldBuild(0.45);
+        await Task.Delay(300);
+        Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-face-building");
+        dock.HoldBuild(null);
+        await Task.Delay(3200);
         Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-face");
         dock.SimulateTalk();
         await Task.Delay(400);
@@ -152,6 +156,12 @@ public partial class App : Application
         await Task.Delay(300);
         Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-face-looking-up");
         dock.HoldPose(null);
+        foreach (var mood in new[] { "happy", "concerned" })
+        {
+            dock.SetMood(mood);
+            await Task.Delay(1600);
+            Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-face-" + mood);
+        }
         dock.Close();
         var mod = new ModuleWindow(Shell.Modules.First(m => m.Key == "chat"), 0) { Left = -30000, Top = -30000, Width = 900, Height = 640 };
         mod.Show();

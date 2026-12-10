@@ -2,20 +2,69 @@ using System.Windows;
 
 namespace Jarvis.Desktop.Controls;
 
-/// <summary>Where the head points (radians) and how far the eyes lead (-1..1).</summary>
-public readonly record struct HeadPose(double Yaw, double Pitch, double Roll, double EyeX, double EyeY);
+/// <summary>Where the head points (radians), how far the eyes lead (-1..1), and his mood's look:
+/// eye glow (1 = normal), eyelids (1 = open) and eye colour (warm &gt; 0, cool &lt; 0).</summary>
+public readonly record struct HeadPose(double Yaw, double Pitch, double Roll, double EyeX, double EyeY,
+                                       double Glow = 1, double Lid = 1, double Warm = 0);
+
+/// <summary>How a mood holds the head and lights the eyes.</summary>
+public readonly record struct Mood(double Tilt, double Pitch, double Glow, double Lid, double Bounce, double Warm);
 
 /// <summary>
-/// Where JARVIS looks: his eyes get there first and the head follows (critically damped springs).
-/// He looks around by himself, up and aside while thinking, faces you while listening or talking,
-/// and follows the mouse pointer while it moves. Same rules as the web command center (avatar.js).
+/// Where JARVIS looks and how he feels: his eyes get there first and the head follows (critically
+/// damped springs). He looks around by himself, up and aside while thinking, faces you while
+/// listening or talking, and only now and then glances at the mouse pointer when it starts moving
+/// after a rest. Moods (calm, happy, curious, focused, concerned, bored, surprised) change his tilt,
+/// nods, eye glow, lids and eye colour. Same rules as the web command center (avatar.js).
 /// </summary>
 public sealed class HeadMotion
 {
+    public static readonly IReadOnlyDictionary<string, Mood> Moods = new Dictionary<string, Mood>
+    {
+        ["calm"] = new(0, 0, 1, 1, 0, 0),
+        ["happy"] = new(0.07, -0.03, 1.3, 0.8, 1, 1),
+        ["curious"] = new(0.13, -0.02, 1.15, 1.05, 0, 0.3),
+        ["focused"] = new(0, 0.02, 1.2, 0.88, 0, 0),
+        ["concerned"] = new(-0.06, 0.07, 0.75, 0.85, 0, -0.6),
+        ["bored"] = new(-0.04, 0.1, 0.7, 0.7, 0, -0.3),
+        ["surprised"] = new(0, -0.07, 1.7, 1.15, 0, 0.5),
+    };
+
     private readonly Random _rnd;
     private double _yaw, _pitch, _vy, _vp, _gx, _gy, _vgx, _vgy, _ty, _tp, _next = 0.5;
+    private double _t, _moodUntil, _idleSince, _glanceUntil = -1, _glanceCool;
+    private double _mTilt, _mPitch, _mGlow = 1, _mLid = 1, _mBounce, _mWarm;
 
     public HeadMotion(int seed) => _rnd = new Random(seed);
+
+    public string Mood { get; private set; } = "calm";
+
+    /// <summary>Sets a mood for a while (unknown names are ignored).</summary>
+    public void SetMood(string name, double seconds)
+    {
+        if (!Moods.ContainsKey(name)) return;
+        Mood = name; _moodUntil = _t + seconds; _idleSince = _t;
+    }
+
+    /// <summary>A feeling from what he says (chat or voice reply text).</summary>
+    public void Feel(string text)
+    {
+        var s = (text ?? "").ToLowerInvariant().Trim();
+        if (s.Length == 0) return;
+        bool Has(params string[] words) => words.Any(w => System.Text.RegularExpressions.Regex.IsMatch(s, @"\b" + System.Text.RegularExpressions.Regex.Escape(w) + @"\b"));
+        if (Has("sorry", "can't", "cannot", "couldn't", "unfortunately", "not done", "error", "failed", "problem")) SetMood("concerned", 6);
+        else if (s.Contains('!') || Has("haha", "lol", "great", "awesome", "nice", "love", "glad", "perfect", "done", "ready")) SetMood("happy", 6);
+        else if (s.EndsWith('?') || Has("hmm", "interesting", "curious", "wonder")) SetMood("curious", 5);
+        else SetMood("calm", 4);
+    }
+
+    /// <summary>The mouse pointer just started moving after a rest: sometimes he glances at it.</summary>
+    public void PointerWoke()
+    {
+        if (_t < _glanceCool || _rnd.NextDouble() >= 0.4) return;
+        _glanceUntil = _t + 1.1 + _rnd.NextDouble() * 1.4;
+        _glanceCool = _t + 9 + _rnd.NextDouble() * 9;
+    }
 
     private static (double X, double V) Spring(double x, double v, double target, double w, double dt)
     {
@@ -23,20 +72,45 @@ public sealed class HeadMotion
         return (x + v * dt, v);
     }
 
-    /// <param name="pointer">Pointer direction from the face (-1..1 each way) while it moves, else null.</param>
+    /// <param name="pointer">Pointer direction from the face (-1..1 each way), or null if unknown.</param>
     public HeadPose Update(double dt, double t, double think, double flash, double jaw, bool attending, Vector? pointer)
     {
-        if (pointer is Vector p)
+        _t = t;
+        double R() => _rnd.NextDouble();
+        // his mood: what's happening sets it; with nothing going on he drifts between moods himself
+        if (flash > 0.6) SetMood("surprised", 0.9);
+        else if (think > 0.5 && Mood != "focused") SetMood("focused", 1.5);
+        if (attending || think > 0.5) _idleSince = t;
+        if (t > _moodUntil)
         {
-            _ty = Math.Clamp(p.X, -1, 1) * 0.45;
-            _tp = Math.Clamp(p.Y, -1, 1) * 0.22;
-            _next = 1.2;
+            double idle = t - _idleSince;
+            if (attending) SetMood("focused", 2);
+            else if (idle > 45 && R() < 0.6) SetMood("bored", 6 + R() * 8);
+            else
+            {
+                double pick = R();
+                SetMood(pick < 0.2 ? "curious" : pick < 0.32 ? "happy" : "calm", 4 + R() * 7);
+                _idleSince = t - idle;
+            }
         }
-        else if ((_next -= dt) <= 0)
+        var goal = Moods[Mood];
+        double k = Math.Min(1, dt * 2.5);
+        _mTilt += (goal.Tilt - _mTilt) * k; _mPitch += (goal.Pitch - _mPitch) * k;
+        _mGlow += (goal.Glow - _mGlow) * k; _mLid += (goal.Lid - _mLid) * k;
+        _mBounce += (goal.Bounce - _mBounce) * k; _mWarm += (goal.Warm - _mWarm) * k;
+
+        if (t < _glanceUntil && pointer is Vector p)          // a glance at the pointer
         {
-            double R() => _rnd.NextDouble();
+            _ty = Math.Clamp(p.X, -1, 1) * 0.4;
+            _tp = Math.Clamp(p.Y, -1, 1) * 0.2;
+            _next = 0.6 + R() * 0.8;
+        }
+        else if ((_next -= dt) <= 0)                          // his own thoughts
+        {
             if (think > 0.5) { _ty = (R() < 0.5 ? -1 : 1) * (0.15 + R() * 0.2); _tp = -0.1 - R() * 0.1; _next = 0.9 + R() * 1.3; }
             else if (attending) { _ty = (R() - 0.5) * 0.14; _tp = (R() - 0.5) * 0.08; _next = 1 + R() * 1.5; }
+            else if (Mood == "bored") { _ty = (R() - 0.5) * 0.6; _tp = 0.05 + R() * 0.12; _next = 3 + R() * 4; }
+            else if (Mood == "curious") { _ty = (R() < 0.5 ? -1 : 1) * (0.2 + R() * 0.3); _tp = (R() - 0.5) * 0.2; _next = 0.8 + R() * 1.4; }
             else if (R() < 0.35) { _ty = (R() - 0.5) * 0.06; _tp = (R() - 0.5) * 0.04; _next = 2 + R() * 3; }
             else { _ty = (R() - 0.5) * 0.85; _tp = (R() - 0.5) * 0.32; _next = 1.6 + R() * 3.4; }
         }
@@ -46,9 +120,11 @@ public sealed class HeadMotion
         (_pitch, _vp) = Spring(_pitch, _vp, _tp * 0.8, 4.2, dt);
         double talk = Math.Min(1, jaw * 1.5);
         double yaw = _yaw + 0.02 * Math.Sin(t * 0.31) + 0.03 * talk * Math.Sin(t * 1.7);
-        double pitch = _pitch + 0.015 * Math.Sin(t * 0.23) + 0.035 * talk * Math.Sin(t * 5.1) - 0.03 * flash;
-        return new HeadPose(yaw, pitch, -0.16 * yaw + 0.02 * Math.Sin(t * 0.47),
-            Math.Clamp((_gx - _yaw) / 0.3, -1, 1), Math.Clamp((_gy - _pitch) / 0.2, -1, 1));
+        double pitch = _pitch + _mPitch + 0.015 * Math.Sin(t * 0.23) + 0.035 * talk * Math.Sin(t * 5.1) - 0.03 * flash
+            + 0.025 * _mBounce * Math.Max(0, Math.Sin(t * 5.5)) * (0.4 + talk);
+        return new HeadPose(yaw, pitch, -0.16 * yaw + _mTilt + 0.02 * Math.Sin(t * 0.47),
+            Math.Clamp((_gx - _yaw) / 0.3, -1, 1), Math.Clamp((_gy - _pitch) / 0.2, -1, 1),
+            _mGlow, _mLid, _mWarm);
     }
 }
 
@@ -60,6 +136,8 @@ public sealed class HeadMotion
 public sealed class HeadMesh
 {
     private const int NC = 36, NR = 36;
+    /// <summary>Grid size: the first (Cols+1)*(Rows+1) points are the grid, row by row.</summary>
+    public const int Cols = NC, Rows = NR;
     private readonly double _a, _d, _cx, _eyY, _cy, _rx, _ry, _mx, _my, _mw, _chinY, _shY;
     private readonly List<double[]> _v = new(); // X Y z weight jaw lift nx ny nz
 

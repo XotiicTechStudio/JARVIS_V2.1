@@ -654,6 +654,12 @@ public sealed class DockWindow : Window
                     _envStart = _t;
                 }
                 break;
+            case "voice.chunk" or "chat.chunk":
+                Feel(data?["text"]?.ToString());
+                break;
+            case "voice.done" or "chat.done" or "chat.error":
+                Feel("", done: true);
+                break;
             case "voice.mute":
                 ShowMute(data?["muted"]?.GetValue<bool>() == true);
                 break;
@@ -691,6 +697,23 @@ public sealed class DockWindow : Window
 
     /// <summary>Holds the face in one pose (snapshots); null lets him look around again.</summary>
     public void HoldPose(Controls.HeadPose? pose) => _face.Hold = pose;
+    /// <summary>Snapshots: hold the build-up at one point; null lets it run.</summary>
+    public void HoldBuild(double? at) => _face.HoldBuild = at;
+    /// <summary>Snapshots: show one mood for a while.</summary>
+    public void SetMood(string mood) => _face.SetMood(mood, 30);
+
+    // his face shows a feeling from what he is saying (voice or chat), read as it streams
+    private string _feelText = "";
+    private void Feel(string? text, bool done = false)
+    {
+        _feelText = (_feelText + text);
+        if (_feelText.Length > 400) _feelText = _feelText[^400..];
+        if (done || System.Text.RegularExpressions.Regex.IsMatch(_feelText, @"[.!?]\s*$"))
+        {
+            _face.Feel(_feelText);
+            _feelText = "";
+        }
+    }
 
     /// <summary>A click on the core: stop him if he's talking or thinking, else listen now.</summary>
     private async void ClickCore()

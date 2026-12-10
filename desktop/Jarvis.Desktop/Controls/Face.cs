@@ -75,6 +75,7 @@ public sealed class Face : FrameworkElement
         _gazeX += (_gazeTX - _gazeX) * Math.Min(1, dt * 10);
         _gazeY += (_gazeTY - _gazeY) * Math.Min(1, dt * 10);
         _jaw += (Level - _jaw) * Math.Min(1, dt * 18);
+        if (_build < 1) _build = Math.Min(1, _build + dt / 2.8);
         if (_photo is not null)
             _pose = _motion.Update(dt, _t, Think, Flash, _jaw, Flash > 0.05 || Level > 0.05, PointerDirection());
     }
@@ -264,6 +265,16 @@ public sealed class Face : FrameworkElement
     private static Color Blue(double a, double light = 0) =>
         Color.FromArgb((byte)Math.Clamp(a * 255, 0, 255), (byte)(60 + 175 * light), (byte)(180 + 70 * light), 255);
 
+    /// <summary>Eye light tinted by mood: warm = happier gold-white, cool = deeper blue.</summary>
+    private static Color EyeColor(double a, double light, double warm)
+    {
+        double r = 60 + 175 * light, g = 180 + 70 * light, b = 255;
+        warm = Math.Clamp(warm, -1, 1);
+        if (warm >= 0) { r += (255 - r) * warm * 0.6; g += (215 - g) * warm * 0.5; b += (150 - b) * warm * 0.5; }
+        else { r *= 1 + warm * 0.5; g *= 1 + warm * 0.3; }
+        return Color.FromArgb((byte)Math.Clamp(a * 255, 0, 255), (byte)r, (byte)g, (byte)b);
+    }
+
     // ------------------------------------------------------------ moving picture face
     // The picture is laid over a 3D head shape (HeadMesh) and drawn with WPF 3D, so he turns his
     // head, nods and tilts. Under it (this element's own drawing) is the open mouth that shows
@@ -276,6 +287,7 @@ public sealed class Face : FrameworkElement
         get => _photo;
         set
         {
+            if (value is not null && !ReferenceEquals(value, _photo)) _build = Reactor.ReducedMotion ? 1 : 0;
             _photo = value;
             _vp.Visibility = value is null ? Visibility.Collapsed : Visibility.Visible;
             if (value is null) using (_overlay.RenderOpen()) { }
@@ -302,6 +314,18 @@ public sealed class Face : FrameworkElement
     private Point _cursor;
     private bool _cursorKnown;
     private double _cursorAt = -99;
+    private double _build = 1;                // 0..1 how far he has put himself together
+    private double[] _bx = Array.Empty<double>(), _by = Array.Empty<double>(), _bDelay = Array.Empty<double>(),
+                     _bAlpha = Array.Empty<double>(), _bProg = Array.Empty<double>();
+
+    /// <summary>Snapshots: hold the build-up at one point (0..1); null = normal.</summary>
+    public double? HoldBuild { get; set; }
+    /// <summary>His current mood (calm, happy, curious, focused, concerned, bored, surprised).</summary>
+    public string Mood => _motion.Mood;
+    /// <summary>A feeling from what he is saying.</summary>
+    public void Feel(string text) => _motion.Feel(text);
+    /// <summary>Sets a mood for a while (also used by snapshots).</summary>
+    public void SetMood(string name, double seconds) => _motion.SetMood(name, seconds);
 
     private static readonly Brush Scanlines = MakeScanlines();
 
@@ -339,7 +363,8 @@ public sealed class Face : FrameworkElement
     private static extern bool GetCursorPos(out CursorPoint p);
     private struct CursorPoint { public int X, Y; }
 
-    /// <summary>Which way the mouse pointer is from his face (-1..1), only while it moves.</summary>
+    /// <summary>Which way the mouse pointer is from his face (-1..1). When it starts moving after a
+    /// rest, he may glance at it (HeadMotion decides); he doesn't follow it all the time.</summary>
     private Vector? PointerDirection()
     {
         try
@@ -347,8 +372,11 @@ public sealed class Face : FrameworkElement
             if (!GetCursorPos(out var c) || PresentationSource.FromVisual(this) is null) return null;
             var now = new Point(c.X, c.Y);
             if (!_cursorKnown) { _cursor = now; _cursorKnown = true; }
-            if ((now - _cursor).Length > 3) { _cursor = now; _cursorAt = _t; }
-            if (_t - _cursorAt > 3.5) return null;
+            if ((now - _cursor).Length > 3)
+            {
+                if (_t - _cursorAt > 2.5) _motion.PointerWoke();
+                _cursor = now; _cursorAt = _t;
+            }
             var me = PointToScreen(new Point(ActualWidth / 2, ActualHeight * 0.38));
             double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
             double sw = Math.Max(500, SystemParameters.PrimaryScreenWidth * 0.45 * dpi);
@@ -373,6 +401,35 @@ public sealed class Face : FrameworkElement
         var brush = new ImageBrush(f.Image) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, 1, 1) };
         brush.Freeze();
         _model.Material = new DiffuseMaterial(brush);
+
+        // build-up: where each point flies in from, and when (top first, a little random; the same
+        // in the bloom copy), and how solid the picture is there (no grid lines over empty space)
+        int n = _head.Count;
+        var rnd = new Random(5);
+        _bx = new double[n]; _by = new double[n]; _bDelay = new double[n]; _bProg = new double[n];
+        _bAlpha = Enumerable.Repeat(1.0, n).ToArray();
+        for (int k = 0; k < n; k++)
+        {
+            double a = rnd.NextDouble() * Math.PI * 2, d = 0.25 + rnd.NextDouble() * 0.55;
+            _bx[k] = Math.Cos(a) * d; _by[k] = Math.Sin(a) * d;
+            _bDelay[k] = 0.6 * _head.Uv[k].Y + 0.25 * rnd.NextDouble();
+        }
+        try
+        {
+            var src = new FormatConvertedBitmap(f.Image, PixelFormats.Bgra32, null, 0);
+            int W = src.PixelWidth, H = src.PixelHeight;
+            var px = new byte[W * H * 4];
+            src.CopyPixels(px, W * 4, 0);
+            for (int k = 0; k < n; k++)
+            {
+                int x = Math.Clamp((int)(_head.Uv[k].X * W), 0, W - 1), y = Math.Clamp((int)(_head.Uv[k].Y * H), 0, H - 1);
+                _bAlpha[k] = px[(y * W + x) * 4 + 3] / 255.0;
+            }
+        }
+        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            // keep every point solid
+        }
     }
 
     private void RenderPhoto(DrawingContext dc, double size, PhotoFace f)
@@ -380,6 +437,9 @@ public sealed class Face : FrameworkElement
         if (!ReferenceEquals(_headFor, f)) BuildMesh(f);
         var head = _head!;
         var pose = Hold ?? _pose;
+        double B = HoldBuild ?? (Hold is null ? _build : 1);
+        bool building = B < 1;
+        double ov = Smooth01(0.75, 1, B);   // the eye and chest lights come on at the end
         double lv = Level;
         double breath = 1 + 0.008 * Math.Sin(_t * 1.3);
         double h = size * 0.98 * breath, w = h * f.Aspect;
@@ -392,8 +452,17 @@ public sealed class Face : FrameworkElement
         head.Deform(pose, drop, _pts);
         var pos = new Point3DCollection(_pts.Length);
         var nor = new Vector3DCollection(_pts.Length);
-        foreach (var p in _pts)
+        for (int k = 0; k < _pts.Length; k++)
         {
+            var p = _pts[k];
+            if (building)  // each point flies in from its own direction, top first
+            {
+                double pr = Math.Clamp((B * 1.35 - _bDelay[k]) / 0.45, 0, 1), off = Math.Pow(1 - pr, 3);
+                _bProg[k] = pr;
+                p.X += off * _bx[k] * 0.25 * ActualWidth / h;
+                p.Y -= off * (_by[k] * 0.25 + 0.075) * ActualHeight / h;
+                _pts[k] = p;
+            }
             pos.Add(new Point3D(x0 + p.X * h, -(y0 + p.Y * h), p.Z * h));
             double s = Math.Min(1, p.Shade);
             nor.Add(new Vector3D(Math.Sqrt(1 - s * s), 0, s)); // lit by how much it faces you
@@ -401,9 +470,10 @@ public sealed class Face : FrameworkElement
         pos.Freeze(); nor.Freeze();
         _mesh.Positions = pos;
         _mesh.Normals = nor;
+        if (building || _trisPartial) SetTriangles(head, building);
         _cam.Position = new Point3D(ActualWidth / 2, -ActualHeight / 2, 2000);
         _cam.Width = ActualWidth;
-        _vp.Opacity = power;
+        _vp.Opacity = power * (building ? 0.35 + 0.65 * Smooth01(0.2, 1, B) : 1);
 
         // the open mouth (under the picture, seen through the cut along the lips)
         if (drop > 0.0012)
@@ -430,10 +500,11 @@ public sealed class Face : FrameworkElement
         }
 
         using var o = _overlay.RenderOpen();
-        o.PushOpacity(Math.Max(0.4, power));
+        if (building) DrawAssembly(o, head, B, ov, x0, y0, w, h);
+        o.PushOpacity(Math.Max(0.4, power) * ov);
 
         // eyes: lids when blinking, glow with his voice; the bright core moves where he looks
-        double lid = _blink > 0 ? Math.Abs(_blink * 2 - 1) : 1;
+        double lid = Math.Min(_blink > 0 ? Math.Abs(_blink * 2 - 1) : 1, pose.Lid);
         double eyeW = w * 0.055;
         foreach (var e in f.Eyes)
         {
@@ -446,19 +517,19 @@ public sealed class Face : FrameworkElement
                 o.DrawEllipse(lidBrush, null, c, eyeW, eyeW * 0.42 * (1 - lid) + 0.4);
                 o.Pop();
             }
-            double a = Math.Min(1, (0.3 + 0.45 * lv + 0.6 * Flash + 0.12 * Math.Sin(_t * 2.1)) * lid);
+            double a = Math.Min(1, (0.3 + 0.45 * lv + 0.6 * Flash + 0.12 * Math.Sin(_t * 2.1)) * Math.Min(1, lid) * pose.Glow);
             var glow = new RadialGradientBrush();
-            glow.GradientStops.Add(new GradientStop(Blue(a * 0.8, 0.6), 0));
-            glow.GradientStops.Add(new GradientStop(Blue(a * 0.5), 0.3));
-            glow.GradientStops.Add(new GradientStop(Blue(0), 1));
+            glow.GradientStops.Add(new GradientStop(EyeColor(a * 0.8, 0.6, pose.Warm), 0));
+            glow.GradientStops.Add(new GradientStop(EyeColor(a * 0.5, 0, pose.Warm), 0.3));
+            glow.GradientStops.Add(new GradientStop(EyeColor(0, 0, pose.Warm), 1));
             glow.Freeze();
             o.DrawEllipse(glow, null, c, eyeW * 1.8, eyeW * 1.8);
             if (lid > 0.4)
             {
                 var pc = new Point(c.X + pose.EyeX * eyeW * 0.45, c.Y + pose.EyeY * eyeW * 0.18);
                 var core = new RadialGradientBrush();
-                core.GradientStops.Add(new GradientStop(Blue(Math.Min(1, a * 1.1), 1), 0));
-                core.GradientStops.Add(new GradientStop(Blue(0, 0.5), 1));
+                core.GradientStops.Add(new GradientStop(EyeColor(Math.Min(1, a * 1.1), 1, pose.Warm), 0));
+                core.GradientStops.Add(new GradientStop(EyeColor(0, 0.5, pose.Warm), 1));
                 core.Freeze();
                 o.DrawEllipse(core, null, pc, eyeW * 0.5, eyeW * 0.5);
             }
@@ -517,6 +588,72 @@ public sealed class Face : FrameworkElement
         o.Pop();
     }
 
+    private static double Smooth01(double a, double b, double x)
+    {
+        var k = Math.Clamp((x - a) / (b - a), 0, 1);
+        return k * k * (3 - 2 * k);
+    }
+
+    private bool _trisPartial;
+
+    /// <summary>While building, only the triangles whose points have arrived are drawn.</summary>
+    private void SetTriangles(HeadMesh head, bool building)
+    {
+        var all = head.Triangles;
+        Int32Collection ti;
+        if (!building) { ti = new Int32Collection(all); _trisPartial = false; }
+        else
+        {
+            ti = new Int32Collection(all.Length);
+            for (int i = 0; i < all.Length; i += 3)
+                if (_bProg[all[i]] > 0.04 && _bProg[all[i + 1]] > 0.04 && _bProg[all[i + 2]] > 0.04)
+                { ti.Add(all[i]); ti.Add(all[i + 1]); ti.Add(all[i + 2]); }
+            _trisPartial = true;
+        }
+        ti.Freeze();
+        _mesh.TriangleIndices = ti;
+    }
+
+    /// <summary>Glowing grid lines on the points that are arriving, and a scan line sweeping down.</summary>
+    private void DrawAssembly(DrawingContext o, HeadMesh head, double B, double ov, double x0, double y0, double w, double h)
+    {
+        const int Levels = 6;
+        var geos = new StreamGeometry[Levels];
+        var ctxs = new StreamGeometryContext[Levels];
+        for (int i = 0; i < Levels; i++) { geos[i] = new StreamGeometry(); ctxs[i] = geos[i].Open(); }
+        Point S(int k) => new(x0 + _pts[k].X * h, y0 + _pts[k].Y * h);
+        double Lit(int k) => _bAlpha[k] * Math.Sin(Math.PI * _bProg[k]);
+        int nc = HeadMesh.Cols, nr = HeadMesh.Rows;
+        for (int j = 0; j <= nr; j++)
+            for (int i = 0; i <= nc; i++)
+            {
+                int k = j * (nc + 1) + i;
+                foreach (var n in new[] { i < nc ? k + 1 : -1, j < nr ? k + nc + 1 : -1 })
+                {
+                    if (n < 0) continue;
+                    double a = Math.Min(Lit(k), Lit(n));
+                    if (a < 0.05) continue;
+                    var c = ctxs[Math.Min(Levels - 1, (int)(a * Levels))];
+                    c.BeginFigure(S(k), false, false);
+                    c.LineTo(S(n), true, false);
+                }
+            }
+        for (int i = 0; i < Levels; i++)
+        {
+            ctxs[i].Close(); geos[i].Freeze();
+            var pen = new Pen(new SolidColorBrush(Color.FromArgb((byte)(255 * 0.55 * (i + 0.5) / Levels), 110, 215, 255)), 1);
+            pen.Freeze();
+            o.DrawGeometry(null, pen, geos[i]);
+        }
+        double fy = y0 + Math.Clamp((B * 1.35 - 0.35) / 0.6, 0, 1) * h;
+        var scan = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        scan.GradientStops.Add(new GradientStop(Color.FromArgb(0, 120, 220, 255), 0));
+        scan.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(255 * 0.55 * (1 - ov)), 170, 235, 255), 0.5));
+        scan.GradientStops.Add(new GradientStop(Color.FromArgb(0, 120, 220, 255), 1));
+        scan.Freeze();
+        o.DrawRectangle(scan, null, new Rect(x0, fy - 14, w, 28));
+    }
+
     private void DrawThinking(DrawingContext dc, double think)
     {
         // thinking: a slow arc circling the head
@@ -558,6 +695,9 @@ public sealed class GlowFace : Grid
     public double Think { set { Bloom.Think = value; Core.Think = value; } }
     public double Flash { set { Bloom.Flash = value; Core.Flash = value; } }
     public HeadPose? Hold { set { Bloom.Hold = value; Core.Hold = value; } }
+    public double? HoldBuild { set { Bloom.HoldBuild = value; Core.HoldBuild = value; } }
+    public void Feel(string text) { Bloom.Feel(text); Core.Feel(text); }
+    public void SetMood(string name, double seconds) { Bloom.SetMood(name, seconds); Core.SetMood(name, seconds); }
     public PhotoFace? Photo
     {
         set
