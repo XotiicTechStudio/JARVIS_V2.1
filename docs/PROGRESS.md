@@ -454,3 +454,4 @@
 - Fresh install (no chats, no memories): JARVIS asks 10 get-to-know-you questions in a "Getting to know you" chat; "skip" / "stop asking" work; updates never trigger it.
 - User's memory wiped (backups in D:\JARVIS Files\App\backups and data\) and seeded with 7 facts; the interview is reset for the user.
 - NEXT: "forget" tool (asks approval), storage-location setting (user asked: choose where everything is stored), smarter prompt + stronger Bad mode + better listening, web UI live view, 3D parts.
+- Mac parity: update Download/Install (.dmg, SHA-256 checked, data backed up), "Open the web page" in the menu bar. Exe rebuilt (JARVIS-Setup-0.3.5.exe, sha256 00a82b22…4837). Push needs GitHub Desktop.
