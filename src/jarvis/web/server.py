@@ -118,7 +118,8 @@ class WebServer:
             raise web.HTTPForbidden(text="wrong host")
         if not hmac.compare_digest(request.query.get("key", ""), self.secret):
             raise web.HTTPForbidden(text="This link has expired. Start JARVIS again.")
-        resp = web.HTTPFound("/")
+        # "to=dock" opens the small always-on-top dock view (Mac app); nothing else is accepted
+        resp = web.HTTPFound("/?dock=1" if request.query.get("to") == "dock" else "/")
         resp.set_cookie(COOKIE, self.secret, httponly=True, samesite="Strict", path="/")
         raise resp
 

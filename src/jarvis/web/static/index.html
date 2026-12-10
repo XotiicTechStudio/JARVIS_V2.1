@@ -12,6 +12,7 @@
 <header class="top">
   <div class="brand"><canvas id="brand-reactor" width="28" height="28" aria-hidden="true"></canvas><span>J.A.R.V.I.S.</span></div>
   <div class="top-right">
+    <button id="btn-dock" class="icon-btn hidden" title="Show the floating dock">Dock</button>
     <span id="voice-state" class="chip">voice: …</span>
     <button id="btn-listen" class="icon-btn" title="Talk now (no name needed)">◉ Talk</button>
     <button id="btn-mute" class="icon-btn" title="Mute my mic">Mute</button>
@@ -42,6 +43,15 @@
           <button type="button" data-view="face">Face</button>
         </div>
         <div id="status-line" class="status-line"></div>
+        <div id="dock-ring" class="dock-ring" aria-label="Open a page">
+          <button data-open="chat" title="Chat">Chat</button>
+          <button data-open="approvals" title="Approvals">Approvals</button>
+          <button data-open="memory" title="Memory">Memory</button>
+          <button data-open="discord" title="Discord">Discord</button>
+          <button data-open="system" title="System">System</button>
+          <button data-open="home" title="Open JARVIS">Open</button>
+          <button id="dock-hide" class="dock-x" title="Hide the dock">×</button>
+        </div>
       </div>
       <div class="home-side">
         <div class="panel"><h3>System</h3>

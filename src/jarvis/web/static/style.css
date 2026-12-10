@@ -291,3 +291,28 @@ code.cmd { display: block; padding: 8px 10px; border-radius: 8px; background: rg
   font-family: "Cascadia Code", "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; user-select: all; word-break: break-all; }
 #setup-done { margin-top: 4px; }
 @media (max-width: 1100px) { .setup-steps { grid-template-columns: 1fr; } }
+
+/* ---- floating dock (Mac app): only the hologram/reactor, a status line and a page ring ---- */
+.dock-ring { display: none; }
+body.dock-mode { background: transparent !important; grid-template-columns: 1fr; overflow: hidden; }
+body.dock-mode::before, body.dock-mode #grid-bg, body.dock-mode .top, body.dock-mode .side,
+body.dock-mode .home-side, body.dock-mode .page-head, body.dock-mode #toast { display: none !important; }
+body.dock-mode main { padding: 0 !important; height: 100vh; }
+body.dock-mode .home { display: block; height: 100vh; }
+body.dock-mode .reactor-wrap { position: relative; height: 100vh; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; padding: 0; -webkit-app-region: drag; }
+body.dock-mode #reactor { width: min(78vw, 70vh); height: min(78vw, 70vh); cursor: pointer; -webkit-app-region: no-drag; }
+body.dock-mode .view-switch { position: absolute; top: 8px; right: 8px; transform: scale(.85); -webkit-app-region: no-drag; }
+body.dock-mode .status-line { margin-top: 4px; font-size: 12px; text-shadow: 0 0 8px rgba(255, 40, 70, .8); }
+body.dock-mode .dock-ring { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px;
+  max-width: 92vw; -webkit-app-region: no-drag; }
+body.dock-mode .dock-ring button { padding: 5px 10px; font-size: 11.5px; border-radius: 999px;
+  border: 1.5px solid var(--frame); background: rgba(30, 4, 9, .78); color: #ffd9de;
+  box-shadow: 0 0 10px var(--frame-glow); }
+body.dock-mode .dock-ring button:hover { background: rgba(232, 16, 44, .4); color: #fff; }
+body.dock-mode .dock-ring .dock-x { position: absolute; top: 8px; left: 8px; width: 26px; height: 26px; padding: 0; font-size: 15px; }
+/* dock: nothing behind him, only the hologram, his status and the buttons float on the desktop */
+html.dock-mode, html.dock-mode body, body.dock-mode main, body.dock-mode .page, body.dock-mode .home,
+body.dock-mode .reactor-wrap { background: transparent !important; box-shadow: none !important; border: 0 !important; }
+body.dock-mode .reactor-wrap::before, body.dock-mode .reactor-wrap::after { display: none !important; }
+body.dock-mode .page.active { animation: none; }

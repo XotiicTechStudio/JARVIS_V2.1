@@ -157,3 +157,35 @@ def test_open_web_view_phrases() -> None:
         assert OPEN_WEB.search(said), said
     for said in ("open chrome", "what is a web view", "open youtube"):
         assert not OPEN_WEB.search(said), said
+
+
+async def test_dock_link_only_goes_to_the_dock_view() -> None:
+    srv = await _server()
+    try:
+        async with _session() as s:
+            r = await s.get(srv.launch_url + "&to=dock", allow_redirects=False)
+            assert r.status == 302 and r.headers["Location"] == "/?dock=1"
+            r = await s.get(srv.launch_url + "&to=https://evil.example", allow_redirects=False)
+            assert r.headers["Location"] == "/"  # anything else lands on the normal page
+    finally:
+        await srv.stop()
+
+
+def test_dock_bridge_only_opens_known_pages() -> None:
+    from jarvis.web.__main__ import DockBridge
+
+    class Win:
+        def __init__(self) -> None:
+            self.js: list[str] = []
+
+        def evaluate_js(self, code: str) -> None:
+            self.js.append(code)
+
+        def restore(self) -> None: ...
+        def show(self) -> None: ...
+
+    b = DockBridge()
+    b.main = Win()
+    assert b.open_page("chat") and b.main.js == ['show("chat")']
+    assert not b.open_page("chat\");alert(1);//")
+    assert b.main.js == ['show("chat")']

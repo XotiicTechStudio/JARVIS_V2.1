@@ -61,6 +61,10 @@ function toast(text) {
 
 // ---------------------------------------------------------------- navigation
 let page = "home";
+// Mac app: the same page runs a second time as the small floating dock (?dock=1)
+const DOCK = new URLSearchParams(location.search).get("dock") === "1";
+if (DOCK) { document.documentElement.classList.add("dock-mode"); document.body.classList.add("dock-mode"); }
+const nativeApi = () => (window.pywebview && window.pywebview.api) || null;
 document.querySelectorAll("#nav button[data-page]").forEach((b) => b.addEventListener("click", () => show(b.dataset.page)));
 
 function show(name) {
@@ -156,10 +160,12 @@ function drawReactor(cv, size, small) {
 }
 
 // Reactor or talking face on Home (remembered in this browser)
-let view = localStorage.getItem("jarvis.view") === "face" ? "face" : "reactor";
+const VIEW_KEY = DOCK ? "jarvis.dockview" : "jarvis.view";
+// the dock shows his hologram by default, like the Windows dock
+let view = (localStorage.getItem(VIEW_KEY) || (DOCK ? "face" : "reactor")) === "face" ? "face" : "reactor";
 function setView(v) {
   view = v === "face" ? "face" : "reactor";
-  localStorage.setItem("jarvis.view", view);
+  localStorage.setItem(VIEW_KEY, view);
   document.querySelectorAll(".view-switch button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
 }
 document.querySelectorAll(".view-switch button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
@@ -202,6 +208,14 @@ function showVoiceState(state, error) {
 }
 
 $("reactor").addEventListener("click", () => call("voice.listen").catch((e) => toast(e.message)));
+// dock ring: opens a page in the main window (through the Mac app); the dock itself stays small
+document.querySelectorAll("#dock-ring button[data-open]").forEach((b) => b.addEventListener("click", () => {
+  const api = nativeApi();
+  if (api) api.open_page(b.dataset.open); else show(b.dataset.open);
+}));
+$("dock-hide").addEventListener("click", () => { const api = nativeApi(); if (api) api.hide_dock(); });
+$("btn-dock").addEventListener("click", () => { const api = nativeApi(); if (api) api.show_dock(); });
+window.addEventListener("pywebviewready", () => { if (!DOCK) $("btn-dock").classList.remove("hidden"); });
 $("btn-listen").addEventListener("click", () => call("voice.listen").catch((e) => toast(e.message)));
 $("btn-mute").addEventListener("click", () => call("voice.mute").catch((e) => toast(e.message)));
 function showMute(muted, say = true) {
@@ -534,6 +548,7 @@ async function setupState() {
   return { scan, voiceOk, brainOk, ollamaOk: !!(scan.ollama && scan.ollama.online) };
 }
 async function firstRunCheck() {
+  if (DOCK) return;
   try {
     const st = await setupState();
     const needed = !(st.ollamaOk && st.brainOk && st.voiceOk);
