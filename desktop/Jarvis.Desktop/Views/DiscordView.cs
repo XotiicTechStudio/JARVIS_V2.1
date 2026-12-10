@@ -27,7 +27,7 @@ public sealed class DiscordView : UserControl
 
     public DiscordView()
     {
-        var g = PageGrid.Make("Discord", "What the bot hears, reads and says, live. Kept in memory only; Delete Discord data clears it.");
+        var g = PageGrid.Make("Discord", "Run the bot from here: put it in your call, change how it talks, set it up. The live feed is kept in memory only.");
         var stats = Ui.Columns(5, _state, _call, _text, _friend, _voice);
 
         foreach (var (key, label) in new[] { ("all", "All"), ("text", "Text"), ("friend", "AI friend"), ("call", "Voice call") })
@@ -53,10 +53,18 @@ public sealed class DiscordView : UserControl
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition());
         body.Children.Add(stats);
+        // the bot's controls on the left, the live feed on the right
+        var split = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+        split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(420) });
+        split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+        split.ColumnDefinitions.Add(new ColumnDefinition());
+        var control = Ui.Section("Bot control", Ui.Scroll(new DiscordBotPanel()), glyph: "");
+        split.Children.Add(control);
         var live = Ui.Section("Live feed", feedBox, glyph: "");
-        live.Margin = new Thickness(0, 12, 0, 0);
-        Grid.SetRow(live, 1);
-        body.Children.Add(live);
+        Grid.SetColumn(live, 2);
+        split.Children.Add(live);
+        Grid.SetRow(split, 1);
+        body.Children.Add(split);
         PageGrid.Put(g, body, 2);
         Content = g;
 

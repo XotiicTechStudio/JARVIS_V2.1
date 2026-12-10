@@ -385,3 +385,19 @@
 - Checked: Release build 0 warnings; `JARVIS.exe --snapshot` new shots dock-face-building,
   dock-face-happy, dock-face-concerned look right.
 - Next: website redesign + Discord bot control panel (web + app), then JARVIS across PCs.
+
+## 2026-12-10 - Discord bot control panel (web + app), web redesign
+- Engine: discord.join (joins the voice channel you're in), discord.stop (stop talking),
+  discord.mode (normal / funny / unfiltered; audited). Tests added.
+- Web command center: new look (glass panels, icon menu, page headings, toggles, segmented
+  buttons) and the Discord tab is now the bot's control panel: status, Join my call / Leave /
+  Stop talking, reply style, test mode, people in the call and last heard, filtered live feed,
+  bot setup (token never shown back), AI friend, delete all Discord data. Checked in the browser.
+- App: the Discord page has "Bot control" beside the live feed (join/leave/stop, reply style,
+  test mode, setup, AI friend, delete data); Settings points there. Release build 0 warnings,
+  snapshot checked (dark token box, buttons wrap).
+- Public repo (JARVIS-Releases, user publishes): README for Windows/macOS/Linux, v0.3.3 notes
+  with Mac/Linux and all checksums; Discord announcement docs/release/DISCORD_ANNOUNCEMENT_MAC_LINUX.md.
+- Next: v0.3.5 release for all three systems (user publishes), then JARVIS across PCs on the
+  same Wi-Fi (paired, off by default). Seen while testing: memory has junk notes like
+  "The user is holding on" (auto-memory saves too much) - worth fixing.

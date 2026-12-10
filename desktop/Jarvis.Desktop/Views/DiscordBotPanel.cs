@@ -6,14 +6,17 @@ using Jarvis.Desktop.Services;
 
 namespace Jarvis.Desktop.Views;
 
-/// <summary>Settings → Discord bot: is it online, which call is it in, who's there and what it
-/// heard; plus the setup steps when there's no token yet.</summary>
+/// <summary>The Discord bot's control panel (on the Discord page): is it online, which call is it
+/// in, who's there and what it heard; join your call, leave, stop talking, reply style, test mode,
+/// setup, the AI friend and deleting Discord data.</summary>
 public sealed class DiscordBotPanel : StackPanel
 {
     private readonly TextBlock _state = Ui.Text("", "Body", 13.5, wrap: true);
     private readonly TextBlock _detail = Ui.Text("", "Small", 12, wrap: true);
     private readonly TextBlock _heard = Ui.Text("", "Small", 12, "Muted", wrap: true);
-    private readonly Button _leave;
+    private readonly Button _leave, _join, _stop;
+    private readonly StackPanel _modes = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 2) };
+    private readonly TextBlock _modeNote = Ui.Text("", "Small", 11, "Muted", wrap: true);
     private readonly TextBlock _setup = Ui.Text(
         "Setup guide (once):" + Environment.NewLine +
         "1. Open discord.com/developers/applications → New Application (name it what you named JARVIS) → Bot → Reset Token → Copy." + Environment.NewLine +
@@ -22,23 +25,49 @@ public sealed class DiscordBotPanel : StackPanel
         "4. Developer Portal → OAuth2 → URL Generator: tick bot + applications.commands, then Connect, Speak, Use Voice Activity. Open the link it makes and add the bot to your server." + Environment.NewLine +
         "5. Press Save. When you join a voice channel, the bot joins too (or type /jarvis-join).",
         "Small", 11.5, "Muted", wrap: true);
-    private readonly PasswordBox _token = new() { Height = 30, MaxLength = 100, Margin = new Thickness(0, 2, 0, 6), ToolTip = "Bot token (hidden)" };
+    private readonly PasswordBox _token = new()
+    {
+        Height = 34, MaxLength = 100, Margin = new Thickness(0, 2, 0, 6), ToolTip = "Bot token (hidden)",
+        Padding = new Thickness(10, 6, 10, 6), BorderThickness = new Thickness(1), VerticalContentAlignment = VerticalAlignment.Center,
+        Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x70, 0, 0, 0)),
+    };
     private readonly TextBox _owner = Ui.Input("Your Discord user ID (numbers)", 21);
     private readonly TextBlock _saveNote = Ui.Text("", "Small", 11.5, "Muted", wrap: true);
     private readonly TextBox _friendId = Ui.Input("AI friend's bot ID (numbers)", 21);
     private readonly TextBox _friendName = Ui.Input("AI friend's name, e.g. Friday", 40);
     private readonly TextBlock _friendNote = Ui.Text("", "Small", 11.5, "Muted", wrap: true);
-    private readonly CheckBox _test = new() { Content = "Test mode: the bot hears me too (my PC mic waits while the bot is in a call)", Margin = new Thickness(0, 10, 0, 0) };
+    private readonly CheckBox _test = new() { Content = "Test mode: the bot hears me too", Margin = new Thickness(0, 10, 0, 0) };
 
     public DiscordBotPanel()
     {
-        _leave = Ui.Button("Leave the call", click: async (_, _) => { try { await App.Engine.Call("discord.leave"); } catch (EngineException) { } });
-        _leave.HorizontalAlignment = HorizontalAlignment.Left;
-        _leave.Margin = new Thickness(0, 8, 0, 0);
+        _token.Foreground = Ui.B("Text");
+        _token.CaretBrush = Ui.B("Text");
+        _token.BorderBrush = Ui.B("Edge");
+        _join = Ui.Button("Join my call", primary: true, click: async (_, _) => await Do("discord.join", "Joining your call…"),
+            tip: "The bot joins the voice channel you are in right now");
+        _leave = Ui.Button("Leave call", click: async (_, _) => await Do("discord.leave", "Left. Nothing from the call is kept."),
+            tip: "The bot leaves; the call's conversation is deleted");
+        _stop = Ui.Button("Stop talking", click: async (_, _) => await Do("discord.stop", ""), tip: "Stops what the bot is saying");
+        _leave.Margin = _stop.Margin = new Thickness(8, 0, 0, 0);
         Children.Add(_state);
+        Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 6), Children = { _join, _leave, _stop } });
         Children.Add(_detail);
         Children.Add(_heard);
-        Children.Add(_leave);
+
+        var styleHead = Ui.Text("How he talks", "Body", 13.5);
+        styleHead.Margin = new Thickness(0, 12, 0, 0);
+        Children.Add(styleHead);
+        foreach (var (key, label) in new[] { ("normal", "Normal"), ("funny", "Funny"), ("naughty", "Unfiltered") })
+        {
+            var b = Ui.Button(label, click: async (_, _) => await SetMode(key),
+                tip: key == "naughty" ? "Unfiltered replies. Permissions and approvals still apply." : null);
+            b.Tag = key;
+            b.Margin = new Thickness(0, 0, 6, 0);
+            _modes.Children.Add(b);
+        }
+        Children.Add(_modes);
+        _modeNote.Text = "Applies to the bot and to JARVIS everywhere. Unfiltered never skips a permission or an approval.";
+        Children.Add(_modeNote);
         _setup.Margin = new Thickness(0, 10, 0, 0);
         Children.Add(_setup);
         Children.Add(Ui.Text("Bot token (leave empty to keep the saved one)", "Small", 12));
@@ -51,7 +80,6 @@ public sealed class DiscordBotPanel : StackPanel
             if (MessageBox.Show("Remove the bot token and user ID from JARVIS?", "Discord bot", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
                 await SaveConfig(true);
         });
-        remove.Margin = new Thickness(8, 0, 0, 0);
         var wipe = Ui.Button("Delete Discord data", click: async (_, _) =>
         {
             try
@@ -62,8 +90,8 @@ public sealed class DiscordBotPanel : StackPanel
             }
             catch (EngineException ex) { _saveNote.Text = ex.Message; }
         }, tip: "Deletes every Discord chat, call conversation and anything heard. Also: say or type \"delete Discord data\".");
-        wipe.Margin = new Thickness(8, 0, 0, 0);
-        Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 4), Children = { save, remove, wipe } });
+        save.Margin = remove.Margin = wipe.Margin = new Thickness(0, 0, 8, 8);
+        Children.Add(new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Children = { save, remove, wipe } });
         Children.Add(_saveNote);
         _test.Click += async (_, _) =>
         {
@@ -71,7 +99,7 @@ public sealed class DiscordBotPanel : StackPanel
             catch (EngineException ex) { _saveNote.Text = ex.Message; }
         };
         Children.Add(_test);
-        Children.Add(Ui.Text("For testing alone: join a voice channel and say \"Jarvis, …\"; the bot answers in the call. Turn it off for normal use.", "Small", 11, "Muted", wrap: true));
+        Children.Add(Ui.Text("For testing alone: join a voice channel and say \"Jarvis, …\"; the bot answers in the call, and your PC mic waits while it's in the call. Turn it off for normal use.", "Small", 11, "Muted", wrap: true));
 
         var head = Ui.Text("AI friend (another AI bot to chat with)", "Body", 13.5);
         head.Margin = new Thickness(0, 14, 0, 2);
@@ -91,6 +119,39 @@ public sealed class DiscordBotPanel : StackPanel
         App.Engine.EventReceived += OnEvent;
         Unloaded += (_, _) => App.Engine.EventReceived -= OnEvent;
         Loaded += async (_, _) => { App.Engine.EventReceived -= OnEvent; App.Engine.EventReceived += OnEvent; await Load(); };
+    }
+
+    private async Task Do(string method, string note)
+    {
+        try
+        {
+            await App.Engine.Call(method);
+            if (note.Length > 0) _saveNote.Text = note;
+        }
+        catch (EngineException ex) { _saveNote.Text = ex.Message; }
+        await Load();
+    }
+
+    private async Task SetMode(string mode)
+    {
+        try
+        {
+            var r = await App.Engine.Call("discord.mode", new JsonObject { ["mode"] = mode });
+            ShowMode(r?["mode"]?.ToString() ?? mode);
+            _modeNote.Text = r?["message"]?.ToString() ?? "";
+        }
+        catch (EngineException ex) { _modeNote.Text = ex.Message; }
+    }
+
+    private void ShowMode(string mode)
+    {
+        foreach (var b in _modes.Children.OfType<Button>())
+        {
+            bool on = (string)b.Tag == mode;
+            b.Opacity = on ? 1 : 0.55;
+            b.BorderBrush = on ? Ui.B("Accent") : Ui.B("Edge");
+            b.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
+        }
     }
 
     private async Task SaveConfig(bool clear)
@@ -139,7 +200,11 @@ public sealed class DiscordBotPanel : StackPanel
             _friendName.Text = fr["name"]?.ToString() ?? "";
         }
         if (r?["friend_chat"]?.GetValue<bool>() == true) _friendNote.Text = "Chatting with your AI friend right now.";
-        _leave.Visibility = state == "in-call" ? Visibility.Visible : Visibility.Collapsed;
+        bool live = state is "online" or "in-call";
+        _join.IsEnabled = live && state != "in-call";
+        _leave.IsEnabled = _stop.IsEnabled = state == "in-call";
+        try { ShowMode((await App.Engine.Call("discord.mode"))?["mode"]?.ToString() ?? "normal"); }
+        catch (EngineException) { }
         (_state.Text, _state.Foreground) = state switch
         {
             "in-call" => ($"In the call: {r?["channel"]}", Ui.B("Ok")),
