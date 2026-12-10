@@ -134,7 +134,7 @@ async def test_power_needs_the_users_click(box) -> None:
 
 
 async def test_chat_calls_a_tool_then_answers(tmp_path, services, monkeypatch) -> None:
-    monkeypatch.setitem(pc.APPS, "notepad", lambda: "notepad.exe")  # same on every OS
+    monkeypatch.setitem(pc.APPS, "chrome", lambda: "chrome.exe")  # listed on every OS
     calls = {"n": 0}
 
     def lines(body):
@@ -142,10 +142,10 @@ async def test_chat_calls_a_tool_then_answers(tmp_path, services, monkeypatch) -
         assert any(t["function"]["name"] == "open_app" for t in body.get("tools", []))
         if calls["n"] == 1:
             return [{"message": {"content": "", "tool_calls": [
-                {"function": {"name": "open_app", "arguments": {"name": "notepad"}}}]},
+                {"function": {"name": "open_app", "arguments": {"name": "chrome"}}}]},
                 "done": True, "done_reason": "stop"}]
         assert body["messages"][-1]["role"] == "tool"
-        assert body["messages"][-1]["content"] == "Opened notepad."
+        assert body["messages"][-1]["content"] == "Opened chrome."
         return [{"message": {"content": "Notepad is open, sir."}, "done": False},
                 {"message": {"content": ""}, "done": True, "done_reason": "stop",
                  "eval_count": 5, "eval_duration": 1_000_000}]
@@ -165,7 +165,7 @@ async def test_chat_calls_a_tool_then_answers(tmp_path, services, monkeypatch) -
     cid = await chat.new_conversation()
     chunks = [c async for c in chat.send(cid, "open notepad")]
     text = "".join(c.content for c in chunks)
-    assert text == "Notepad is open, sir." and ("start", "notepad.exe") in fake.did
+    assert text == "Notepad is open, sir." and ("start", "chrome.exe") in fake.did
     assert [c.extra.get("state") for c in chunks if c.extra] == ["running", "done"]
     msgs = await chat.messages(cid)
     assert msgs[-1].content == "Notepad is open, sir." and msgs[-1].status == "ok"
