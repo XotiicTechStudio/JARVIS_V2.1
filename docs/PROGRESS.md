@@ -352,3 +352,11 @@
 - Tests 276 passed (new tests/test_desk_unix.py fakes every system call), ruff, mypy for
   win32/linux/darwin clean. Not run on a real Mac or Linux PC (CI runs the tests there).
 - Next: JARVIS across computers on the same Wi-Fi (pairing, approval on each PC).
+
+## 2026-12-10 - No more surprise shutdowns, faster thinking
+- The model read "kill yourself" as "shut down the PC" (audit: 2 requests, both stopped at the
+  approval). Now core/chat.py only lets the `power` tool run when the user's own message names
+  the action in plain words (tools/pc.py asked_for_power); otherwise no approval is even asked.
+- Slowness: `think=think or None` left the switch out, so qwen3 thought silently on every reply
+  (measured 3.2 s vs 0.3 s for one line). Now think is always sent; he thinks once before
+  choosing a tool and answers the tool result without thinking again. Thinking stays on.

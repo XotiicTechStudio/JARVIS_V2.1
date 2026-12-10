@@ -28,8 +28,8 @@ from jarvis.db.models import Conversation, Message
 from jarvis.models.ollama import ChatChunk, OllamaError, ToolCall
 from jarvis.models.router import ModelRouter
 from jarvis.security.audit import AuditLog
-from jarvis.tools.pc import asked_for_power
 from jarvis.tools.base import ToolBox
+from jarvis.tools.pc import asked_for_power
 
 log = logging.getLogger(__name__)
 
