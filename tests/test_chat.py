@@ -285,3 +285,31 @@ async def test_saying_naughty_boy_switches_mode(chat) -> None:
     assert (await svc.styles())["unfiltered"] is False
     _ = [c async for c in svc.send(cid, "naughty boy", guest="a friend")]   # guests can't
     assert (await svc.styles())["unfiltered"] is False
+
+
+async def _collect(parts, seen):
+    from jarvis.core.chat import drop_repeats
+    from jarvis.models.ollama import ChatChunk
+
+    async def stream():
+        for i, p in enumerate(parts):
+            yield ChatChunk(content=p, done=i == len(parts) - 1)
+    return "".join([c.content async for c in drop_repeats(stream(), seen)])
+
+
+async def test_he_does_not_repeat_a_line_from_his_last_replies():
+    from jarvis.core.chat import said_before
+
+    history = [{"role": "user", "content": "you smell"},
+               {"role": "assistant", "content": "Ah, love, you've got a talent for metaphor. "
+                                                "But my scent is ozone and victory."}]
+    seen = said_before(history)
+    out = await _collect(["Ah, love, you've got a tal", "ent for metaphor. You'd rather ",
+                          "I fry my circuits? Fine."], seen)
+    assert out == "You'd rather I fry my circuits? Fine."
+    # nothing new at all: the reply is kept rather than going silent
+    assert await _collect(["Ah, love, you've got a talent for metaphor."], seen) \
+        == "Ah, love, you've got a talent for metaphor."
+    # short lines ("Yes, sir.") and new sentences always pass
+    assert await _collect(["Yes, sir. ", "Opening Chrome now."], seen) \
+        == "Yes, sir. Opening Chrome now."

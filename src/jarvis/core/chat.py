@@ -8,6 +8,7 @@ the user stops it or the model fails, what arrived so far is saved with status "
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import re
 from collections.abc import AsyncIterator
@@ -128,6 +129,68 @@ def variety_note(history: list[Any]) -> str:
             "don't recycle phrases. Your last replies began: "
             + " | ".join(f'"{s}"' for s in starts)
             + ". Start differently this time and don't repeat jokes or points already made.")
+
+
+_SENTENCE_END = re.compile(r"(?<=[.!?…])[\"'*)\]]*\s+|\n+")
+
+
+def _words(sentence: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", sentence.lower())
+
+
+def said_before(messages: list[dict[str, Any]], last: int = 4) -> set[str]:
+    """The sentences (4+ words, normalised) of his last few replies in this chat."""
+    seen: set[str] = set()
+    replies = [m for m in messages if m.get("role") == "assistant" and m.get("content")]
+    for m in replies[-last:]:
+        for s in _SENTENCE_END.split(str(m["content"])):
+            if len(w := _words(s)) >= 4:
+                seen.add(" ".join(w))
+    return seen
+
+
+def is_repeat(sentence: str, seen: set[str]) -> bool:
+    """A sentence he already said: the same words, or the same first 8 words."""
+    w = _words(sentence)
+    if len(w) < 4:
+        return False
+    key = " ".join(w)
+    return key in seen or (len(w) >= 8 and any(s.startswith(" ".join(w[:8])) for s in seen))
+
+
+async def drop_repeats(stream: AsyncIterator[ChatChunk],
+                       seen: set[str]) -> AsyncIterator[ChatChunk]:
+    """Passes the reply on sentence by sentence and leaves out sentences he already said
+    in his last replies (small models copy their own earlier lines). If every sentence
+    was a repeat, the reply is kept as it was rather than going silent."""
+    buf, dropped, shown = "", [], False
+
+    def keep(sentence: str) -> bool:
+        if is_repeat(sentence, seen):
+            dropped.append(sentence)
+            return False
+        return True
+
+    async for chunk in stream:
+        buf += chunk.content
+        out = []
+        while (m := _SENTENCE_END.search(buf)) is not None:
+            sentence, buf = buf[:m.end()], buf[m.end():]
+            if keep(sentence):
+                out.append(sentence)
+        end = chunk.done or bool(chunk.tool_calls)
+        if buf and (end or re.search(r"[.!?…][\"'*)\]]*$", buf)):
+            if keep(buf):
+                out.append(buf)
+            buf = ""
+        if end and not shown and not out and dropped:
+            out, dropped = dropped, []
+        text = "".join(out)
+        shown = shown or bool(text.strip())
+        if text or end or chunk.extra or chunk.tool_calls:
+            yield dataclasses.replace(chunk, content=text)
+    if buf:
+        yield ChatChunk(content=buf)
 
 
 THINK_PREF = "chat.think"
@@ -442,10 +505,10 @@ class ChatService:
                 calls: list[ToolCall] = []
                 said: list[str] = []
                 try:
-                    async for chunk in self.router.chat(messages, model=model, tools=schemas,
-                                                        options={"num_ctx": self.num_ctx,
-                                                                 **VARIETY},
-                                                        think=think):
+                    stream = self.router.chat(messages, model=model, tools=schemas,
+                                              options={"num_ctx": self.num_ctx, **VARIETY},
+                                              think=think)
+                    async for chunk in drop_repeats(stream, said_before(messages)):
                         calls.extend(chunk.tool_calls)
                         parts.append(chunk.content)
                         said.append(chunk.content)
