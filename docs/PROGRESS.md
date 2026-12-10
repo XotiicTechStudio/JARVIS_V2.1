@@ -416,3 +416,4 @@
 - Discord safety (user request): web search only for everyone in Discord (owner too, no PC tools), joins only when told, test mode resets at start,
   guard.py (name spam dropped, 3 calls/20 s mutes a person 60 s, 5 calls/15 s from anyone = "too much" + 15 s rest), ignore list (/jarvis-ignore, panel buttons).
   v0.3.5 rebuilt (version kept, user asked), SHA-256 047c0af1…9da1, smoke-tested, copied to the public repo.
+- 2026-12-10: Discord bot didn't start (slash command hint `discord.Member` unresolved; test added). Mute his voice on this PC (`voice.speaker_mute`) and in Discord (`discord.mute`), saved across restarts, on Windows (Voice panel, Discord panel, tray), web and Mac. Quiet runs never open the mic. v0.3.5 exe rebuilt. Mac native app (jarvis.qtapp): Windows look, pages, see-through dock, and the Windows picture hologram ported to OpenGL (HeadMesh/HeadMotion). Next: full Mac parity + first-run setup window.
