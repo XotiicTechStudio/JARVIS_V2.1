@@ -327,7 +327,7 @@
 ## 2026-12-10: v0.3.4 built (not published)
 - Includes the moving picture face in the dock (tray: Switch reactor / talking face) plus the
   overnight Mac/Linux engine work. JARVIS-Setup-0.3.4.exe (184 MB) in D:\JARVIS Build\release,
-  SHA-256 24532271e749681f978b8e6786568c80aea06d43d504d82505b93e4b4a4519b0.
+  SHA-256 see below (rebuilt with "open web view").
 - Packed engine tested: reports 0.3.4 and finds the face in D:\JARVIS Files\App\data\avatar.
 - Publishing to JARVIS-Releases waits for the user's OK.
 
@@ -339,3 +339,4 @@
   goes only to the page that asked. Closing JARVIS closes it.
 - `run-web.bat` still opens it on its own (without the Windows app).
 - Tests 265 passed (attached mode, reply routing, voice phrases), ruff + mypy clean, dock builds.
+- Rebuilt v0.3.4 with "open web view" (voice, chat, dock menu, tray): SHA-256 eac18615a1fdbb62c248b27ebc69cf7e1cede915bf40974e5adc545a61e4a2d7. Not published.
