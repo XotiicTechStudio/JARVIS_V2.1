@@ -6,10 +6,19 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from PySide6.QtCore import QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPainterPath, QPaintEvent, QPen
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPaintEvent,
+    QPen,
+)
 from PySide6.QtWidgets import (
     QGraphicsDropShadowEffect,
+    QHBoxLayout,
     QLabel,
     QVBoxLayout,
     QWidget,
@@ -23,7 +32,7 @@ def glow(widget: QWidget, radius: float = 18, alpha: int = 190) -> None:
     fx = QGraphicsDropShadowEffect(widget)
     fx.setBlurRadius(radius)
     fx.setOffset(0, 0)
-    c = QColor(theme.GLOW)
+    c = theme.W("#1E90FF")
     c.setAlpha(alpha)
     fx.setColor(c)
     widget.setGraphicsEffect(fx)
@@ -38,52 +47,148 @@ def label(text: str = "", kind: str = "", muted: bool = False, wrap: bool = True
     if muted:
         lab.setProperty("muted", True)
     if kind == "title":
-        glow(lab, 22, 230)
+        glow(lab, 14, 230)
     return lab
 
 
-def paint_frame(p: QPainter, r: QRectF, radius: float = 12.0) -> None:
-    """A glowing red frame with a dark red fill and bright bracket corners."""
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+GLOW_PAD = 8  # room around a panel for its glow
+
+
+def _hud_shape(r: QRectF, k: float) -> QPainterPath:
+    """The Windows panel outline: top-left and bottom-right corners cut off."""
     path = QPainterPath()
-    path.addRoundedRect(r, radius, radius)
+    x0, y0, x1, y1 = r.left(), r.top(), r.right(), r.bottom()
+    path.moveTo(x0 + k, y0)
+    path.lineTo(x1, y0)
+    path.lineTo(x1, y1 - k)
+    path.lineTo(x1 - k, y1)
+    path.lineTo(x0, y1)
+    path.lineTo(x0, y0 + k)
+    path.closeSubpath()
+    return path
+
+
+def paint_hud(p: QPainter, r: QRectF, cut: float = 12.0, intensity: float = 1.0,
+              glow_on: bool = True) -> None:
+    """A port of the Windows HudPanel: translucent glass, a bright thin edge, a lit top edge,
+    bright corner brackets and a soft glow around it."""
     from PySide6.QtGui import QLinearGradient
 
-    fill = QLinearGradient(r.topLeft(), r.bottomLeft())
-    fill.setColorAt(0, theme.PANEL_TOP)
-    fill.setColorAt(1, theme.PANEL_BOTTOM)
-    p.fillPath(path, fill)
-    for w, a in ((9, 22), (6, 40), (3.5, 70)):  # outer glow, then the bright line
-        c = QColor(theme.GLOW)
-        c.setAlpha(a)
-        p.strokePath(path, QPen(c, w))
-    p.strokePath(path, QPen(theme.FRAME, 1.5))
-    L, o = 22.0, 4.0  # bracket corners just outside the frame
-    pen = QPen(theme.BRACKET, 2)
+    from jarvis.qtapp.theme import W
+
+    def c(argb: str, a: float | None = None) -> QColor:
+        col = W(argb)
+        if a is not None:
+            col.setAlpha(max(0, min(255, int(a))))
+        return col
+
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    w, h = r.width(), r.height()
+    if w < 4 or h < 4:
+        return
+    k = min(cut, min(w, h) / 4)
+    shape = _hud_shape(r.adjusted(0.5, 0.5, -0.5, -0.5), k)
+    if glow_on:  # the DropShadowEffect (blur 28, 0.85) around the panel
+        for width, a in ((16, 16), (11, 26), (7, 40), (4, 60)):
+            g = c("#1E8CFF", a * intensity)
+            p.strokePath(shape, QPen(g, width))
+    fill = QLinearGradient(r.topLeft(), r.topLeft() + QPointF(w * 0.3, h))
+    fill.setColorAt(0, c("#B4081A38"))
+    fill.setColorAt(0.55, c("#C4040B1C"))
+    fill.setColorAt(1, c("#D2030816"))
+    p.fillPath(shape, fill)
+    edge = QLinearGradient(r.topLeft(), r.bottomRight())
+    edge.setColorAt(0, c("#4FC3FF", 255 * intensity))
+    edge.setColorAt(0.5, c("#1F6FE0", 200 * intensity))
+    edge.setColorAt(1, c("#4FC3FF", 255 * intensity))
+    p.strokePath(shape, QPen(QBrush(edge), 1.2))
+    sheen = QLinearGradient(0, r.top() + 1.5, 0, r.top() + 1.5 + min(40, h / 3))
+    sheen.setColorAt(0, c("#304FA8FF"))
+    sheen.setColorAt(1, c("#004FA8FF"))
+    p.save()
+    p.setClipPath(shape)
+    p.fillRect(QRectF(r.left() + k, r.top() + 1.5, max(0, w - k - 2), min(40, h / 3)), sheen)
+    p.restore()
+    top = QLinearGradient(r.left(), 0, r.right(), 0)
+    top.setColorAt(0, c("#9FE4FF", 0))
+    top.setColorAt(0.25, c("#9FE4FF", 230 * intensity))
+    top.setColorAt(0.7, c("#9FE4FF", 0))
+    p.setPen(QPen(QBrush(top), 1.4))
+    p.drawLine(QPointF(r.left() + k + 4, r.top() + 1.5), QPointF(r.right() - 10, r.top() + 1.5))
+    pen = QPen(c("#7FD8FF", 255 * intensity), 2.2)
+    pen.setCapStyle(Qt.PenCapStyle.SquareCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
     p.setPen(pen)
-    x0, y0, x1, y1 = r.left() - o, r.top() - o, r.right() + o, r.bottom() + o
-    for x, y, dx, dy in ((x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)):
-        p.drawLine(int(x), int(y), int(x + dx * L), int(y))
-        p.drawLine(int(x), int(y), int(x), int(y + dy * L))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    L = min(26, w / 6)
+    x0, y0, x1, y1 = r.left() + 0.5, r.top() + 0.5, r.right() - 0.5, r.bottom() - 0.5
+
+    def poly(*pts: tuple[float, float]) -> None:
+        path = QPainterPath()
+        path.moveTo(*pts[0])
+        for pt in pts[1:]:
+            path.lineTo(*pt)
+        p.drawPath(path)
+
+    poly((x0, y0 + k + L), (x0, y0 + k), (x0 + k, y0), (x0 + k + L, y0))
+    poly((x1 - L, y1), (x1 - k, y1), (x1, y1 - k), (x1, y1 - k - L))
+    poly((x1 - L, y0), (x1, y0), (x1, y0 + L))
+    poly((x0, y1 - L), (x0, y1), (x0 + L, y1))
+
+
+def paint_frame(p: QPainter, r: QRectF, radius: float = 12.0) -> None:
+    """Kept for older callers: the Windows HUD panel."""
+    paint_hud(p, r, radius)
 
 
 class Panel(QWidget):
-    """A framed HUD panel with an optional title; add content to `.body`."""
+    """A framed HUD panel like the Windows app's: an optional title row (icon, title, and a
+    widget on the right), then content in `.body`."""
 
-    def __init__(self, title: str = "", parent: QWidget | None = None) -> None:
+    def __init__(self, title: str = "", parent: QWidget | None = None, icon: str | None = None,
+                 right: QWidget | None = None, cut: float = 12.0,
+                 padding: tuple[int, int, int, int] = (18, 14, 18, 14)) -> None:
         super().__init__(parent)
+        self.cut, self.intensity = cut, 1.0
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(18, 14, 18, 16)
+        g = GLOW_PAD
+        lay.setContentsMargins(padding[0] + g, padding[1] + g, padding[2] + g, padding[3] + g)
         lay.setSpacing(8)
-        if title:
-            lay.addWidget(label(title.upper(), "panel"))
+        self.head: QHBoxLayout | None = None
+        if title or right is not None:
+            head = QHBoxLayout()
+            head.setSpacing(8)
+            if icon:
+                head.addWidget(icon_label(icon, 15))
+            if title:
+                self.title_label = label(title, "panel", wrap=False)
+                head.addWidget(self.title_label)
+            head.addStretch(1)
+            if right is not None:
+                head.addWidget(right)
+            lay.addLayout(head)
+            lay.addSpacing(2)
+            self.head = head
         self.body = lay
 
     def paintEvent(self, e: QPaintEvent) -> None:  # noqa: N802 (Qt name)
         p = QPainter(self)
-        paint_frame(p, QRectF(self.rect()).adjusted(6, 6, -6, -6))
+        g = GLOW_PAD
+        paint_hud(p, QRectF(self.rect()).adjusted(g, g, -g, -g), self.cut, self.intensity)
         p.end()
+
+
+def icon_label(name: str, size: int = 15, color: QColor | None = None) -> QLabel:
+    """An icon in the accent colour with a soft glow (the Windows "Icon" style)."""
+    from jarvis.qtapp import icons
+    from jarvis.qtapp.theme import W_ACCENT
+
+    lab = QLabel()
+    lab.setPixmap(icons.pixmap(name, (color or W_ACCENT).name(), size))
+    lab.setFixedSize(size + 2, size + 2)
+    glow(lab, 10, 115)
+    return lab
 
 
 class Stat(Panel):

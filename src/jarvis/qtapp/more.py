@@ -33,10 +33,8 @@ from jarvis.qtapp.pages import (
     STATE_TEXT,
     ApprovalsPage,
     ChatPage,
-    HomePage,
     MemoryPage,
     Page,
-    SetupPage,
     button,
     clear,
     pct,
@@ -863,6 +861,8 @@ class SettingsPage(Page):
             restart_app()
 
 
+from jarvis.qtapp.home import HomePage  # noqa: E402 (home imports pages)
+
 PAGES: list[tuple[str, str, type[Page]]] = [
     ("home", "Home", HomePage), ("chat", "Chat", ChatPage),
     ("approvals", "Approvals", ApprovalsPage), ("agents", "Agent HQ", AgentsPage),
@@ -871,5 +871,4 @@ PAGES: list[tuple[str, str, type[Page]]] = [
     ("system", "System Monitor", MonitorPage), ("files", "File Manager", FilesPage),
     ("memory", "Memory", MemoryPage), ("activity", "Activity Log", ActivityPage),
     ("settings", "Settings", SettingsPage), ("updates", "Updates", UpdatesPage),
-    ("setup", "Setup Guide", SetupPage),
-]
+]  # the Setup Guide is its own window (Settings and the menu-bar icon open it), as on Windows

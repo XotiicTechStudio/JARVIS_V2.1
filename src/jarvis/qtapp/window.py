@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QBrush,
+    QColor,
+    QGradient,
     QLinearGradient,
     QMouseEvent,
     QPainter,
     QPaintEvent,
     QPen,
+    QPixmap,
     QRadialGradient,
 )
 from PySide6.QtWidgets import (
@@ -24,68 +27,169 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from jarvis import __version__
+from jarvis.qtapp import icons
 from jarvis.qtapp.bridge import EngineBridge
 from jarvis.qtapp.more import PAGES
 from jarvis.qtapp.pages import STATE_TEXT, Page, button, label
-from jarvis.qtapp.theme import rgb
-from jarvis.qtapp.widgets import HoloView, paint_frame
+from jarvis.qtapp.theme import W_ICON, W_TEXT2, W, q, rgb
+from jarvis.qtapp.widgets import GLOW_PAD, HoloView, paint_hud
+
+NAV_ICONS = {"home": "home", "chat": "chat", "approvals": "shield", "agents": "people",
+             "tasks": "tasks", "research": "search", "discord": "discord",
+             "automations": "bolt", "system": "monitor", "files": "folder", "memory": "books",
+             "activity": "history", "settings": "gear", "updates": "sync", "setup": "info"}
 
 
 def paint_backdrop(p: QPainter, w: int, h: int) -> None:
-    """Deep red-black with soft red glows and faint diagonal lines (like the Windows app)."""
-    g = QLinearGradient(0, 0, 0, h)
-    g.setColorAt(0, rgb(30, 6, 12))
-    g.setColorAt(1, rgb(8, 2, 5))
-    p.fillRect(0, 0, w, h, g)
-    for cx, cy, r, a in ((0.75 * w, 0.15 * h, 0.8 * w, 70), (0.1 * w, h, 0.6 * w, 60)):
-        rg = QRadialGradient(cx, cy, r)
-        rg.setColorAt(0, rgb(200, 10, 35, a))
-        rg.setColorAt(1, rgb(200, 10, 35, 0))
-        p.fillRect(0, 0, w, h, rg)
-    p.setPen(QPen(rgb(255, 60, 80, 10), 1))
-    step = 140
-    for x in range(-h, w + h, step):
-        p.drawLine(x, h, x + h // 2, 0)
+    """A port of the Windows HudBackdrop: near-black, light pools, a glowing perspective grid
+    floor, diagonal light beams, light specks and a vignette (all in the theme's colour)."""
+    import random
+
+    def c(argb: str, a: float | None = None) -> QColor:
+        col = W(argb)
+        if a is not None:
+            col.setAlpha(max(0, min(255, int(a))))
+        return col
+
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.fillRect(0, 0, w, h, c("#01040C"))
+
+    def pool(x: float, y: float, rx: float, ry: float, a: int) -> None:
+        rg = QRadialGradient(QPointF(x, y), 1.0)
+        rg.setCoordinateMode(QGradient.CoordinateMode.ObjectMode)
+        rg.setCenter(0.5, 0.5)
+        rg.setFocalPoint(0.5, 0.5)
+        rg.setRadius(0.5)
+        rg.setColorAt(0, c("#1E6EF0", a))
+        rg.setColorAt(1, c("#1E6EF0", 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(rg))
+        p.drawEllipse(QPointF(x, y), rx, ry)
+
+    pool(w * 0.72, h * 0.05, w * 0.6, h * 0.55, 0x3A)
+    pool(w * 0.08, h * 0.95, w * 0.55, h * 0.45, 0x30)
+    pool(w * 0.5, h * 0.5, w * 0.5, h * 0.5, 0x14)
+    horizon = h * 0.62
+    p.setPen(QPen(c("#263A9CFF"), 1))
+    for i in range(-24, 25):
+        p.drawLine(QPointF(w / 2 + i * w * 0.012, horizon), QPointF(w / 2 + i * w * 0.16, h))
+    for j in range(1, 15):
+        f = (j / 14) ** 2.2
+        p.setPen(QPen(c("#3A9CFF", 0x10 + 0x30 * f), 1))
+        y = horizon + (h - horizon) * f
+        p.drawLine(QPointF(0, y), QPointF(w, y))
+    fade = QLinearGradient(0, horizon - 2, 0, horizon - 2 + (h - horizon) * 0.35)
+    fade.setColorAt(0, c("#FF01040C"))
+    fade.setColorAt(1, c("#0001040C"))
+    p.fillRect(QRectF(0, horizon - 2, w, (h - horizon) * 0.35), fade)
+
+    def beam(x0: float, y0: float, x1: float, y1: float, width: float, a: int) -> None:
+        g = QLinearGradient(x0, y0, x1, y1)
+        g.setColorAt(0, c("#4FC3FF", 0))
+        g.setColorAt(0.5, c("#4FC3FF", a))
+        g.setColorAt(1, c("#4FC3FF", 0))
+        wide = QPen(QBrush(g), width * 7)
+        wide.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setOpacity(0.18)
+        p.setPen(wide)
+        p.drawLine(QPointF(x0, y0), QPointF(x1, y1))
+        p.setOpacity(1)
+        p.setPen(QPen(QBrush(g), width))
+        p.drawLine(QPointF(x0, y0), QPointF(x1, y1))
+
+    beam(w * 0.62, -h * 0.1, w * 0.95, h * 0.55, 3.0, 0x70)
+    beam(w * 0.80, -h * 0.1, w * 1.05, h * 0.30, 2.0, 0x50)
+    beam(w * 0.02, h * 0.25, w * 0.30, h * 1.05, 2.5, 0x48)
+    beam(w * 0.40, h * 1.05, w * 0.10, h * 0.55, 1.6, 0x38)
+    beam(w * 0.97, h * 0.55, w * 0.70, h * 1.05, 2.2, 0x50)
+    rng = random.Random(7)  # noqa: S311 (where the specks go, not security)
+    p.setPen(Qt.PenStyle.NoPen)
+    for _ in range(70):
+        x, y, r = rng.random(), rng.random(), 0.6 + rng.random() * 1.6
+        tw = 0.45 + 0.55 * rng.random()
+        p.setBrush(c("#7FD0FF", 150 * tw))
+        p.drawEllipse(QPointF(x * w, y * h), r, r)
+    vig = QRadialGradient(QPointF(w / 2, h / 2), max(w, h) * 0.75)
+    vig.setColorAt(0.6, QColor(0, 0, 0, 0))
+    vig.setColorAt(1, c("#B0000206"))
+    p.fillRect(0, 0, w, h, vig)
 
 
 class SideMenu(QWidget):
     def paintEvent(self, e: QPaintEvent) -> None:  # noqa: N802
         p = QPainter(self)
-        paint_frame(p, QRectF(self.rect()).adjusted(6, 6, -6, -6), 14)
+        g = GLOW_PAD
+        paint_hud(p, QRectF(self.rect()).adjusted(g, g, -g, -g))
         p.end()
 
 
 class TitleBar(QWidget):
-    """Brand, online dot and the window buttons; drag it to move the window."""
+    """The Windows title bar: his reactor and JARVIS on the left; online state and the window
+    buttons on the right; drag it to move the window."""
 
     def __init__(self, win: MainWindow) -> None:
         super().__init__()
         self.win = win
-        self.setFixedHeight(48)
+        self.setFixedHeight(52)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(16, 0, 8, 0)
-        self.brand = label("JARVIS", "panel", wrap=False)
-        lay.addWidget(self.brand)
+        lay.setContentsMargins(16, 0, 6, 0)
+        lay.setSpacing(0)
+        logo = HoloView("reactor")
+        logo.setFixedSize(28, 28)
+        logo.setCursor(Qt.CursorShape.ArrowCursor)
+        logo.setToolTip("")
+        lay.addWidget(logo)
+        lay.addSpacing(12)
+        brand = QLabel("JARVIS")
+        brand.setStyleSheet("font-size: 17px; font-weight: 600; color: white;")
+        lay.addWidget(brand)
         lay.addStretch(1)
-        self.online = QLabel("● Starting…")
-        self.online.setStyleSheet("color: #ffb547;")
+        self.dot = QLabel()
+        self.dot.setFixedSize(9, 9)
+        lay.addWidget(self.dot)
+        lay.addSpacing(8)
+        self.online = QLabel("Starting…")
         lay.addWidget(self.online)
-        self.dock_btn = button("Dock", tip="Show the floating hologram dock")
+        lay.addSpacing(14)
+        sep = QWidget()
+        sep.setFixedSize(1, 18)
+        sep.setStyleSheet(f"background: {q('#40A9BEDD')};")
+        lay.addWidget(sep)
+        lay.addSpacing(8)
+        self.dock_btn = self._caption("dock", "Show the floating hologram dock")
         lay.addWidget(self.dock_btn)
-        for text, tip, fn in (("—", "Minimise", win.showMinimized),
-                              ("☐", "Maximise", self._toggle_max), ("✕", "Close", win.close)):
-            b = QPushButton(text)
-            b.setProperty("chrome", True)
-            b.setToolTip(tip)
+        lay.addWidget(self._caption("min", "Minimize", win.showMinimized))
+        self.max_btn = self._caption("max", "Maximize", self._toggle_max)
+        lay.addWidget(self.max_btn)
+        lay.addWidget(self._caption("close", "Close", win.close, close=True))
+        self.set_online(None, "Starting…")
+
+    def _caption(self, icon: str, tip: str, fn: Any = None, close: bool = False) -> QPushButton:
+        b = QPushButton()
+        b.setProperty("chrome", True)
+        if close:
+            b.setProperty("close", True)
+        b.setIcon(icons.qicon(icon, W_TEXT2.name(), size=11 if icon != "dock" else 14))
+        b.setIconSize(QSize(11, 11) if icon != "dock" else QSize(14, 14))
+        b.setToolTip(tip)
+        if fn is not None:
             b.clicked.connect(fn)
-            lay.addWidget(b)
+        return b
+
+    def set_online(self, ok: bool | None, text: str) -> None:
+        col = "#2EE08A" if ok else "#FFB547"
+        self.online.setText(text)
+        self.online.setStyleSheet(f"color: {col};")
+        self.dot.setStyleSheet(f"background: {col}; border-radius: 4px;")
+        glow_color(self.dot, QColor(col))
 
     def _toggle_max(self) -> None:
         if self.win.isMaximized():
             self.win.showNormal()
         else:
             self.win.showMaximized()
+        self.max_btn.setIcon(icons.qicon("restore" if self.win.isMaximized() else "max",
+                                         W_TEXT2.name(), size=11))
 
     def mousePressEvent(self, e: QMouseEvent) -> None:  # noqa: N802
         if e.button() == Qt.MouseButton.LeftButton and self.window().windowHandle():
@@ -93,6 +197,16 @@ class TitleBar(QWidget):
 
     def mouseDoubleClickEvent(self, e: QMouseEvent) -> None:  # noqa: N802
         self._toggle_max()
+
+
+def glow_color(w: QWidget, col: QColor, radius: float = 10) -> None:
+    from PySide6.QtWidgets import QGraphicsDropShadowEffect
+
+    fx = QGraphicsDropShadowEffect(w)
+    fx.setBlurRadius(radius)
+    fx.setOffset(0, 0)
+    fx.setColor(col)
+    w.setGraphicsEffect(fx)
 
 
 class MainWindow(QWidget):
@@ -109,12 +223,13 @@ class MainWindow(QWidget):
         self.title = TitleBar(self)
         root.addWidget(self.title)
         body = QHBoxLayout()
-        body.setContentsMargins(10, 4, 14, 14)
-        body.setSpacing(14)
+        body.setContentsMargins(12 - GLOW_PAD, 4 - GLOW_PAD, 16 - GLOW_PAD, 14 - GLOW_PAD)
+        body.setSpacing(0)
         menu = SideMenu()
         menu.setFixedWidth(200)
+        g = GLOW_PAD
         mlay = QVBoxLayout(menu)
-        mlay.setContentsMargins(16, 20, 16, 16)
+        mlay.setContentsMargins(10 + g, 14 + g, 10 + g, 14 + g)
         mlay.setSpacing(4)
         self.stack = QStackedWidget()
         self.pages: dict[str, Page] = {}
@@ -124,22 +239,28 @@ class MainWindow(QWidget):
             page = cls(bridge)
             self.pages[key] = page
             self.stack.addWidget(page)
-            b = QPushButton(text)
+            b = QPushButton("  " + text)
             b.setProperty("nav", True)
             b.setCheckable(True)
+            b.setIcon(icons.qicon(NAV_ICONS.get(key, "info"), W_ICON.name(), "#ffffff", 15))
+            b.setIconSize(QSize(15, 15))
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _=False, k=key: self.show_page(k))
             self.group.addButton(b)
             self.nav[key] = b
             mlay.addWidget(b)
         mlay.addStretch(1)
-        mlay.addWidget(label(f"XotiicTech · v{__version__}", muted=True))
+        brand = label("XotiicTech", muted=True)
+        brand.setProperty("faint", True)
+        brand.setContentsMargins(6, 8, 0, 0)
+        mlay.addWidget(brand)
         body.addWidget(menu)
         body.addWidget(self.stack, 1)
         root.addLayout(body, 1)
+        self._bg: QPixmap | None = None  # the backdrop, drawn once per window size
         self._toast = QLabel(self)
-        self._toast.setStyleSheet("background: #2a060d; border: 1px solid #ff6b7e; "
-                                  "border-radius: 8px; padding: 8px 14px;")
+        self._toast.setStyleSheet(f"background: {q('#F0081430')}; border: 1px solid "
+                                  f"{q('#E02677E8')}; border-radius: 8px; padding: 8px 14px;")
         self._toast.hide()
         self._toast_t = QTimer(self)
         self._toast_t.setSingleShot(True)
@@ -167,8 +288,7 @@ class MainWindow(QWidget):
         self._toast_t.start(4000)
 
     def _online(self, ok: bool, text: str) -> None:
-        self.title.online.setText("● " + text)
-        self.title.online.setStyleSheet(f"color: {'#2ee08a' if ok else '#ffb547'};")
+        self.title.set_online(ok, text)
 
     def _ready(self) -> None:
         self._online(True, "Online")
@@ -182,8 +302,13 @@ class MainWindow(QWidget):
 
     def paintEvent(self, e: QPaintEvent) -> None:  # noqa: N802
         p = QPainter(self)
-        paint_backdrop(p, self.width(), self.height())
-        p.setPen(QPen(rgb(255, 72, 96, 120), 1))
+        if self._bg is None or self._bg.size() != self.size():
+            self._bg = QPixmap(self.size())
+            bp = QPainter(self._bg)
+            paint_backdrop(bp, self.width(), self.height())
+            bp.end()
+        p.drawPixmap(0, 0, self._bg)
+        p.setPen(QPen(W("#C02677E8"), 1))
         p.drawRect(self.rect().adjusted(0, 0, -1, -1))
         p.end()
 

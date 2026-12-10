@@ -8,7 +8,6 @@ from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QGridLayout,
     QHBoxLayout,
     QLineEdit,
     QListWidget,
@@ -23,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from jarvis.qtapp.bridge import EngineBridge
-from jarvis.qtapp.widgets import HoloView, Panel, Stat, label
+from jarvis.qtapp.widgets import Panel, label
 
 STATE_TEXT = {"listening": "Listening for his name", "awake": "Yes?", "hearing": "Hearing you…",
               "follow": "Still listening…", "thinking": "Thinking…", "speaking": "Speaking",
@@ -73,13 +72,18 @@ class Page(QWidget):
         super().__init__()
         self.bridge = bridge
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(6, 0, 6, 6)
-        outer.setSpacing(6)
-        outer.addWidget(label(self.title, "title"))
-        if self.subtitle:
-            outer.addWidget(label(self.subtitle, muted=True))
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        if self.title:  # the Windows page header: big chrome title, subtitle under it
+            head = QVBoxLayout()
+            head.setContentsMargins(12, 8, 0, 4)
+            head.setSpacing(0)
+            head.addWidget(label(self.title, "title", wrap=False))
+            if self.subtitle:
+                head.addWidget(label(self.subtitle, "subtitle", wrap=False))
+            outer.addLayout(head)
         self.content = QVBoxLayout()
-        self.content.setSpacing(10)
+        self.content.setSpacing(2)
         outer.addLayout(self.content, 1)
         bridge.got.connect(self.on_event)
 
@@ -96,105 +100,6 @@ class Page(QWidget):
 
 
 # ---------------------------------------------------------------------------------- home
-class HomePage(Page):
-    title = "J.A.R.V.I.S."
-    subtitle = "System online. Click him to talk, or say his name."
-
-    def __init__(self, bridge: EngineBridge) -> None:
-        super().__init__(bridge)
-        grid = QHBoxLayout()
-        left = QVBoxLayout()
-        self.holo = HoloView("face")
-        self.holo.setMinimumSize(380, 380)
-        self.holo.clicked.connect(lambda: self.bridge.call("voice.listen"))
-        left.addWidget(self.holo, 1)
-        self.status = label("", muted=False)
-        self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        left.addWidget(self.status)
-        self.face_btn, self.reactor_btn = button("Face", True), button("Reactor")
-        self.face_btn.clicked.connect(lambda: self._mode("face"))
-        self.reactor_btn.clicked.connect(lambda: self._mode("reactor"))
-        sw = row(self.face_btn, self.reactor_btn, stretch=False)
-        sw.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        left.addLayout(sw)
-        grid.addLayout(left, 3)
-
-        side = QVBoxLayout()
-        sysp = Panel("System")
-        g = QGridLayout()
-        self.gauges: dict[str, Stat] = {}
-        for i, k in enumerate(("cpu", "ram", "gpu", "vram")):
-            self.gauges[k] = Stat(k.upper(), "–")
-            g.addWidget(self.gauges[k], i // 2, i % 2)
-        sysp.body.addLayout(g)
-        side.addWidget(sysp)
-        boot = Panel("Start-up")
-        self.boot = QVBoxLayout()
-        boot.body.addLayout(self.boot)
-        side.addWidget(boot)
-        quick = Panel("Quick ask")
-        self.ask = QLineEdit()
-        self.ask.setPlaceholderText("Ask JARVIS anything…")
-        self.ask.returnPressed.connect(self._ask)
-        self.answer = label("", muted=False)
-        quick.body.addWidget(self.ask)
-        quick.body.addWidget(self.answer)
-        side.addWidget(quick)
-        side.addStretch(1)
-        grid.addLayout(side, 2)
-        self.content.addLayout(grid, 1)
-        self._cid: int | None = None
-        self._rid = 0
-
-    def _mode(self, m: str) -> None:
-        self.holo.set_mode(m)
-        self.face_btn.setProperty("primary", m == "face")
-        self.reactor_btn.setProperty("primary", m == "reactor")
-        for b in (self.face_btn, self.reactor_btn):
-            b.style().unpolish(b)
-            b.style().polish(b)
-
-    def _ask(self) -> None:
-        text = self.ask.text().strip()
-        if not text:
-            return
-        self.ask.clear()
-        self.answer.setText("…")
-
-        def send(cid: int) -> None:
-            self._cid = cid
-            self._text = ""
-            self._rid = self.bridge.call("chat.send", {"conversation_id": cid, "text": text})
-
-        if self._cid is None:
-            self.bridge.call("chat.new", done=lambda r, e: self.answer.setText(e) if e
-                             else send(r["id"] if isinstance(r, dict) else int(r)))
-        else:
-            send(self._cid)
-
-    def on_event(self, name: str, d: Any) -> None:
-        life = self.holo.life
-        if name == "metrics" and isinstance(d, dict):
-            for k, st in self.gauges.items():
-                st.set(pct(d.get(k)))
-        elif name == "boot" and isinstance(d, dict):
-            ok = d.get("ok") is not False
-            self.boot.addWidget(label(("▸ " if ok else "✕ ") + str(d.get("text") or
-                                                                  d.get("step", ""))))
-        elif name == "voice.level" and isinstance(d, dict):
-            life.voice(d.get("env") or [], d.get("step") or 0.05)
-        elif name == "voice.state" and isinstance(d, dict):
-            life.set_state(str(d.get("state", "idle")))
-            self.status.setText(STATE_TEXT.get(str(d.get("state")), str(d.get("state", ""))))
-        elif name == "voice.heard" and isinstance(d, dict):
-            self.status.setText("“" + str(d.get("text", "")) + "”")
-        elif name == "chat.chunk" and isinstance(d, dict) and d.get("request") == self._rid:
-            self._text += str(d.get("text", ""))
-            self.answer.setText(self._text)
-        elif name == "chat.error" and isinstance(d, dict) and d.get("request") == self._rid:
-            self.answer.setText("Error: " + str(d.get("message", "")))
-
-
 # ---------------------------------------------------------------------------------- chat
 class ChatPage(Page):
     title = "Chat"
