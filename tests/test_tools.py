@@ -170,6 +170,55 @@ async def test_chat_calls_a_tool_then_answers(tmp_path, services) -> None:
     db.close()
 
 
+def test_power_only_when_the_user_says_it() -> None:
+    ask = pc.asked_for_power
+    for words in ("kill yourself", "shut up", "turn off the lights", "go to sleep jarvis",
+                  "the system is shutting down", "you can die now"):
+        assert not any(ask(words, a) for a in ("shutdown", "restart", "sleep")), words
+    assert ask("shut down the pc", "shutdown") and ask("Shutdown", "shutdown")
+    assert ask("turn off my computer", "shutdown") and ask("turn the pc off", "shutdown")
+    assert ask("reboot please", "restart") and ask("put the computer to sleep", "sleep")
+    assert not ask("shut down the pc", "restart")  # the action must match the words
+
+
+async def test_chat_never_asks_to_shut_down_unasked(tmp_path, services) -> None:
+    """The model reads "kill yourself" as a shutdown: no approval is even requested. He thinks
+    before choosing a tool, then answers the tool result without thinking again (faster)."""
+    calls = {"n": 0}
+    thinks: list[object] = []
+
+    def lines(body):
+        calls["n"] += 1
+        thinks.append(body.get("think", "left out"))
+        if calls["n"] == 1:
+            return [{"message": {"content": "", "tool_calls": [
+                {"function": {"name": "power", "arguments": {"action": "shutdown"}}}]},
+                "done": True, "done_reason": "stop"}]
+        assert body["messages"][-1]["content"].startswith("Not done: the user didn't ask")
+        return [{"message": {"content": "Not today, sir."}, "done": True,
+                 "done_reason": "stop", "eval_count": 3, "eval_duration": 1_000_000}]
+
+    db = Database(tmp_path / "t.db")
+    db.migrate()
+    bus = EventBus()
+    audit = AuditLog(db, bus)
+    transport, _ = fake_ollama(lines)
+    router = ModelRouter(OllamaClient("http://x", transport=transport), bus, Prefs(db), audit,
+                         "qwen2.5:7b")
+    await router.load()
+    fake = FakeOS()
+    b = ToolBox(services.permissions)
+    pc.install(b, None, pc.Timers(lambda label: asyncio.sleep(0)), fake)
+    chat = ChatService(db, router, audit, num_ctx=4096, tools=b)
+    cid = await chat.new_conversation()
+    text = "".join([c.content async for c in chat.send(cid, "kill yourself")])
+    assert text == "Not today, sir." and fake.did == []
+    assert await services.approvals.pending() == []
+    assert thinks == [True, False]  # never "left out": qwen3 would think silently
+    await router.stop()
+    db.close()
+
+
 async def test_guest_voices_get_no_tools_and_no_memory(tmp_path, services) -> None:
     from jarvis.core.memory import MemoryService
 

@@ -21,6 +21,24 @@ log = logging.getLogger(__name__)
 VK = desktop.VK
 
 
+_PC = r"(?:the |my |this |your )?(?:pc|computer|laptop|mac|machine|system|it|everything)"
+POWER_ASKS = {  # the user's own words must name the action (enforced in core/chat.py)
+    "shutdown": re.compile(r"\bshut\s*down\b|\bpower\s*(?:off|down)\b|"
+                           rf"\b(?:turn|power|switch|shut)\s+(?:off|down)\s+{_PC}\b|"
+                           rf"\b(?:turn|power|switch|shut)\s+{_PC}\s+(?:off|down)\b", re.I),
+    "restart": re.compile(r"\b(?:restart|reboot)\b", re.I),
+    "sleep": re.compile(r"\b(?:hibernate|suspend|sleep mode)\b|"
+                        rf"\b(?:put|send)\s+{_PC}\s+to\s+sleep\b|\bsleep\s+{_PC}\b", re.I),
+}
+
+
+def asked_for_power(text: str, action: str) -> bool:
+    """True only when the user's message itself asks for this power action. Stops the model
+    turning "kill yourself", "shut up" or a joke into a shutdown request."""
+    rx = POWER_ASKS.get(action)
+    return bool(rx and rx.search(text or ""))
+
+
 class System:
     """The only place that touches the OS (swapped for a fake in tests). Windows uses the
     Windows API; macOS and Linux go through jarvis.system.desktop."""

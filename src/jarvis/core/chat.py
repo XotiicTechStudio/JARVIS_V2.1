@@ -28,6 +28,7 @@ from jarvis.db.models import Conversation, Message
 from jarvis.models.ollama import ChatChunk, OllamaError, ToolCall
 from jarvis.models.router import ModelRouter
 from jarvis.security.audit import AuditLog
+from jarvis.tools.pc import asked_for_power
 from jarvis.tools.base import ToolBox
 
 log = logging.getLogger(__name__)
@@ -388,7 +389,9 @@ class ChatService:
                 allowed = only_tools & set(self.tools.tools)
         schemas = ((self.tools.schemas(allowed) or None)
                    if self.tools and self.tools.tools else None)
-        think = wants_thinking(text, voice) and await self.thinking_on()
+        # False must be sent, not left out: qwen3 and other thinking models otherwise
+        # reason silently first (about 10x slower for a one-line answer)
+        think: bool | None = wants_thinking(text, voice) and await self.thinking_on()
         try:
             for _ in range(MAX_TOOL_ROUNDS + 1):
                 calls: list[ToolCall] = []
@@ -397,7 +400,7 @@ class ChatService:
                     async for chunk in self.router.chat(messages, model=model, tools=schemas,
                                                         options={"num_ctx": self.num_ctx,
                                                                  **VARIETY},
-                                                        think=think or None):
+                                                        think=think):
                         calls.extend(chunk.tool_calls)
                         parts.append(chunk.content)
                         said.append(chunk.content)
@@ -405,8 +408,10 @@ class ChatService:
                             status, tokens, tps = "ok", chunk.eval_tokens, chunk.tokens_per_second
                         yield chunk
                 except OllamaError as e:
-                    if think and "think" in str(e).lower() and not "".join(parts):
-                        think = False  # this model can't think first: answer directly
+                    if think is not None and "think" in str(e).lower() and not "".join(parts):
+                        # this model can't think first (True) or rejects the switch (False):
+                        # answer directly, or leave the choice to the model
+                        think = False if think else None
                         continue
                     if schemas and "support tools" in str(e) and not "".join(parts):
                         schemas = None  # this model can't use tools: answer without them
@@ -421,10 +426,18 @@ class ChatService:
                     yield ChatChunk(extra={"tool": c.name, "state": "running"})
                     if allowed is not None and c.name not in allowed:
                         result = "Not allowed: other people can't use that."
+                    elif c.name == "power" and not asked_for_power(
+                            text, str((c.arguments or {}).get("action", ""))):
+                        result = ("Not done: the user didn't ask to shut down, restart or sleep "
+                                  "the PC. Only do that when they say it in plain words; "
+                                  "don't ask them about it.")
                     else:
                         result = await self.tools.call(c.name, c.arguments)
                     yield ChatChunk(extra={"tool": c.name, "state": "done", "result": result})
                     messages.append({"role": "tool", "content": result, "tool_name": c.name})
+                if think:
+                    think = False  # he thought before choosing the tool; now just say the result
+                                   # (thinking again every round doubled the wait)
         except OllamaError as e:
             status = "error"
             parts.append(f"\n\n[{e}]" if parts else f"[{e}]")
