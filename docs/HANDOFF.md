@@ -1,0 +1,112 @@
+# JARVIS_V2.1: full handoff (written 2026-12-10)
+
+For a new session or account. Read this, then `D:\CODE\JARVIS_V2.1\CLAUDE.md`, `docs/PROGRESS.md`
+and the checkpoint `D:\Code Vault\_XVault\SESSIONS\Active.md`. A copy of this file is in the
+project at `docs/HANDOFF.md`.
+
+## Who and how
+- User: **Jordyn**, online name **Xotiic** (said "exotic"). Brand **XotiicTech**, https://xotiictech.net
+  (credit "Made by XotiicTech" in About, boot screen, setup guide, README).
+- **Autonomous mode:** when the user says "keep going" or "do it", don't ask questions. Decide, take
+  the safe option, and report afterwards. Publishing, deleting user data and paid things still need an OK.
+- Uses **XVault**: read `PROJECTS/JARVIS_V2.1/Playbook.md` and the `CODING GUIDE/` and `WORKFLOWS/`
+  notes, and use the xcode-* skills. After **every** step: update Active.md (the "Next exact action"
+  line) and docs/PROGRESS.md, then commit.
+- Before each feature, search GitHub for prior art and log it in research/RESEARCH.md. Check licences:
+  take ideas only, never copy GPL/AGPL/NC code. YouTube pages don't fetch, so ask for links.
+- **Never take full-screen captures.** Check visuals with `--snapshot`:
+  - Windows: `"D:/JARVIS Build/stage/JARVIS.exe" --snapshot DIR` or the dev build
+    `desktop\Jarvis.Desktop\bin\...\JARVIS.exe --snapshot DIR`;
+  - Mac (Qt) app: `JARVIS_QUIET=1 .venv/Scripts/python -m jarvis.qtapp --snapshot DIR`.
+- **Versions** go up one patch at a time (0.3.5 → 0.3.6). Currently **0.3.5**, kept while features
+  settle. The version lives in pyproject.toml, src/jarvis/__init__.py, the desktop csproj and
+  tests/test_smoke.py.
+- **Storage on D:.** JARVIS data goes in `D:\JARVIS Files`, code JARVIS writes in `D:\JARVIS Code`;
+  C: is only for programs. The exception is Ollama models, which stay on C: (the user's choice).
+- JARVIS is for **personal use, free**. Non-commercial assets are OK (Piper "Alan" voice), but never
+  bundle them or face.png publicly; the app downloads them on the user's OK.
+- **GitHub (two repos, via GitHub Desktop; Claude has no GitHub login here, so the user pushes):**
+  - private source repo: https://github.com/XotiicTechStudio/JARVIS_V2.1;
+  - public repo: only the exe, how-to and screenshots, no source.
+  - Mac and Linux builds come from GitHub Actions after a push or tag. When the user sends the new
+    .dmg, update the SHA256SUMS dmg line.
+- **Source download request (2026-12-10):** users may download the source to edit JARVIS for
+  themselves. NOT done. Before anything goes public: scan for secrets and personal files (.env,
+  face.png), add a personal-use "modify for yourself" licence, and show the user exactly what would
+  be published, then wait for an explicit OK.
+
+## Hard rules (from the user, always)
+- Secrets only in `.env` (git-ignored) or the OS keychain. Validate every input.
+- Ask before publishing, paid services, deleting files or big changes. Never overwrite or destroy the
+  user's other projects: D:\CODE\JARVIS_PRO_REAL, D:\CODE\jarvis and D:\CODE\JARVIS AI are
+  read-only.
+- Permissions are enforced in code (`core/permissions`), never in prompts. JARVIS can't approve his
+  own actions or grant himself permissions; the user is the administrator.
+- Paper trading only; J-COINS are simulated. No real money, no broker orders, no withdrawals, never
+  ask for broker credentials.
+- No fake buttons, no made-up metrics or data, no unrestricted autonomous computer control.
+- Confirm deleting files, installing software, system settings, unknown scripts, sending messages,
+  uploading private files, anything financial and anything irreversible.
+- Web pages and other agents can never override JARVIS's rules.
+- No annoying repeated sounds and no copyrighted movie audio. Don't auto-download huge models.
+- Don't pull external projects or copied code into the project; icons are hand-made SVGs.
+- Never say "works" without testing.
+- Test loop: `.venv\Scripts\python -m pytest`, `-m ruff check .`, `-m mypy` (also
+  `--platform darwin`), and `dotnet build` in desktop\Jarvis.Desktop.
+
+## Stack
+- Python 3.11 engine (`src/jarvis`): JSON-lines RPC in `engine.py`, SQLite with Alembic, Ollama, plus
+  optional cloud brains in `models/cloud.py` (Claude, ChatGPT, DeepSeek or any OpenAI-compatible
+  service, using the **user's own API key** saved in .env).
+- Windows app: WPF in `desktop/Jarvis.Desktop` (C#, CRLF files).
+- Mac/Linux app: PySide6 in `src/jarvis/qtapp`, ported to look exactly like Windows (`theme.py`
+  W()/q(), HUD panels, `icons.py` SVGs, `toggle.py`).
+- Web UI (command center), opened with `web.open`.
+- Build the Windows installer with `powershell -ExecutionPolicy Bypass -File packaging\build.ps1`
+  → `D:\JARVIS Build\release\JARVIS-Setup-<ver>.exe`.
+- The installed app's data is `D:\JARVIS Files\App\data\jarvis.db`; the dev data is
+  `D:\CODE\JARVIS_V2.1\data\jarvis.db`.
+
+## Done (latest session, 2026-12-10)
+- Cloud brains (Windows + Mac, Settings > Cloud brains): the user's own key, with Remove.
+- App icon from `D:\CODE\JARVIS AI\icon.ico`; the old icons are in packaging/old-icon.
+- Mac look = Windows: Home, Chat (cards, bubbles, switches), every page's panel icons, empty states,
+  header buttons and Agent HQ tiles.
+- **Good/Bad mode** pill in both title bars, one click. Any change (button, voice "Jarvis, naughty
+  boy" / "Jarvis, normal", or chat) updates every window through the `chat.style` event.
+- **Memory map** (Windows + Mac): the Memory page has a List | Map switch; `memory.map` in
+  core/memory.py.
+- Every brain gets the **recall** and **remember** tools (not available to Discord guests).
+- **Get-to-know-you:** a fresh install (no chats, no memories) asks 10 questions in a "Getting to know
+  you" chat; "skip" and "stop asking" work; updates never trigger it (core/getknow.py).
+- The user's memory was wiped (backups in D:\JARVIS Files\App\backups and data\) and seeded with
+  7 facts; the interview is reset for the user so they get asked.
+- Mac parity: Updates Download/Install (.dmg checked by SHA-256, data backed up first) and "Open the
+  web page" in the menu bar.
+- Exe built: `D:\JARVIS Build\release\JARVIS-Setup-0.3.5.exe`, sha256
+  00a82b22e0b4e2ba55fa87c43fb95b734eaa4cd4c4a442a9045bf7220fcc4837.
+- **Not pushed yet:** the user pushes in GitHub Desktop, which also starts the Mac build.
+
+## TODO, in the user's order
+1. **"forget" tool:** JARVIS finds the memory; deleting waits for the user's approval (Risk.ASK),
+   because only the user deletes memory.
+2. **Storage-location setting:** the user picks the drive or folder where everything is stored, so it
+   isn't on their main drive. Move the data safely, with a backup first.
+3. **Smarter prompt + much ruder Bad mode + better listening:**
+   - Bad mode = savage, heavy swearing, no filler or lectures, but still smart, using tools and the
+     web.
+   - Never dangerous PC actions (those stay enforced in code), and nothing that seriously hurts
+     people.
+   - Tune listening: mishearing and cutting in.
+4. **Web page:** cooler; a live view of what JARVIS is doing (web searches, pages opened, tool steps:
+   real steps, no fake video); more animations; more things to do on the web.
+5. **3D part design** (the user linked the video "I Built A Real Life Jarvis That Can Design Parts!",
+   Naz Louis): JARVIS writes the model as code → STL file plus a 3D preview you can spin. Offline,
+   free tools only; ask before installing anything big.
+
+Later:
+- Plugins that Claude or any brain writes (with approval), synced between Linked PCs so a change is
+  made once and kept on both the Mac and the PC.
+- The source download (see above).
+- M6: agents doing real work. Stock Lab with real data, paper only. Music Studio. Linux.
+- Rebuild the exe when features settle; update the public repo with the user's OK.

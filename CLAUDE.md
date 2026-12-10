@@ -3,6 +3,7 @@
 Made with XVault Code Builder (desktop app). It is **not** starting from zero: read these first.
 
 ## Read before building
+0. `docs/HANDOFF.md`: everything from earlier sessions (user, rules, what's done, TODO in order).
 1. `PROJECT_BRIEF.md`: what the user asked for.
 2. `docs/`: BRIEF, PLAN, ARCHITECTURE, ROADMAP, DECISIONS, PROGRESS, TEST_CHECKLIST.
 3. The coding vault: `PROJECTS/JARVIS_V2.1/Playbook.md`, the matching `CODING GUIDE/` note and `WORKFLOWS/`.
