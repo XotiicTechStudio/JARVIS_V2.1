@@ -23,15 +23,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, ubuntu-22.04]
+        os: [macos-15, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
       QT_QPA_PLATFORM: offscreen
       JARVIS_QUIET: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - name: System libraries (Linux)
@@ -56,11 +56,11 @@ jobs:
 
   build-mac:
     needs: test
-    runs-on: macos-14  # Apple Silicon (M1+). Intel Macs: build on macos-13 the same way.
+    runs-on: macos-15  # Apple Silicon (M1+); GitHub retired the macos-14 machines
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - name: Install
@@ -89,7 +89,7 @@ jobs:
           hdiutil create -volname "J.A.R.V.I.S." -srcfolder dmg -ov -format UDZO \
             "JARVIS-${VERSION}-macOS-arm64.dmg"
           shasum -a 256 JARVIS-*.dmg > SHA256SUMS-macOS.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: JARVIS-macOS
           path: |
@@ -101,8 +101,8 @@ jobs:
     runs-on: ubuntu-22.04  # built on an older system so it runs on newer ones too
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - name: Install
@@ -148,7 +148,7 @@ jobs:
           chmod +x appimagetool
           ARCH=x86_64 ./appimagetool $APPDIR "JARVIS-${VERSION}-Linux-x86_64.AppImage"
           sha256sum JARVIS-*.AppImage > SHA256SUMS-Linux.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: JARVIS-Linux
           path: |
