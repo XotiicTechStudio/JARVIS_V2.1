@@ -1,4 +1,4 @@
-"""Linked PCs: two real listeners on loopback (127.0.0.1 and 127.0.0.2, same port)."""
+"""Linked PCs: two real listeners on loopback (127.0.0.1, two ports: macOS has no 127.0.0.2)."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def loopback(ip: str) -> bool:
     return ip.startswith("127.")
 
 
-async def make(tmp: Path, name: str, ip: str, port: int, calls: list[Any]) -> L.Link:
+async def make(tmp: Path, name: str, port: int, other: int, calls: list[Any]) -> L.Link:
     async def on_call(peer: L.Peer, call: str, params: dict[str, Any]) -> Any:
         calls.append((peer.name, call, params))
         if call == "ask":
@@ -44,24 +44,24 @@ async def make(tmp: Path, name: str, ip: str, port: int, calls: list[Any]) -> L.
             raise L.LinkError("nope")
         return {"ok": True}
 
-    lk = L.Link(Prefs(), tmp / f"{name}.env", name, on_call, port=port, bind=lambda: ip,
-                allowed=loopback)
+    lk = L.Link(Prefs(), tmp / f"{name}.env", name, on_call, port=port,
+                bind=lambda: "127.0.0.1", allowed=loopback, peer_port=other)
     await lk.load()
     return lk
 
 
 async def test_pair_then_signed_calls_both_ways(tmp_path: Path) -> None:
-    port, got = free_port(), []
-    win = await make(tmp_path, "WIN", "127.0.0.1", port, got)
-    mac = await make(tmp_path, "MAC", "127.0.0.2", port, got)
+    port, port2, got = free_port(), free_port(), []
+    win = await make(tmp_path, "WIN", port, port2, got)
+    mac = await make(tmp_path, "MAC", port2, port, got)
     assert await win.start() and await mac.start()
     try:
         with pytest.raises(L.LinkError):  # Mac isn't showing a code
-            await win.pair("127.0.0.2", "ABCDEFGHJKMN")
+            await win.pair("127.0.0.1", "ABCDEFGHJKMN")
         code = mac.start_pairing()
         with pytest.raises(L.LinkError, match="Wrong code"):
-            await win.pair("127.0.0.2", "ABCDEFGHJKMN")
-        peer = await win.pair("127.0.0.2", code.lower()[:6] + "-" + code.lower()[6:])
+            await win.pair("127.0.0.1", "ABCDEFGHJKMN")
+        peer = await win.pair("127.0.0.1", code.lower()[:6] + "-" + code.lower()[6:])
         assert peer.name == "MAC" and mac.status()["pairing"] is None  # one use
         # the key is only in .env, never in prefs
         key = L.read_env(tmp_path / "WIN.env")[L.env_key(peer.id)]
@@ -74,7 +74,7 @@ async def test_pair_then_signed_calls_both_ways(tmp_path: Path) -> None:
             await mac.call(win.my_id, "hello", {"boom": 1})
 
         # after a restart the pairing is still there
-        again = await make(tmp_path, "WIN", "127.0.0.1", port, got)
+        again = await make(tmp_path, "WIN", port, port2, got)
         again.prefs = win.prefs
         await again.load()
         assert mac.my_id in again.peers
@@ -88,14 +88,14 @@ async def test_pair_then_signed_calls_both_ways(tmp_path: Path) -> None:
 
 
 async def test_forged_replayed_and_unknown_calls_are_refused(tmp_path: Path) -> None:
-    port, got = free_port(), []
-    win = await make(tmp_path, "WIN", "127.0.0.1", port, got)
-    mac = await make(tmp_path, "MAC", "127.0.0.2", port, got)
+    port, port2, got = free_port(), free_port(), []
+    win = await make(tmp_path, "WIN", port, port2, got)
+    mac = await make(tmp_path, "MAC", port2, port, got)
     await mac.start()
     try:
-        await win.pair("127.0.0.2", mac.start_pairing())
+        await win.pair("127.0.0.1", mac.start_pairing())
         key = win._keys[mac.my_id]
-        url = f"http://127.0.0.2:{port}/link/call"
+        url = f"http://127.0.0.1:{port2}/link/call"
 
         def signed(call: str, ts: float | None = None, nonce: str = "a" * 32,
                    k: bytes = key) -> tuple[bytes, dict[str, str]]:
@@ -123,17 +123,17 @@ async def test_forged_replayed_and_unknown_calls_are_refused(tmp_path: Path) -> 
 
 
 async def test_pairing_code_dies_after_five_wrong_tries(tmp_path: Path) -> None:
-    port = free_port()
-    win = await make(tmp_path, "WIN", "127.0.0.1", port, [])
-    mac = await make(tmp_path, "MAC", "127.0.0.2", port, [])
+    port, port2 = free_port(), free_port()
+    win = await make(tmp_path, "WIN", port, port2, [])
+    mac = await make(tmp_path, "MAC", port2, port, [])
     await mac.start()
     try:
         code = mac.start_pairing()
         for _ in range(L.CODE_TRIES):
             with pytest.raises(L.LinkError):
-                await win.pair("127.0.0.2", "ABCDEFGHJKMN")
+                await win.pair("127.0.0.1", "ABCDEFGHJKMN")
         with pytest.raises(L.LinkError, match="isn't showing"):
-            await win.pair("127.0.0.2", code)  # even the right code is dead now
+            await win.pair("127.0.0.1", code)  # even the right code is dead now
     finally:
         await mac.stop()
 

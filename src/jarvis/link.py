@@ -140,9 +140,11 @@ class Link:
 
     def __init__(self, prefs: Prefs, env_path: Path, name: str, on_call: Handler,
                  port: int = PORT, bind: Callable[[], str | None] = tailnet_ip,
-                 allowed: Callable[[str], bool] | None = None) -> None:
+                 allowed: Callable[[str], bool] | None = None,
+                 peer_port: int | None = None) -> None:
         self.prefs, self.env_path, self.name, self.on_call = prefs, env_path, name, on_call
         self.port, self.bind = port, bind
+        self.peer_port = peer_port or port  # other PCs listen on the same port (tests differ)
         self.allowed = allowed or (lambda ip: _in_tailnet(ip))
         self.my_id = ""
         self.peers: dict[str, Peer] = {}
@@ -327,7 +329,7 @@ class Link:
                 "proof": _mac(code.encode(), "pair", nb, self.my_id)}
         try:
             async with httpx.AsyncClient(timeout=15) as c:
-                r = await c.post(f"http://{_host(host)}:{self.port}/link/pair", json=body)
+                r = await c.post(f"http://{_host(host)}:{self.peer_port}/link/pair", json=body)
         except httpx.HTTPError:
             raise LinkError("Couldn't reach that PC. Is JARVIS open there with Linked PCs on, "
                             "and Tailscale signed in on both?") from None
@@ -365,7 +367,7 @@ class Link:
                    "Content-Type": "application/json"}
         try:
             async with httpx.AsyncClient(timeout=timeout) as c:
-                r = await c.post(f"http://{_host(peer.address)}:{self.port}/link/call",
+                r = await c.post(f"http://{_host(peer.address)}:{self.peer_port}/link/call",
                                  content=body, headers=headers)
         except httpx.HTTPError:
             raise LinkError(f"{peer.name} is offline (or JARVIS isn't open there).") from None

@@ -69,9 +69,6 @@ def fit_output(audio: np.ndarray, rate: int, device_rate: int) -> tuple[np.ndarr
     a Mac the voice is resampled to the speaker's own rate (CoreAudio's own conversion from
     22 kHz sounds rough on many outputs)."""
     audio = np.asarray(audio, dtype=np.float32)
-    peak = float(np.max(np.abs(audio))) if audio.size else 0.0
-    if peak > 0.97:
-        audio = audio * (0.97 / peak)
     if device_rate > 0 and device_rate != rate and sys.platform == "darwin" and audio.size:
         from math import gcd
 
@@ -83,8 +80,10 @@ def fit_output(audio: np.ndarray, rate: int, device_rate: int) -> tuple[np.ndarr
         except ImportError:
             t = np.arange(int(len(audio) * device_rate / rate)) * (rate / device_rate)
             audio = np.interp(t, np.arange(len(audio)), audio).astype(np.float32)
-        audio = np.clip(audio, -1, 1)
         rate = device_rate
+    peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+    if peak > 0.97:  # after resampling, which can overshoot a little
+        audio = (audio * (0.97 / peak)).astype(np.float32)
     return audio, rate
 
 
