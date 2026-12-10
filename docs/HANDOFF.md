@@ -87,6 +87,14 @@ project at `docs/HANDOFF.md`.
   00a82b22e0b4e2ba55fa87c43fb95b734eaa4cd4c4a442a9045bf7220fcc4837.
 - **Not pushed yet:** the user pushes in GitHub Desktop, which also starts the Mac build.
 
+## Done later on 2026-12-10
+- Mac CI test fix (update tests pinned to the Windows release).
+- **Live view:** web UI "Live" page (real tool steps, search result cards, the page text he reads,
+  REAL page screenshots via headless Edge/Chrome already installed: tools/pageshot.py, event
+  `live.shot`; web action buttons Research/Search/Read/Compare/News/Explain; timeline + counters).
+- **JARVIS Live pop-up** on the desktop (Windows Views/LivePopup.cs, Mac qtapp/livepop.py): bottom-right,
+  shows the step + live page picture, hides 8 s after he finishes, × hides it until restart.
+
 ## TODO, in the user's order
 1. **"forget" tool:** JARVIS finds the memory; deleting waits for the user's approval (Risk.ASK),
    because only the user deletes memory.
@@ -98,7 +106,9 @@ project at `docs/HANDOFF.md`.
    - Never dangerous PC actions (those stay enforced in code), and nothing that seriously hurts
      people.
    - Tune listening: mishearing and cutting in.
-4. **Web page:** cooler; a live view of what JARVIS is doing (web searches, pages opened, tool steps:
+4. (live view DONE, see above) **Web page, still to do:** a **project planner** like the video
+   (he plans a project: steps, parts, materials, timeline) and a "what he just did" overview;
+   more animations. Original ask: cooler; a live view of what JARVIS is doing (web searches, pages opened, tool steps:
    real steps, no fake video); more animations; more things to do on the web.
 5. **3D part design** (the user linked the video "I Built A Real Life Jarvis That Can Design Parts!",
    Naz Louis): JARVIS writes the model as code → STL file plus a 3D preview you can spin. Offline,
