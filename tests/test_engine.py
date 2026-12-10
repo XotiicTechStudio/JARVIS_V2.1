@@ -562,3 +562,17 @@ async def test_handoff_sends_the_chat_to_the_linked_pc(services, tmp_path, monke
     empty = await e.s.chat.new_conversation()
     with pytest.raises(BadRequest):
         await e.link_handoff({"id": "0123456789abcdef", "conversation_id": empty})
+
+
+async def test_mode_switch_by_voice_or_chat_updates_every_window(services):
+    """Good/Bad mode changed any way (here: as if said by voice) is announced at once."""
+    from jarvis.core.actors import USER
+
+    e, out = make(services)
+    await services.chat.set_style(USER, "unfiltered", True)
+    evs = [m for m in lines(out) if m.get("event") == "chat.style"]
+    assert evs and evs[-1]["data"] == {"name": "unfiltered", "on": True}
+    assert any(m.get("event") == "changed" and m["data"]["method"] == "chat.set_style"
+               for m in lines(out))
+    await e.close()
+    await services.chat.set_style(USER, "unfiltered", False)  # closed engine: no crash

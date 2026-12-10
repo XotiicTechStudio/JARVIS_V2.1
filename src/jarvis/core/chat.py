@@ -12,7 +12,7 @@ import dataclasses
 import logging
 import re
 import unicodedata
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -354,6 +354,8 @@ class ChatService:
                  num_ctx: int = 8192, memory: MemoryService | None = None,
                  tools: ToolBox | None = None, people: Any = None) -> None:
         self.db, self.router, self.audit = db, router, audit
+        # told when the mode changes (by a switch, voice or chat), so every window updates
+        self.style_listeners: list[Callable[[str, bool], None]] = []
         self.people = people  # PeopleService: who JARVIS knows (call introductions)
         self.tools = tools
         self.memory = memory
@@ -419,6 +421,11 @@ class ChatService:
             raise NotAllowed(f"only the user can change {name} mode")
         await self.router.prefs.set(STYLES[name], bool(on))
         await self.audit.record(actor, f"chat.set_{name}", "ok", {"on": bool(on)})
+        for listener in list(self.style_listeners):
+            try:
+                listener(name, bool(on))
+            except Exception:  # a window that's gone must not break the switch
+                log.exception("style listener failed")
 
     async def set_unfiltered(self, actor: Actor, on: bool) -> None:
         await self.set_style(actor, "unfiltered", on)

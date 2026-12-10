@@ -46,8 +46,7 @@ def main(argv: list[str] | None = None) -> int:
         """His picture hologram (the same one the Windows app uses), if the user made one."""
         if err or not isinstance(info, dict):
             return
-        for view in (win.pages["home"].holo, dock.holo):  # type: ignore[attr-defined]
-            view.set_photo(info)
+        dock.holo.set_photo(info)  # Home shows his reactor, the dock his face (as on Windows)
 
     bridge.ready.connect(lambda: bridge.call("avatar.info", done=got_face))
 

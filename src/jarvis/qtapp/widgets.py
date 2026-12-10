@@ -279,3 +279,38 @@ class HoloView(QWidget):
     def mouseReleaseEvent(self, e: QMouseEvent) -> None:  # noqa: N802
         if e.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
+
+
+def empty_state(icon: str, title: str, text: str) -> QWidget:
+    """The Windows "honest empty state": a glowing ring with an icon, a title and a line."""
+    from jarvis.qtapp import icons
+    from jarvis.qtapp.theme import W_ACCENT, q
+
+    w = QWidget()
+    w.setMaximumWidth(420)
+    lay = QVBoxLayout(w)
+    lay.setContentsMargins(10, 18, 10, 18)
+    lay.setSpacing(0)
+    ring = QLabel()
+    ring.setFixedSize(74, 74)
+    ring.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    ring.setPixmap(icons.pixmap(icon, W_ACCENT.name(), 30))
+    ring.setStyleSheet(f"background: {q('#401F6FE0')}; border: 1.5px solid {q('#E02677E8')}; "
+                       "border-radius: 37px;")
+    glow(ring, 10, 115)
+    lay.addWidget(ring, 0, Qt.AlignmentFlag.AlignHCenter)
+    t = label(title, "panel", wrap=False)
+    t.setStyleSheet("font-size: 16px;")
+    t.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    lay.addSpacing(12)
+    lay.addWidget(t)
+    s = label(text, muted=True)
+    s.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    lay.addSpacing(4)
+    lay.addWidget(s)
+    outer = QWidget()
+    o = QHBoxLayout(outer)
+    o.addStretch(1)
+    o.addWidget(w)
+    o.addStretch(1)
+    return outer

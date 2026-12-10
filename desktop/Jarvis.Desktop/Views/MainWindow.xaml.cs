@@ -1,3 +1,4 @@
+using Jarvis.Desktop.Services;
 using Jarvis.Desktop.Controls;
 using System.Windows;
 using System.Windows.Controls;
@@ -42,6 +43,14 @@ public partial class MainWindow : Window
         App.Engine.Exited += _ => SetOnline(false, "Engine stopped");
         Shell.OnlineChanged += SetOnline;
         Closed += (_, _) => Shell.OnlineChanged -= SetOnline;
+        SetMode(false);
+        App.Engine.EventReceived += OnModeEvent;
+        Closed += (_, _) => App.Engine.EventReceived -= OnModeEvent;
+        Loaded += async (_, _) =>
+        {
+            try { SetMode((await App.Engine.Call("chat.styles"))?["unfiltered"]?.GetValue<bool>() == true); }
+            catch (EngineException) { }
+        };
         Navigate("home");
     }
 
@@ -76,6 +85,35 @@ public partial class MainWindow : Window
         OnlineDot.Fill = brush;
         OnlineText.Foreground = brush;
         OnlineText.Text = text;
+    }
+
+    // ---- Good / Bad mode: one click here, or by voice; every window follows at once ----------
+    private bool _bad;
+
+    private void SetMode(bool bad)
+    {
+        _bad = bad;
+        var color = bad ? Color.FromRgb(0xFF, 0x5A, 0x6E) : Color.FromRgb(0x2E, 0xE0, 0x8A);
+        var brush = new SolidColorBrush(color);
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new TextBlock { Text = bad ? "\uE7BA" : "\uE76E", FontFamily = (FontFamily)FindResource("Icons"), FontSize = 12, Foreground = brush, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+        row.Children.Add(new TextBlock { Text = bad ? "Bad mode" : "Good mode", FontWeight = FontWeights.SemiBold, Foreground = brush, VerticalAlignment = VerticalAlignment.Center });
+        ModeBtn.Content = row;
+        ModeBtn.BorderBrush = brush;
+    }
+
+    private async void ToggleMode(object sender, RoutedEventArgs e)
+    {
+        var bad = !_bad;
+        SetMode(bad);
+        try { SetMode((await App.Engine.Call("chat.set_style", new { name = "unfiltered", on = bad }))?["unfiltered"]?.GetValue<bool>() == true); }
+        catch (EngineException ex) { SetMode(!bad); MessageBox.Show(ex.Message, "J.A.R.V.I.S."); }
+    }
+
+    private void OnModeEvent(string name, System.Text.Json.Nodes.JsonNode? data)
+    {
+        if (name == "chat.style" && data?["name"]?.ToString() == "unfiltered")
+            Dispatcher.Invoke(() => SetMode(data["on"]?.GetValue<bool>() == true));
     }
 
     private void Minimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;

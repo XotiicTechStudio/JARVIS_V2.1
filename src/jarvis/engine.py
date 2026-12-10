@@ -267,6 +267,7 @@ class Engine:
         from jarvis.system.gamemode import GameWatch
 
         self.game = GameWatch(self._on_game)
+        services.chat.style_listeners.append(self._on_style)
         bus = services.bus
         self._unsub = [
             bus.subscribe(MetricsUpdated, self._on_metrics),
@@ -303,6 +304,11 @@ class Engine:
                 key = f"{data.get('kind')}_{data.get('step')}"
                 self._discord_counts[key] = self._discord_counts.get(key, 0) + 1
         self.emit({"event": name, "data": to_json(data)})
+
+    def _on_style(self, name: str, on: bool) -> None:
+        """Good/Bad mode changed (button, voice or chat): every window shows it at once."""
+        self.event("chat.style", {"name": name, "on": on})
+        self.changed("chat.set_style")
 
     def changed(self, method: str) -> None:
         self.event("changed", {"area": method.split(".")[0], "method": method})
@@ -1696,6 +1702,8 @@ class Engine:
         return str(self._web.origin)
 
     async def close(self) -> None:
+        with contextlib.suppress(ValueError):
+            self.s.chat.style_listeners.remove(self._on_style)
         web, self._web = self._web, None
         if web is not None and not getattr(web, "_owns_engine", False):  # opened from the app
             with contextlib.suppress(Exception):

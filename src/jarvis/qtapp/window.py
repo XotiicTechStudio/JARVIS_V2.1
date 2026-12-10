@@ -144,6 +144,14 @@ class TitleBar(QWidget):
         brand.setStyleSheet("font-size: 17px; font-weight: 600; color: white;")
         lay.addWidget(brand)
         lay.addStretch(1)
+        self.mode_btn = QPushButton("Good mode")
+        self.mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mode_btn.setToolTip("Click to switch. Bad mode = frank talk and cussing. It never "
+                                 "changes what JARVIS is allowed to do. (Or say \"Jarvis, naughty "
+                                 "boy\" / \"Jarvis, normal\".)")
+        self.set_mode(False)
+        lay.addWidget(self.mode_btn)
+        lay.addSpacing(16)
         self.dot = QLabel()
         self.dot.setFixedSize(9, 9)
         lay.addWidget(self.dot)
@@ -163,6 +171,17 @@ class TitleBar(QWidget):
         lay.addWidget(self.max_btn)
         lay.addWidget(self._caption("close", "Close", win.close, close=True))
         self.set_online(None, "Starting…")
+
+    def set_mode(self, bad: bool) -> None:
+        """The Good/Bad mode pill: green when good, red when bad."""
+        self.bad = bad
+        col = "#FF5A6E" if bad else "#2EE08A"
+        self.mode_btn.setText("Bad mode" if bad else "Good mode")
+        self.mode_btn.setIcon(icons.qicon("warn" if bad else "face", col, size=13))
+        self.mode_btn.setStyleSheet(
+            f"QPushButton {{ color: {col}; border: 1px solid {col}; border-radius: 12px; "
+            f"padding: 3px 12px; background: rgba(0, 0, 0, 90); font-weight: 600; }} "
+            f"QPushButton:hover {{ background: rgba(255, 255, 255, 25); }}")
 
     def _caption(self, icon: str, tip: str, fn: Any = None, close: bool = False) -> QPushButton:
         b = QPushButton()
@@ -265,6 +284,7 @@ class MainWindow(QWidget):
         self._toast_t = QTimer(self)
         self._toast_t.setSingleShot(True)
         self._toast_t.timeout.connect(self._toast.hide)
+        self.title.mode_btn.clicked.connect(self._toggle_mode)
         bridge.ready.connect(self._ready)
         bridge.failed.connect(lambda m: self._online(False, "Couldn't start: " + m))
         bridge.got.connect(self._event)
@@ -290,13 +310,28 @@ class MainWindow(QWidget):
     def _online(self, ok: bool, text: str) -> None:
         self.title.set_online(ok, text)
 
+    def _toggle_mode(self) -> None:
+        bad = not self.title.bad
+        self.title.set_mode(bad)  # at once; the engine's answer confirms it
+        self.bridge.call("chat.set_style", {"name": "unfiltered", "on": bad},
+                         done=lambda r, e: self._styles(r, e))
+
+    def _styles(self, r: Any, e: str | None) -> None:
+        if e:
+            self.toast(e)
+        if isinstance(r, dict):
+            self.title.set_mode(bool(r.get("unfiltered")))
+
     def _ready(self) -> None:
+        self.bridge.call("chat.styles", done=self._styles)
         self._online(True, "Online")
         page = self.stack.currentWidget()
         if isinstance(page, Page):
             page.shown()
 
     def _event(self, name: str, d: Any) -> None:
+        if name == "chat.style" and isinstance(d, dict) and d.get("name") == "unfiltered":
+            self.title.set_mode(bool(d.get("on")))
         if name == "approval.needed" and isinstance(d, dict):
             self.toast("Needs your OK: " + str(d.get("summary", "")))
 

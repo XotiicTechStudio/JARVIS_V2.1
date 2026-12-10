@@ -32,7 +32,6 @@ from jarvis.qtapp.bridge import EngineBridge
 from jarvis.qtapp.pages import (
     STATE_TEXT,
     ApprovalsPage,
-    ChatPage,
     MemoryPage,
     Page,
     button,
@@ -861,6 +860,7 @@ class SettingsPage(Page):
             restart_app()
 
 
+from jarvis.qtapp.chat import ChatPage  # noqa: E402
 from jarvis.qtapp.home import HomePage  # noqa: E402 (home imports pages)
 
 PAGES: list[tuple[str, str, type[Page]]] = [
