@@ -445,3 +445,12 @@
 - App icon: the user's icon (D:\CODE\JARVIS AI\icon.ico) for the exe, installer, Mac .icns and
   Linux png (packaging/make_icon_from_file.py); old icons in packaging/old-icon.
 - Next: the other Mac pages (Chat cards and bubbles, Settings, ...), then the memory map.
+
+## 2026-12-10: Chat, mode switch, memory map, get-to-know-you
+- Mac Chat like Windows (cards, bubbles, switches). Good/Bad mode pill in both title bars; a mode change by button, voice or chat updates every window (event `chat.style`).
+- Mac pages: panel icons, round-icon empty states, header buttons, Agent HQ stat tiles.
+- Memory map (Windows + Mac): List | Map on the Memory page; topics from shared words/names (`memory.map`).
+- Every brain (local or cloud) gets `recall` and `remember` tools (not for guests).
+- Fresh install (no chats, no memories): JARVIS asks 10 get-to-know-you questions in a "Getting to know you" chat; "skip" / "stop asking" work; updates never trigger it.
+- User's memory wiped (backups in D:\JARVIS Files\App\backups and data\) and seeded with 7 facts; the interview is reset for the user.
+- NEXT: "forget" tool (asks approval), storage-location setting (user asked: choose where everything is stored), smarter prompt + stronger Bad mode + better listening, web UI live view, 3D parts.
