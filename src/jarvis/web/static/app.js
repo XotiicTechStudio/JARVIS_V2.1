@@ -382,10 +382,12 @@ $("mem-add").addEventListener("submit", async (e) => {
   try { await call("memory.add", { text }); $("mem-text").value = ""; loadMemory(); } catch (err) { toast(err.message); }
 });
 
-// ---------------------------------------------------------------- discord
+// ---------------------------------------------------------------- discord (the bot's control panel)
 const feed = [];
+let feedKind = "all";
 on("discord.activity", (d) => { feed.push(d); if (feed.length > 300) feed.shift(); if (page === "discord") drawFeed(); });
-on("discord.bot", () => { if (page === "discord") loadDiscordStatus(); });
+on("discord.bot", (s) => { if (page === "discord") showBot(s); });
+on("changed", (d) => { if (page === "discord" && d && d.method === "chat.set_style") loadMode(); });
 
 async function loadDiscord() {
   try {
@@ -394,6 +396,7 @@ async function loadDiscord() {
     drawFeed(r.counts || {});
   } catch (e) { toast(e.message); }
   loadDiscordStatus();
+  loadMode();
 }
 const counts = {};
 function drawFeed(c) {
@@ -401,34 +404,122 @@ function drawFeed(c) {
   const ul = $("discord-feed"); ul.textContent = "";
   const lastThinking = {};
   feed.forEach((i) => { lastThinking[i.kind] = i; });
-  if (!feed.length) ul.appendChild(el("li", "muted", "Nothing yet. When someone talks to the bot, it shows up here."));
-  for (const i of [...feed].reverse().slice(0, 150)) {
+  const shown = [...feed].reverse().filter((i) => feedKind === "all" || i.kind === feedKind).slice(0, 150);
+  if (!shown.length) ul.appendChild(el("li", "empty muted", "Nothing yet. When someone talks to the bot, it shows up here."));
+  for (const i of shown) {
     if (i.step === "thinking" && lastThinking[i.kind] !== i) continue;
-    const li = el("li", i.step || "");
-    const when = new Date((i.ts || 0) * 1000).toLocaleTimeString();
-    li.appendChild(el("span", "tag", { text: "TEXT", friend: "AI FRIEND", call: "CALL" }[i.kind] || i.kind));
-    li.appendChild(el("b", "", i.who || ""));
-    li.appendChild(el("span", "muted", `  ${i.where || ""}  ${when}`));
+    const li = el("li", (i.step || "") + " k-" + (i.kind || ""));
+    const when = new Date((i.ts || 0) * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const head = el("div", "feed-head");
+    head.append(el("span", "tag", { text: "TEXT", friend: "AI FRIEND", call: "CALL" }[i.kind] || i.kind),
+      el("b", "", i.who || ""), el("span", "muted", i.where || ""), el("time", "muted", when));
+    li.appendChild(head);
     if (i.step === "thinking") li.appendChild(el("div", "thinking", "thinking…"));
     else if (i.text) li.appendChild(el("div", "text", i.text));
     ul.appendChild(li);
   }
+  drawCounts();
 }
+document.querySelectorAll("#feed-filter button").forEach((b) => b.addEventListener("click", () => {
+  feedKind = b.dataset.kind;
+  document.querySelectorAll("#feed-filter button").forEach((x) => x.classList.toggle("active", x === b));
+  drawFeed();
+}));
+
+let botState = {};
+function drawCounts() {
+  const n = (k) => counts[k] || 0;
+  const tiles = [["Text chats", `${n("text_in")} in · ${n("text_out")} out`],
+    ["Voice call", `${n("call_in")} in · ${n("call_out")} out`],
+    ["AI friend", `${n("friend_in")} in · ${n("friend_out")} out`],
+    ["People in call", String((botState.people || []).length)]];
+  const box = $("discord-stats"); box.textContent = "";
+  for (const [k, v] of tiles) { const t = el("div", "stat"); t.append(el("span", "", k), el("b", "", v)); box.appendChild(t); }
+}
+
 async function loadDiscordStatus() {
-  try {
-    const s = await call("discord.status");
-    const st = { "in-call": "In a call", online: "Online", connecting: "Connecting", error: "Problem" }[s.state] || "Off";
-    const n = (k) => counts[k] || 0;
-    const tiles = [["Bot", st], ["Voice call", (s.channel || "").split(" / ").pop() || "Not in a call"],
-      ["Text", `${n("text_in")} / ${n("text_out")}`], ["AI friend", `${n("friend_in")} / ${n("friend_out")}`],
-      ["Call requests", `${n("call_in")} / ${n("call_out")}`]];
-    const box = $("discord-stats"); box.textContent = "";
-    for (const [k, v] of tiles) { const t = el("div", "stat"); t.append(el("span", "", k), el("b", "", v)); box.appendChild(t); }
-    const people = (s.people || []).join(", ");
-    $("discord-detail").textContent = s.state === "error" ? "Problem: " + (s.error || "") :
-      [s.bot, people && "In the call: " + people, s.friend ? "AI friend: " + s.friend.name : "No AI friend set"].filter(Boolean).join("  ·  ");
-  } catch (e) { toast(e.message); }
+  try { showBot(await call("discord.status")); } catch (e) { toast(e.message); }
 }
+function showBot(s) {
+  if (!s || typeof s !== "object") return;
+  botState = { ...botState, ...s };
+  s = botState;
+  const names = { "in-call": "In a call", online: "Online", connecting: "Connecting…", error: "Problem" };
+  $("bot-state").textContent = names[s.state] || (s.configured ? "Off" : "Not set up");
+  $("bot-orb").className = "bot-orb " + ({ "in-call": "call", online: "on", connecting: "wait", error: "bad" }[s.state] || "off");
+  $("bot-line").textContent = s.state === "error" ? (s.error || "Something went wrong") :
+    s.state === "in-call" ? `${s.bot} · ${s.channel}` :
+    s.state === "online" ? `${s.bot} · joins when you join a voice channel` :
+    s.configured ? "Starting, or stopped. Save the setup again to restart it." : "Add the bot token below to switch it on.";
+  const live = s.state === "online" || s.state === "in-call";
+  $("d-join").disabled = !live || s.state === "in-call";
+  $("d-leave").disabled = s.state !== "in-call";
+  $("d-stop").disabled = s.state !== "in-call";
+  $("d-test").checked = !!s.test_mode;
+  if (document.activeElement !== $("d-owner")) $("d-owner").value = s.owner_id || "";
+  if (s.friend && document.activeElement !== $("d-friend-id")) { $("d-friend-id").value = s.friend.id || ""; $("d-friend-name").value = s.friend.name || ""; }
+  $("d-friend-note").textContent = s.friend_chat ? "Chatting with your AI friend right now." :
+    s.friend ? `Saved: ${s.friend.name}. Use /jarvis-friend in Discord to start them talking.` : "Then use /jarvis-friend in Discord to start them talking.";
+  const ppl = $("d-people"); ppl.textContent = "";
+  if (s.state !== "in-call") ppl.appendChild(el("li", "muted", "Not in a call."));
+  else if (!(s.people || []).length) ppl.appendChild(el("li", "muted", "Nobody else here yet."));
+  for (const p of s.people || []) ppl.appendChild(el("li", "chip", p));
+  const heard = $("d-heard"); heard.textContent = "";
+  const h = (s.heard || []).slice(-6).reverse();
+  if (!h.length) heard.appendChild(el("li", "muted", "Nothing heard in this call."));
+  for (const line of h) heard.appendChild(el("li", "", line));
+  drawCounts();
+}
+async function botDo(method, params = {}, ok = "") {
+  try { showBot(await call(method, params)); if (ok) toast(ok); } catch (e) { toast(e.message); }
+}
+$("d-join").addEventListener("click", () => botDo("discord.join", {}, "Joining your call…"));
+$("d-leave").addEventListener("click", () => botDo("discord.leave", {}, "Left the call. Nothing from it is kept."));
+$("d-stop").addEventListener("click", () => botDo("discord.stop"));
+$("d-test").addEventListener("change", (e) => botDo("discord.test_mode", { on: e.target.checked }));
+
+async function loadMode() {
+  try { showMode((await call("discord.mode")).mode); } catch { /* engine offline */ }
+}
+function showMode(mode) {
+  document.querySelectorAll("#d-mode button").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+}
+document.querySelectorAll("#d-mode button").forEach((b) => b.addEventListener("click", async () => {
+  try { const r = await call("discord.mode", { mode: b.dataset.mode }); showMode(r.mode); toast(r.message); } catch (e) { toast(e.message); }
+}));
+
+$("d-setup").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const token = $("d-token").value.trim(), owner = $("d-owner").value.trim();
+  if (!token && !owner) { toast("Type the bot token or your user ID first."); return; }
+  if (owner && !/^\d{15,21}$/.test(owner)) { toast("Your Discord user ID is a 15-21 digit number."); return; }
+  $("d-setup-note").textContent = "Saving…";
+  try {
+    showBot(await call("discord.configure", { token, owner_id: owner }));
+    $("d-token").value = "";
+    $("d-setup-note").textContent = "Saved. The bot is restarting.";
+  } catch (err) { $("d-setup-note").textContent = "Not saved: " + err.message; }
+});
+$("d-remove").addEventListener("click", async () => {
+  if (!confirm("Remove the bot token and your user ID from JARVIS? The bot goes offline.")) return;
+  try { showBot(await call("discord.configure", { clear: true })); toast("Bot removed."); } catch (e) { toast(e.message); }
+});
+$("d-friend").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = $("d-friend-id").value.trim();
+  if (!/^\d{15,21}$/.test(id)) { toast("The bot's ID is a 15-21 digit number (right-click it → Copy User ID)."); return; }
+  try { const r = await call("discord.friend", { id, name: $("d-friend-name").value.trim() }); showBot({ friend: r.friend }); toast("AI friend saved."); }
+  catch (err) { toast(err.message); }
+});
+$("d-friend-clear").addEventListener("click", async () => {
+  try { await call("discord.friend", { id: "" }); $("d-friend-id").value = ""; $("d-friend-name").value = ""; botState.friend = null; showBot({}); toast("AI friend cleared."); }
+  catch (e) { toast(e.message); }
+});
+$("d-forget").addEventListener("click", async () => {
+  if (!confirm("Delete everything from Discord now: calls, what the bot heard and all text chats? This can't be undone.")) return;
+  try { const r = await call("discord.forget"); feed.length = 0; Object.keys(counts).forEach((k) => delete counts[k]); drawFeed(); toast(r.message); }
+  catch (e) { toast(e.message); }
+});
 
 // ---------------------------------------------------------------- assistant (persona)
 let personaData = null;
