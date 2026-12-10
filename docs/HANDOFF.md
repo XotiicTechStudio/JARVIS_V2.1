@@ -95,6 +95,14 @@ project at `docs/HANDOFF.md`.
 - **JARVIS Live pop-up** on the desktop (Windows Views/LivePopup.cs, Mac qtapp/livepop.py): bottom-right,
   shows the step + live page picture, hides 8 s after he finishes, × hides it until restart.
 
+- **Live player** (web Live page): every step is a scene (search typed into a search bar, results,
+  real page screenshots 1280x2600 scrolling like video with cursor + REC clock), filmstrip to
+  replay every step, "Follow live". Desktop pop-ups scroll the page too. Checked in the browser.
+- **Project planner:** core/projects.py, `plan_project` tool (any brain), engine projects.list/plan/
+  tick/delete, web Projects page (cards with progress rings, checklist, parts table, tools, risks,
+  hours, "Start here"). Plans saved as JSON in <files_dir>/Projects. Not yet in the Windows/Mac
+  apps (web page only) and not yet run with a real brain end to end.
+
 ## TODO, in the user's order
 1. **"forget" tool:** JARVIS finds the memory; deleting waits for the user's approval (Risk.ASK),
    because only the user deletes memory.
