@@ -81,3 +81,37 @@ def test_picture_face_mesh_turns_and_opens_its_jaw(tmp_path) -> None:
     for i in range(200):
         pose = hm.update(0.03, i * 0.03, 1.0, 0.0, 0.0, False, None)
     assert hm.mood == "focused" and abs(pose.yaw) < 1
+
+
+def test_mac_app_has_every_windows_page_and_themes(qtbot) -> None:
+    from PySide6.QtGui import QColor
+
+    from jarvis.qtapp import theme
+    from jarvis.qtapp.extras import OverviewWidget, SetupWindow, Tray
+
+    b = EngineBridge()
+    win = MainWindow(b)
+    qtbot.addWidget(win)
+    windows_menu = ["home", "chat", "approvals", "agents", "tasks", "research", "discord",
+                    "automations", "system", "files", "memory", "activity", "settings",
+                    "updates"]
+    assert all(k in win.pages for k in windows_menu)
+    setup = SetupWindow(b)
+    qtbot.addWidget(setup)
+    for i in range(4):
+        setup.go(i)
+        assert not setup.grab().isNull()
+    ov = OverviewWidget(b)
+    qtbot.addWidget(ov)
+    b.got.emit("metrics", {"cpu": 12.4, "ram": 50})
+    assert ov.stats["cpu"].value.text() == "12%"
+    Tray(b, {k: (lambda *a: None) for k in ("open", "dock", "overview", "page", "setup")})
+    # themes turn crimson into the chosen colour; crimson stays itself
+    old = (theme.THEME, theme.HUE, theme.SAT, theme.BGSAT)
+    try:
+        theme.THEME, theme.HUE, theme.SAT, theme.BGSAT = "arc", 205.0, 1.0, 1.0
+        blue = theme.T(QColor(232, 16, 44))
+        assert 195 <= blue.hsvHue() <= 215
+    finally:
+        theme.THEME, theme.HUE, theme.SAT, theme.BGSAT = old
+    assert theme.T(QColor(232, 16, 44)) == QColor(232, 16, 44)

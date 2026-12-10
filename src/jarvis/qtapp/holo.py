@@ -23,7 +23,10 @@ from PySide6.QtGui import (
     QRadialGradient,
 )
 
-RED = (232, 16, 44)
+from jarvis.qtapp.theme import rgb
+
+_R = rgb(232, 16, 44)
+RED = (_R.red(), _R.green(), _R.blue())
 _RNG = random.Random()  # noqa: S311 (blinks and sparkle, not security)
 
 
@@ -68,7 +71,7 @@ def _rgba(a: float, power: float, light: float = 0.0) -> QColor:
     r = int(232 + 23 * light)
     g = int(16 + 170 * light)
     b = int(44 + 160 * light)
-    return QColor(r, g, b, int(255 * max(0.0, min(1.0, a * power))))
+    return rgb(r, g, b, int(255 * max(0.0, min(1.0, a * power))))
 
 
 # ---------------------------------------------------------------------------- reactor
@@ -162,7 +165,7 @@ def draw_reactor(p: QPainter, cx: float, cy: float, size: float, R: Life,
     cr = (54 + R.level * 10) * s
     core = QRadialGradient(c, c, cr)
     core.setColorAt(0, QColor(255, 255, 255, 255))
-    core.setColorAt(0.3, QColor(255, 190, 200, int(255 * 0.9 * pulse)))
+    core.setColorAt(0.3, rgb(255, 190, 200, int(255 * 0.9 * pulse)))
     core.setColorAt(0.6, col(0.75 * pulse))
     core.setColorAt(1, QColor(*RED, 0))
     p.setPen(Qt.PenStyle.NoPen)

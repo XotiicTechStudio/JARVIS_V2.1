@@ -3,8 +3,71 @@ frames with bracket corners, a framed side menu, bright red selected tab, glowin
 
 from __future__ import annotations
 
+import re
+
+from PySide6.QtCore import QSettings
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QApplication
+
+# Colour templates (same as the Windows app's Appearance): key, name, hue, intensity, background
+TEMPLATES = [("crimson", "Crimson", 352, 1.0, 1.0), ("arc", "Arc Blue", 205, 1.0, 1.0),
+             ("emerald", "Emerald", 148, 0.95, 0.6), ("gold", "Gold", 40, 1.0, 0.5),
+             ("violet", "Violet", 278, 1.0, 0.8), ("ember", "Ember", 18, 1.1, 0.6),
+             ("stealth", "Stealth", 205, 0.12, 0.3)]
+BASE_HUE = 352  # the app is drawn in crimson; other themes turn every colour from there
+
+
+def settings() -> QSettings:
+    return QSettings("XotiicTech", "JARVIS")
+
+
+def _load() -> tuple[str, float, float, float]:
+    key = str(settings().value("theme", "crimson"))
+    for k, _n, hue, sat, bg in TEMPLATES:
+        if k == key:
+            return k, float(hue), float(sat), float(bg)
+    return "crimson", 352.0, 1.0, 1.0
+
+
+THEME, HUE, SAT, BGSAT = _load()
+
+
+def T(c: QColor) -> QColor:
+    """A crimson colour in the chosen theme (crimson = unchanged)."""
+    if THEME == "crimson":
+        return QColor(c)
+    h, s, v, a = c.hsvHueF(), c.hsvSaturationF(), c.valueF(), c.alphaF()
+    h = (max(0.0, h) * 360 - BASE_HUE + HUE) % 360
+    s = min(1.0, s * (BGSAT if v < 0.3 else SAT))
+    return QColor.fromHsvF(h / 360, s, v, a)
+
+
+def rgb(r: int, g: int, b: int, a: int = 255) -> QColor:
+    return T(QColor(r, g, b, max(0, min(255, a))))
+
+
+def _qss(text: str) -> str:
+    """Every colour in a style sheet, turned into the chosen theme."""
+    if THEME == "crimson":
+        return text
+
+    def hexc(m: re.Match[str]) -> str:
+        return T(QColor(m.group(0))).name()
+
+    def rgba(m: re.Match[str]) -> str:
+        r, g, b, a = (int(x) for x in m.groups())
+        c = T(QColor(r, g, b))
+        return f"rgba({c.red()}, {c.green()}, {c.blue()}, {a})"
+
+    text = re.sub(r"#[0-9a-fA-F]{6}\b", hexc, text)
+    return re.sub(r"rgba\((\d+), (\d+), (\d+), (\d+)\)", rgba, text)
+
+
+def set_theme(key: str) -> None:
+    """Saves the theme; it loads when JARVIS restarts (like the Windows app)."""
+    if key in {k for k, *_ in TEMPLATES}:
+        settings().setValue("theme", key)
+
 
 BG = QColor(18, 4, 8)
 PANEL_TOP = QColor(48, 8, 15, 200)
@@ -58,6 +121,11 @@ QCheckBox::indicator {{ width: 16px; height: 16px; border: 1px solid #ff6b7e;
 QCheckBox::indicator:checked {{ background: #ff2442; }}
 QToolTip {{ background: #1a0509; color: {TEXT}; border: 1px solid #ff6b7e; }}
 """
+
+BG, PANEL_TOP, PANEL_BOTTOM, FRAME, GLOW, BRACKET = (T(c) for c in (BG, PANEL_TOP, PANEL_BOTTOM,
+                                                                     FRAME, GLOW, BRACKET))
+TEXT, TEXT2, MUTED, ACCENT = (T(QColor(c)).name() for c in (TEXT, TEXT2, MUTED, ACCENT))
+QSS = _qss(QSS)
 
 
 def apply(app: QApplication) -> None:

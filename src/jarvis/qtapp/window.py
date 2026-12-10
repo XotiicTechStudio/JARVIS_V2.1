@@ -7,7 +7,6 @@ from typing import Any
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QBrush,
-    QColor,
     QLinearGradient,
     QMouseEvent,
     QPainter,
@@ -27,22 +26,24 @@ from PySide6.QtWidgets import (
 
 from jarvis import __version__
 from jarvis.qtapp.bridge import EngineBridge
-from jarvis.qtapp.pages import PAGES, STATE_TEXT, Page, button, label
+from jarvis.qtapp.more import PAGES
+from jarvis.qtapp.pages import STATE_TEXT, Page, button, label
+from jarvis.qtapp.theme import rgb
 from jarvis.qtapp.widgets import HoloView, paint_frame
 
 
 def paint_backdrop(p: QPainter, w: int, h: int) -> None:
     """Deep red-black with soft red glows and faint diagonal lines (like the Windows app)."""
     g = QLinearGradient(0, 0, 0, h)
-    g.setColorAt(0, QColor(30, 6, 12))
-    g.setColorAt(1, QColor(8, 2, 5))
+    g.setColorAt(0, rgb(30, 6, 12))
+    g.setColorAt(1, rgb(8, 2, 5))
     p.fillRect(0, 0, w, h, g)
     for cx, cy, r, a in ((0.75 * w, 0.15 * h, 0.8 * w, 70), (0.1 * w, h, 0.6 * w, 60)):
         rg = QRadialGradient(cx, cy, r)
-        rg.setColorAt(0, QColor(200, 10, 35, a))
-        rg.setColorAt(1, QColor(200, 10, 35, 0))
+        rg.setColorAt(0, rgb(200, 10, 35, a))
+        rg.setColorAt(1, rgb(200, 10, 35, 0))
         p.fillRect(0, 0, w, h, rg)
-    p.setPen(QPen(QColor(255, 60, 80, 10), 1))
+    p.setPen(QPen(rgb(255, 60, 80, 10), 1))
     step = 140
     for x in range(-h, w + h, step):
         p.drawLine(x, h, x + h // 2, 0)
@@ -182,7 +183,7 @@ class MainWindow(QWidget):
     def paintEvent(self, e: QPaintEvent) -> None:  # noqa: N802
         p = QPainter(self)
         paint_backdrop(p, self.width(), self.height())
-        p.setPen(QPen(QColor(255, 72, 96, 120), 1))
+        p.setPen(QPen(rgb(255, 72, 96, 120), 1))
         p.drawRect(self.rect().adjusted(0, 0, -1, -1))
         p.end()
 
@@ -265,8 +266,8 @@ class Dock(QWidget):
         p.fillRect(self.rect(), Qt.GlobalColor.transparent)
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
         rg = QRadialGradient(QPointF(self.width() / 2, self.height() * 0.85), self.width() * 0.4)
-        rg.setColorAt(0, QColor(232, 16, 44, 40))
-        rg.setColorAt(1, QColor(232, 16, 44, 0))
+        rg.setColorAt(0, rgb(232, 16, 44, 40))
+        rg.setColorAt(1, rgb(232, 16, 44, 0))
         p.setBrush(QBrush(rg))
         p.setPen(Qt.PenStyle.NoPen)
         p.drawEllipse(QPointF(self.width() / 2, self.height() * 0.85), self.width() * 0.4,

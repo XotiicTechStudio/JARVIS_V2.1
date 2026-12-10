@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QWidget
 
 from jarvis.qtapp import theme
 from jarvis.qtapp.bridge import EngineBridge
@@ -50,13 +50,45 @@ def main(argv: list[str] | None = None) -> int:
             view.set_photo(info)
 
     bridge.ready.connect(lambda: bridge.call("avatar.info", done=got_face))
+    from jarvis.qtapp.extras import OverviewWidget, SetupWindow, Tray, setting
+
+    geo = app.primaryScreen().availableGeometry()
+    overview = OverviewWidget(bridge)
+    overview.move(geo.right() - overview.width() - 30, geo.top() + 30)
+    def setup_done() -> None:
+        overview.setVisible(setting("overview", False))
+        dock.setVisible(setting("show_dock", True))
+
+    setup = SetupWindow(bridge, on_done=setup_done)
+
+    def show_overview() -> None:
+        theme.settings().setValue("overview", True)
+        overview.show()
+
+    def open_main() -> None:
+        win.showNormal()
+        win.raise_()
+        win.activateWindow()
+
+    def open_page(key: str) -> None:
+        win.show_page(key)
+        open_main()
+
+    tray = Tray(bridge, {"open": open_main, "dock": show_dock, "overview": show_overview,
+                         "page": open_page, "setup": setup.show})
     win.show()
-    if not args.no_dock:
-        geo = app.primaryScreen().availableGeometry()
-        dock.move(geo.right() - dock.width() - 30, geo.bottom() - dock.height() - 30)
+    dock.move(geo.right() - dock.width() - 30, geo.bottom() - dock.height() - 30)
+    if not args.no_dock and setting("show_dock", True):
         dock.show()
     if args.snapshot:
-        return _snapshot(app, bridge, win, dock, args.snapshot)
+        return _snapshot(app, bridge, win, dock, args.snapshot, setup, overview)
+    if QSystemTrayIcon.isSystemTrayAvailable():
+        tray.show()
+        app.setQuitOnLastWindowClosed(False)  # closing the window leaves him in the menu bar
+    if setting("overview", False):
+        overview.show()
+    if not setting("setup_done", False):
+        setup.show()
     bridge.start()
     code = app.exec()
     dock.close()
@@ -65,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _snapshot(app: QApplication, bridge: EngineBridge, win: MainWindow, dock: Dock,
-              out: Path) -> int:
+              out: Path, setup: QWidget, overview: QWidget) -> int:
     """Starts the engine, then pictures every page and the dock (no screen capture: each
     window draws itself into an image)."""
     out.mkdir(parents=True, exist_ok=True)
@@ -85,7 +117,21 @@ def _snapshot(app: QApplication, bridge: EngineBridge, win: MainWindow, dock: Do
             QTimer.singleShot(1500, shoot)
         else:
             dock.grab().save(str(out / "dock.png"))
+            overview.grab().save(str(out / "overview.png"))
+            setup.show()
+            setup_shot(0)
+
+    def setup_shot(i: int) -> None:
+        if i >= 4:
             app.quit()
+            return
+        setup.go(i)  # type: ignore[attr-defined]
+
+        def shoot() -> None:
+            setup.grab().save(str(out / f"setup{i + 1}.png"))
+            setup_shot(i + 1)
+
+        QTimer.singleShot(1500, shoot)
 
     bridge.ready.connect(lambda: QTimer.singleShot(2500, next_shot))
     def failed(m: str) -> None:
