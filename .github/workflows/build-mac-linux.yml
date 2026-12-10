@@ -85,7 +85,7 @@ jobs:
           JARVIS_QUIET: "1"
         run: |
           packaging/dist/JARVIS.app/Contents/MacOS/jarvis --snapshot mac-screens
-          for s in home chat approvals agents tasks research discord automations system files memory activity settings updates setup dock overview setup1 setup4; do
+          for s in home chat approvals agents tasks research discord automations system files memory memory-map activity settings updates dock overview setup1 setup4; do
             test -s "mac-screens/$s.png" || { echo "missing $s.png"; exit 1; }
           done
           echo "the app started and drew all its screens"
