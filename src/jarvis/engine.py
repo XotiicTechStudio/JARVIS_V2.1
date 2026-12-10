@@ -201,6 +201,7 @@ class Engine:
             "chat.new": self.new_chat,
             "chat.send": self.send,
             "memory.search": self.memory_search,
+            "memory.map": self.memory_map,
             "memory.add": self.memory_add,
             "memory.delete": self.memory_delete,
             "voice.status": self.voice_status,
@@ -373,6 +374,29 @@ class Engine:
         ready = self.s.models.status.ready
         p = await self._persona()
         await self.voice.say(greeting(datetime.now(), ready, p.call_name, p.address))
+        await self.ask_get_to_know()
+
+    async def ask_get_to_know(self) -> None:
+        """First start of a new install: he asks the next getting-to-know-you question, in a
+        chat of its own (typed or spoken answers both work)."""
+        iv = self.s.chat.interview
+        q = iv.current() if iv is not None else None
+        if q is None:
+            return
+        cid = iv.cid
+        if cid is None or cid not in {c.id for c in await self.s.chat.conversations()}:
+            cid = await self.s.chat.new_conversation("Getting to know you")
+            await iv.set_cid(cid)
+            q = ("Before we start, I'd like to get to know you, so I can actually be useful. "
+                 "A few quick questions; say \"skip\" for any you'd rather not answer, or "
+                 "\"stop asking\". " + q)
+        await self.s.chat._add(cid, "assistant", q)
+        self._voice_cid = cid  # a spoken answer goes to this chat
+        self.changed("chat.new")
+        self.event("notification", {"level": "info", "title": "Getting to know you",
+                                    "body": "JARVIS has a question for you in Chat."})
+        if await self.voice.say(q):
+            self.voice.listen_now()
 
     async def hello(self, p: dict[str, Any]) -> dict[str, Any]:
         return {"name": "J.A.R.V.I.S.", "version": __version__, "maker": MAKER,
@@ -1212,6 +1236,11 @@ class Engine:
                                        _str(p, "kind", 20, required=False) or "fact",
                                        pinned=pinned)
 
+    async def memory_map(self, p: dict[str, Any]) -> Any:
+        from jarvis.core.memory import memory_map
+
+        return memory_map(await self.s.memory.search(limit=500))
+
     async def memory_delete(self, p: dict[str, Any]) -> None:
         await self.s.memory.delete(USER, _int(p, "id"))
 
@@ -1767,6 +1796,12 @@ async def start_engine(out: IO[str]) -> Engine:
     engine.game.start()
     engine.spawn(engine.warm_brain())
     engine.start_discord_bot()
+    from jarvis.core.getknow import Interview
+
+    iv = Interview(engine.s.prefs)  # a fresh install (no chats, no memories) gets to know you
+    await iv.first_run(fresh=not await engine.s.chat.conversations()
+                       and await engine.s.memory.count() == 0)
+    engine.s.chat.interview = iv
     if not os.environ.get("JARVIS_QUIET"):
         engine.spawn(engine.welcome())
     return engine

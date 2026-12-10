@@ -103,6 +103,13 @@ public sealed class MemoryView : UserControl
     private readonly TextBox _new = Ui.Input("Something JARVIS should remember…", 500);
     private readonly CheckBox _pin = new() { Content = "Pin (always remembered)", Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    private readonly MemoryMap _map = new() { MinHeight = 360 };
+    private readonly TextBlock _detail = Ui.Text("Click a dot to see that memory. Lines join memories to the topics they share.", "Small", brush: "Muted");
+    private readonly Button _forget;
+    private readonly Button _listBtn, _mapBtn;
+    private readonly FrameworkElement _listView, _mapView;
+    private bool _showMap;
+    private long? _picked;
 
     public MemoryView()
     {
@@ -119,10 +126,73 @@ public sealed class MemoryView : UserControl
         _search.Width = 260;
         _search.TextChanged += (_, _) => { _debounce.Stop(); _debounce.Start(); };
         _debounce.Tick += async (_, _) => { _debounce.Stop(); await Load(); };
-        PageGrid.Put(g, Ui.Section("Memories", Ui.Scroll(_list), _search, ""), 2);
+        // List | Map switch (the map: his core, the topics memories share, every memory linked)
+        _listBtn = Ui.Button("List", "\uE8FD", click: async (_, _) => await ShowMap(false));
+        _mapBtn = Ui.Button("Map", "\uE909", click: async (_, _) => await ShowMap(true), tip: "See how what he knows connects");
+        _listBtn.Margin = _mapBtn.Margin = new Thickness(0, 0, 8, 0);
+        var right = new StackPanel { Orientation = Orientation.Horizontal };
+        right.Children.Add(_listBtn);
+        right.Children.Add(_mapBtn);
+        right.Children.Add(_search);
+        _forget = Ui.Button("Forget this", "\uE74D", click: async (_, _) => await Forget());
+        _forget.Visibility = Visibility.Collapsed;
+        var mapDock = new DockPanel();
+        var bottom = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
+        DockPanel.SetDock(_forget, Dock.Right);
+        bottom.Children.Add(_forget);
+        _detail.TextWrapping = TextWrapping.Wrap;
+        bottom.Children.Add(_detail);
+        DockPanel.SetDock(bottom, Dock.Bottom);
+        mapDock.Children.Add(bottom);
+        mapDock.Children.Add(_map);
+        _map.Picked += m =>
+        {
+            _picked = m?["id"]?.GetValue<long>();
+            _forget.Visibility = _picked is null ? Visibility.Collapsed : Visibility.Visible;
+            if (m is null) return;
+            var src = m["source"]?.ToString() switch { "auto" => "he learned it", "chat" => "you said “remember”", _ => "you added it" };
+            _detail.Text = $"{m["text"]}\n{(m["pinned"]?.GetValue<bool>() == true ? "Pinned. " : "")}{Cap(m["kind"]?.ToString())}, {src}.";
+        };
+        _listView = Ui.Scroll(_list);
+        _mapView = mapDock;
+        _mapView.Visibility = Visibility.Collapsed;
+        var views = new Grid();
+        views.Children.Add(_listView);
+        views.Children.Add(_mapView);
+        PageGrid.Put(g, Ui.Section("Memories", views, right, ""), 2);
+        Loaded += (_, _) => Mark();
         Content = g;
         Loaded += async (_, _) => await Load();
         Ui.Refresh(this, Load, "memory");
+    }
+
+    private static string Cap(string? s) => string.IsNullOrEmpty(s) ? "" : char.ToUpper(s[0]) + s[1..];
+
+    private void Mark()
+    {
+        var on = new SolidColorBrush(Th.T(Color.FromArgb(0xCC, 0x15, 0x50, 0xB8)));
+        _listBtn.Background = _showMap ? (Brush)FindResource("Panel") : on;
+        _mapBtn.Background = _showMap ? on : (Brush)FindResource("Panel");
+        _search.Visibility = _showMap ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async Task ShowMap(bool map)
+    {
+        _showMap = map;
+        _listView.Visibility = map ? Visibility.Collapsed : Visibility.Visible;
+        _mapView.Visibility = map ? Visibility.Visible : Visibility.Collapsed;
+        Mark();
+        await Load();
+    }
+
+    private async Task Forget()
+    {
+        if (_picked is not long id) return;
+        if (MessageBox.Show("Forget this memory?", "J.A.R.V.I.S.", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        try { await App.Engine.Call("memory.delete", new { id }); } catch (EngineException ex) { MessageBox.Show(ex.Message); }
+        _picked = null;
+        _forget.Visibility = Visibility.Collapsed;
+        await Load();
     }
 
     private async Task Add()
@@ -141,6 +211,20 @@ public sealed class MemoryView : UserControl
 
     private async Task Load()
     {
+        if (_showMap)
+        {
+            try
+            {
+                var data = await App.Engine.Call("memory.map");
+                _map.SetData(data);
+                int n = data?["memories"]?.AsArray().Count ?? 0, t = data?["topics"]?.AsArray().Count ?? 0;
+                _detail.Text = n == 0 ? "Nothing remembered yet: the map grows as he learns about you."
+                    : $"{n} memories, {t} topics. Click a dot to see that memory.";
+                _forget.Visibility = Visibility.Collapsed;
+            }
+            catch (EngineException ex) { _detail.Text = "Could not load the map: " + ex.Message; }
+            return;
+        }
         JsonNode? rows;
         try { rows = await App.Engine.Call("memory.search", new { query = _search.Text.Trim(), limit = 300 }); }
         catch (EngineException) { return; }

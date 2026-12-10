@@ -27,12 +27,11 @@ from PySide6.QtWidgets import (
 )
 
 from jarvis import __version__
-from jarvis.qtapp import theme
+from jarvis.qtapp import icons, theme
 from jarvis.qtapp.bridge import EngineBridge
 from jarvis.qtapp.pages import (
     STATE_TEXT,
     ApprovalsPage,
-    MemoryPage,
     Page,
     button,
     clear,
@@ -40,7 +39,7 @@ from jarvis.qtapp.pages import (
     row,
 )
 from jarvis.qtapp.theme import rgb
-from jarvis.qtapp.widgets import Panel, Stat, label
+from jarvis.qtapp.widgets import PANEL_ICONS, Panel, Stat, empty_state, label
 
 RELEASES_URL = "https://github.com/XotiicTechStudio/JARVIS-Releases/releases/latest"
 
@@ -72,36 +71,36 @@ class SoonPage(Page):
 
     sections: list[tuple[str, str, str, str]] = []  # panel title, heading, text, when
     soon: list[tuple[str, str]] = []  # disabled button text, milestone
+    stats: list[tuple[str, str, str, str]] = []  # tile title, value, note, icon
     tag = ""
+    icons_for: dict[str, str] = {}  # empty-state icon per panel title
 
     def __init__(self, bridge: EngineBridge) -> None:
         super().__init__(bridge)
-        if self.soon or self.tag:
-            bar: list[QWidget] = []
-            if self.tag:
-                t = label(self.tag, muted=True)
-                t.setStyleSheet(f"color: {theme.WARN};")
-                bar.append(t)
-            for text, when in self.soon:
-                b = button(text, tip=f"Arrives in {when}")
-                b.setEnabled(False)
-                bar.append(b)
-            self.content.addLayout(row(*bar))
+        if self.tag:
+            t = label(self.tag, muted=True)
+            t.setStyleSheet(f"color: {theme.WARN};")
+            self.header.addWidget(t)
+        for text, when in self.soon:
+            b = button(text, tip=f"Arrives in {when}")
+            b.setIcon(icons.qicon("plus", "#ffffff", size=12))
+            b.setEnabled(False)
+            self.header.addWidget(b)
+        if self.stats:
+            tiles = QHBoxLayout()
+            tiles.setSpacing(2)
+            self.tiles = {}
+            for title, value, note, icon in self.stats:
+                self.tiles[title] = Stat(title, value, note, icon)
+                tiles.addWidget(self.tiles[title])
+            self.content.addLayout(tiles)
         grid = QHBoxLayout()
+        grid.setSpacing(2)
         for title, head, text, when in self.sections:
             p = Panel(title)
             p.body.addStretch(1)
-            h = label(head, "panel")
-            h.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            p.body.addWidget(h)
-            t = label(text, muted=True)
-            t.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            p.body.addWidget(t)
-            if when:
-                w = label(when, muted=True)
-                w.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                w.setStyleSheet(f"color: {theme.ACCENT};")
-                p.body.addWidget(w)
+            icon = self.icons_for.get(title) or PANEL_ICONS.get(title.lower(), "info")
+            p.body.addWidget(empty_state(icon, head, text, when))
             p.body.addStretch(1)
             grid.addWidget(p)
         self.content.addLayout(grid, 1)
@@ -110,6 +109,8 @@ class SoonPage(Page):
 class AgentsPage(SoonPage):
     title, subtitle = "Agent HQ", "Your AI workforce: who is working on what."
     soon = [("New agent", "M6")]
+    stats = [("Agents", "1", "JARVIS", "people"), ("Working now", "0", "no tasks running", "bolt"),
+             ("Tasks today", "0", "", "tasks"), ("Budgets", "n/a", "J-COINS start in M6", "star")]
     sections = [("Roster", "JARVIS is your only agent for now",
                  "Agents you create will be listed here with their job and status.",
                  "Arrives in M6"),
@@ -862,6 +863,7 @@ class SettingsPage(Page):
 
 from jarvis.qtapp.chat import ChatPage  # noqa: E402
 from jarvis.qtapp.home import HomePage  # noqa: E402 (home imports pages)
+from jarvis.qtapp.memory import MemoryPage  # noqa: E402
 
 PAGES: list[tuple[str, str, type[Page]]] = [
     ("home", "Home", HomePage), ("chat", "Chat", ChatPage),

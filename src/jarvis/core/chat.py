@@ -283,12 +283,18 @@ def context_window(history: list[MessageView], text: str,
 
 
 _PERSONAL = re.compile(r"\b(i|i'm|im|i've|ive|i'd|my|mine|me|we|our|us)\b", re.I)
+_SKIP = re.compile(r"^\s*(?:skip|next|pass|next question|i'?d rather not( say)?)\W*$", re.I)
+_STOP_ASKING = re.compile(r"^\s*(?:stop|no more)( asking| questions)?\W*$|"
+                          r"^\s*stop asking( me)?( questions)?\W*$", re.I)
+
 LEARN_PROMPT = (
     "You pick out lasting facts about the user from their message, for a personal assistant's "
     "long-term memory. Only facts the user states about themselves: name, likes and dislikes, "
     "people and pets in their life, their projects, job, school, plans, PC and setup. Ignore "
     "questions, requests, jokes, insults, temporary moods, what they are doing or asking right "
-    "now, and anything about the assistant. Most messages have no lasting fact: then NONE. "
+    "now, and anything about the assistant. When the message is an answer to a question "
+    "(\"Asked: … The user answered: …\"), turn the answer into facts about the user. Most "
+    "messages have no lasting fact: then NONE. "
     "Write each fact as one short sentence starting with \"The user\". Reply with at most 3 "
     "lines, one fact per line, or exactly NONE.")
 
@@ -356,6 +362,7 @@ class ChatService:
         self.db, self.router, self.audit = db, router, audit
         # told when the mode changes (by a switch, voice or chat), so every window updates
         self.style_listeners: list[Callable[[str, bool], None]] = []
+        self.interview: Any = None  # core.getknow.Interview: first-install questions
         self.people = people  # PeopleService: who JARVIS knows (call introductions)
         self.tools = tools
         self.memory = memory
@@ -531,6 +538,24 @@ class ChatService:
                     "about the user.")
         else:
             note = ""
+        asked = None  # the get-to-know-you question this message answers
+        iv = self.interview
+        if not guest and iv is not None and iv.active and iv.cid == conversation_id:
+            if _STOP_ASKING.match(text):
+                await iv.stop()
+                note = ("The user wants to stop the getting-to-know-you questions. Say that's "
+                        "fine and that you'll learn as you go, in one short line.")
+            else:
+                asked = iv.current()
+                skip = bool(_SKIP.match(text))
+                nxt = iv.next_after_current()
+                note = (f'You are getting to know the user (first start). You asked: "{asked}". '
+                        + ("They skipped it. " if skip else
+                           "React to their answer in one short, natural line. ")
+                        + f'Then ask exactly this: "{nxt}"')
+                if skip:
+                    asked = None
+                    await iv.advance()
         if context:
             note = f"{context}\n{note}".strip()
         fact = None if guest or not remember else parse_remember(text)
@@ -623,7 +648,14 @@ class ChatService:
                                 model=model, status=status, tokens=tokens, tps=tps)
             except KeyError:  # the chat was deleted meanwhile (e.g. Discord data wiped)
                 log.info("reply not saved: its conversation was deleted")
-        if (status == "ok" and not fact and not guest and remember and self.memory is not None
+        if asked is not None and status == "ok" and iv is not None:
+            await iv.advance()
+            if self.memory is not None:  # answers are personal by design: always learn
+                task = asyncio.create_task(self.learn_from(
+                    f'Asked: "{asked}"\nThe user answered: "{text}"', model))
+                self._learning.add(task)
+                task.add_done_callback(self._learning.discard)
+        elif (status == "ok" and not fact and not guest and remember and self.memory is not None
                 and _PERSONAL.search(text)):
             task = asyncio.create_task(self.learn_from(text, model))
             self._learning.add(task)

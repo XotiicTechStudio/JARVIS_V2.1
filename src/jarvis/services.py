@@ -188,6 +188,9 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     code.install(toolbox, generate, settings.code_dir)
     web.install(toolbox)
     people_tools.install(toolbox, people)
+    from jarvis.core.memory import install_tools as memory_tools
+
+    memory_tools(toolbox, memory)
     chat = ChatService(db, models, audit, num_ctx=settings.num_ctx, memory=memory, tools=toolbox,
                        people=people)
     step("monitor", "System monitor live")

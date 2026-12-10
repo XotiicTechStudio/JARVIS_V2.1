@@ -122,6 +122,20 @@ def _snapshot(app: QApplication, bridge: EngineBridge, win: MainWindow, dock: Do
                 next_shot()
 
             QTimer.singleShot(1500, shoot)
+        elif i == len(keys):  # the memory map view as well
+            state["i"] = i + 1
+            mem = win.pages.get("memory")
+            if mem is None:
+                next_shot()
+                return
+            win.show_page("memory")
+            mem._view(1)  # type: ignore[attr-defined]
+            def shoot_map() -> None:
+                win.grab().save(str(out / "memory-map.png"))
+                mem._view(0)  # type: ignore[attr-defined]
+                next_shot()
+
+            QTimer.singleShot(2000, shoot_map)
         else:
             dock.grab().save(str(out / "dock.png"))
             overview.grab().save(str(out / "overview.png"))

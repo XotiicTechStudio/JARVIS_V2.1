@@ -208,3 +208,87 @@ class MemoryService:
                 break
             out.setdefault(m.id, m)
         return list(out.values())[:k]
+
+
+# ---- memory map: what he knows, grouped by what it's about ---------------------------------
+# Words too common in memories to make a useful hub ("The user likes …").
+_MAP_SKIP = frozenset("user users likes like liked loves love wants mentioned has have had "
+                      "uses used about also very really prefers prefer favourite favorite "
+                      "called named name been being does doing make makes made thing things "
+                      "something someone always never just them their they he she his her "
+                      "him plays play playing say says said ask asks asked not can can't "
+                      "did didn't does doesn't don't currently towards toward assistant "
+                      "assistant's user's feel feels feeling felt express expresses expressing "
+                      "expressed want wanted wanting get gets got going trying tried try "
+                      "would could should might much many more most some any other others "
+                      "well good bad lot lots kind sort way ways time times thing still "
+                      "yet now then there here when what which who whom whose because "
+                      "since while being seem seems seemed tell tells told talk talks "
+                      "talking know knows knew think thinks thought said message messages "
+                      "jarvis dislike dislikes open state strong piece".split())
+
+
+def _topic_word(w: str) -> bool:
+    """A word worth a hub: not filler, not a verb form ("asking", "muted"), long enough."""
+    return (w not in _MAP_SKIP and len(w) >= 4 and not w.endswith(("ing", "ed", "'s", "ly"))
+            and not w.isdigit())
+
+
+def memory_map(memories: list[MemoryView], max_topics: int = 28) -> dict[str, object]:
+    """The memory map: every memory is a node; topics are words (names, games, places…) that
+    two or more memories share, so you can see how what he knows connects. People's names
+    (capitalised words) always count as topics. Computed from the notes, nothing invented."""
+    words: dict[int, set[str]] = {}
+    caps: dict[str, str] = {}
+    for m in memories:
+        ws = {w for w in _words(m.text) if _topic_word(w)}
+        for raw in re.findall(r"\b[A-Z][a-zA-Z'-]{2,}\b", m.text):
+            if raw.lower() not in STOP and raw.lower() not in _MAP_SKIP and raw != "The":
+                caps[raw.lower()] = raw
+                ws.add(raw.lower())
+        words[m.id] = ws
+    count: dict[str, int] = {}
+    for ws in words.values():
+        for w in ws:
+            count[w] = count.get(w, 0) + 1
+    ranked = sorted((w for w, n in count.items() if n >= 2 or w in caps),
+                    key=lambda w: (-count[w], w not in caps, w))[:max_topics]
+    topics = set(ranked)
+    nodes = [{"id": m.id, "text": m.text, "kind": m.kind, "source": m.source,
+              "pinned": m.pinned, "topics": sorted(words[m.id] & topics)} for m in memories]
+    return {"memories": nodes,
+            "topics": [{"name": caps.get(w, w), "key": w, "count": count[w]} for w in ranked],
+            "kinds": {k: sum(1 for m in memories if m.kind == k) for k in KINDS}}
+
+
+def install_tools(box: object, memory: MemoryService) -> None:
+    """recall / remember for every brain (local or cloud): JARVIS's memory lives here, not in
+    the model, so whichever brain answers sees and adds to the same memory."""
+    from jarvis.core.permissions import Risk
+    from jarvis.tools.base import Param, Tool, ToolBox
+
+    assert isinstance(box, ToolBox)
+
+    async def recall(a: dict[str, object]) -> str:
+        found = await memory.search(str(a.get("query") or ""), limit=8)
+        if not found:
+            return "Nothing in memory about that."
+        return "\n".join(f"- ({m.kind}) {m.text}" for m in found)
+
+    async def remember(a: dict[str, object]) -> str:
+        kind = str(a.get("kind") or "fact")
+        mid = await memory.learn(str(a["fact"]), kind if kind in KINDS else "fact")
+        return "Saved to memory." if mid is not None else "I already knew that."
+
+    box.add(Tool("recall", "Search your long-term memory about the user (their life, likes, "
+                 "people, projects, setup). Use it whenever the answer may depend on something "
+                 "they told you before.", Risk.SAFE, recall,
+                 {"query": Param("string", "What to look for, a few words", max_len=200)},
+                 ("query",), summary=lambda a: f"Recall {a.get('query')}"))
+    box.add(Tool("remember", "Save one lasting fact the user told you about themselves "
+                 "(not a passing mood or request), as one short sentence starting with "
+                 "'The user'. The user can see and delete it on the Memory page.",
+                 Risk.SAFE, remember,
+                 {"fact": Param("string", "The fact, one sentence", max_len=300),
+                  "kind": Param("string", "What kind", enum=KINDS)},
+                 ("fact",), summary=lambda a: f"Remember: {a.get('fact')}"))

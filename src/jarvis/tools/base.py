@@ -109,7 +109,7 @@ class ToolBox:
         return {t.name for t in self.tools.values()
                 if t.risk < Risk.ASK and not t.tags
                 and t.name not in ("propose_self_fix", "look_at_screen", "screenshot",
-                                   "remember_person", "recall_person",
+                                   "remember_person", "recall_person", "recall", "remember",
                                    "read_own_code", "list_own_code",
                                    "ask_linked_pc")}  # (also: no ping-pong between PCs)
 

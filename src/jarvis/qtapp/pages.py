@@ -9,17 +9,14 @@ from typing import Any
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QHBoxLayout,
-    QLineEdit,
     QMessageBox,
     QPushButton,
-    QScrollArea,
-    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
 from jarvis.qtapp.bridge import EngineBridge
-from jarvis.qtapp.widgets import Panel, label
+from jarvis.qtapp.widgets import Panel, empty_state, label
 
 STATE_TEXT = {"listening": "Listening for his name", "awake": "Yes?", "hearing": "Hearing you…",
               "follow": "Still listening…", "thinking": "Thinking…", "speaking": "Speaking",
@@ -71,14 +68,20 @@ class Page(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
+        # header buttons (New agent, Refresh…) sit on the right of the title, as on Windows
+        self.header = QHBoxLayout()
+        self.header.setSpacing(8)
         if self.title:  # the Windows page header: big chrome title, subtitle under it
+            bar = QHBoxLayout()
+            bar.setContentsMargins(12, 8, 14, 4)
             head = QVBoxLayout()
-            head.setContentsMargins(12, 8, 0, 4)
             head.setSpacing(0)
             head.addWidget(label(self.title, "title", wrap=False))
             if self.subtitle:
                 head.addWidget(label(self.subtitle, "subtitle", wrap=False))
-            outer.addLayout(head)
+            bar.addLayout(head, 1)
+            bar.addLayout(self.header)
+            outer.addLayout(bar)
         self.content = QVBoxLayout()
         self.content.setSpacing(2)
         outer.addLayout(self.content, 1)
@@ -105,11 +108,14 @@ class ApprovalsPage(Page):
 
     def __init__(self, bridge: EngineBridge) -> None:
         super().__init__(bridge)
+        refresh = button("Refresh")
+        refresh.clicked.connect(self.shown)
+        self.header.addWidget(refresh)
         self.panel = Panel("Waiting for you")
         self.items = QVBoxLayout()
         self.panel.body.addLayout(self.items)
-        self.content.addWidget(self.panel)
-        self.content.addStretch(1)
+        self.panel.body.addStretch(1)
+        self.content.addWidget(self.panel, 1)
 
     def shown(self) -> None:
         self.bridge.call("approvals.pending", done=self._show)
@@ -120,7 +126,10 @@ class ApprovalsPage(Page):
             self.items.addWidget(label(e, muted=True))
             return
         if not r:
-            self.items.addWidget(label("Nothing waiting.", muted=True))
+            self.items.addWidget(empty_state(
+                "shield", "Nothing waiting", "When an agent or tool wants to do something "
+                "sensitive (delete files, install software, send messages), it stops and asks "
+                "you here."))
             return
         for a in r:
             card = Panel(f"{a.get('risk', '')} risk · {a.get('requester', '')}")
@@ -145,77 +154,6 @@ class ApprovalsPage(Page):
     def on_event(self, name: str, d: Any) -> None:
         if name in ("approvals", "approval.needed") and self.isVisible():
             self.shown()
-
-
-# ---------------------------------------------------------------------------------- memory
-class MemoryPage(Page):
-    title = "Memory"
-    subtitle = "What JARVIS remembers about you. Only lasting facts are kept."
-
-    def __init__(self, bridge: EngineBridge) -> None:
-        super().__init__(bridge)
-        p = Panel("Notes")
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("Search memory…")
-        self._t = QTimer(self)
-        self._t.setSingleShot(True)
-        self._t.timeout.connect(self.shown)
-        self.search.textChanged.connect(lambda: self._t.start(250))
-        self.add = QLineEdit()
-        self.add.setPlaceholderText("Add a note for him to remember…")
-        self.add.returnPressed.connect(self._add)
-        add_btn = button("Remember", True)
-        add_btn.clicked.connect(self._add)
-        p.body.addWidget(self.search)
-        p.body.addLayout(row(self.add, add_btn, stretch=False))
-        self.list = QVBoxLayout()
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        inner = QWidget()
-        inner.setLayout(self.list)
-        scroll.setWidget(inner)
-        p.body.addWidget(scroll, 1)
-        self.content.addWidget(p, 1)
-
-    def shown(self) -> None:
-        self.bridge.call("memory.search", {"query": self.search.text().strip()},
-                         done=self._show)
-
-    def _show(self, r: Any, e: str | None) -> None:
-        clear(self.list)
-        if e or not r:
-            self.list.addWidget(label(e or "Nothing found.", muted=True))
-            self.list.addStretch(1)
-            return
-        for m in r:
-            text = ("📌 " if m.get("pinned") else "") + str(m.get("text", ""))
-            mid = m.get("id")
-            d = button("Delete")
-            d.clicked.connect(lambda _=False, i=mid: self._delete(i))
-            lab = label(text)
-            lab.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-            self.list.addLayout(row(lab, d, stretch=False))
-        self.list.addStretch(1)
-
-    def _delete(self, mid: Any) -> None:
-        if QMessageBox.question(self, "JARVIS", "Delete this memory?") != \
-                QMessageBox.StandardButton.Yes:
-            return
-        self.bridge.call("memory.delete", {"id": mid},
-                         done=lambda r, e: self.toast(e) if e else self.shown())
-
-    def _add(self) -> None:
-        text = self.add.text().strip()
-        if not text:
-            return
-        def added(r: Any, e: str | None) -> None:
-            if e:
-                self.toast(e)
-                return
-            self.add.clear()
-            self.shown()
-
-        self.bridge.call("memory.add", {"text": text}, done=added)
 
 
 # ---------------------------------------------------------------------------------- setup

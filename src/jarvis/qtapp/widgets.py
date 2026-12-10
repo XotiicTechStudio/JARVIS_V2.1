@@ -141,6 +141,20 @@ def paint_frame(p: QPainter, r: QRectF, radius: float = 12.0) -> None:
     paint_hud(p, r, radius)
 
 
+# Panel titles get the same icon the Windows app shows next to them.
+PANEL_ICONS = {
+    "waiting for you": "shield", "roster": "people", "agent messages": "chat", "tasks": "tasks",
+    "requests": "search", "report": "file", "schedules": "clock", "results": "folder",
+    "memories": "books", "notes": "books", "memory map": "brain", "load history": "chart",
+    "graphics card": "chip", "disks": "folder", "top processes": "monitor", "version": "download",
+    "bot control": "discord", "how he talks": "chat", "setup": "gear", "live feed": "bolt",
+    "ai brain": "brain", "assistant: name, personality, voice": "robot", "voice": "mic",
+    "pc control": "monitor", "game mode": "game", "chat style": "chat", "appearance": "palette",
+    "about": "info", "his face": "face", "linked pcs": "link", "activity": "history",
+    "cloud brains (your own account)": "cloud", "conversations": "chat",
+}
+
+
 class Panel(QWidget):
     """A framed HUD panel like the Windows app's: an optional title row (icon, title, and a
     widget on the right), then content in `.body`."""
@@ -159,6 +173,7 @@ class Panel(QWidget):
         if title or right is not None:
             head = QHBoxLayout()
             head.setSpacing(8)
+            icon = icon or PANEL_ICONS.get(title.lower())
             if icon:
                 head.addWidget(icon_label(icon, 15))
             if title:
@@ -189,23 +204,6 @@ def icon_label(name: str, size: int = 15, color: QColor | None = None) -> QLabel
     lab.setFixedSize(size + 2, size + 2)
     glow(lab, 10, 115)
     return lab
-
-
-class Stat(Panel):
-    """A small stat tile: caption, big value, note."""
-
-    def __init__(self, caption: str, value: str = "–", note: str = "") -> None:
-        super().__init__()
-        self.cap = label(caption.upper(), muted=True)
-        self.value = label(value, "stat")
-        self.note = label(note, muted=True)
-        for w in (self.cap, self.value, self.note):
-            self.body.addWidget(w)
-
-    def set(self, value: str, note: str | None = None) -> None:
-        self.value.setText(value)
-        if note is not None:
-            self.note.setText(note)
 
 
 class HoloView(QWidget):
@@ -281,7 +279,7 @@ class HoloView(QWidget):
             self.clicked.emit()
 
 
-def empty_state(icon: str, title: str, text: str) -> QWidget:
+def empty_state(icon: str, title: str, text: str, when: str = "") -> QWidget:
     """The Windows "honest empty state": a glowing ring with an icon, a title and a line."""
     from jarvis.qtapp import icons
     from jarvis.qtapp.theme import W_ACCENT, q
@@ -308,9 +306,42 @@ def empty_state(icon: str, title: str, text: str) -> QWidget:
     s.setAlignment(Qt.AlignmentFlag.AlignCenter)
     lay.addSpacing(4)
     lay.addWidget(s)
+    if when:  # "Arrives in M6": a small outlined pill, like Windows
+        pill = QLabel(when)
+        pill.setStyleSheet(f"color: {W_ACCENT.name()}; border: 1px solid {q('#A02677E8')}; "
+                           "border-radius: 9px; padding: 1px 10px; font-size: 11px;")
+        lay.addSpacing(10)
+        lay.addWidget(pill, 0, Qt.AlignmentFlag.AlignHCenter)
     outer = QWidget()
     o = QHBoxLayout(outer)
     o.addStretch(1)
     o.addWidget(w)
     o.addStretch(1)
     return outer
+
+
+class Stat(Panel):
+    """A small stat tile (the Windows Ui.Stat): icon + caps label, a big value, a note."""
+
+    def __init__(self, title: str, value: str = "–", note: str = "", icon: str = "bolt") -> None:
+        super().__init__(padding=(14, 10, 14, 10), cut=10)
+        head = QHBoxLayout()
+        head.setSpacing(6)
+        head.addWidget(icon_label(icon, 12))
+        cap = label(title.upper(), muted=True, wrap=False)
+        cap.setStyleSheet("font-size: 10.5px; font-weight: 600; letter-spacing: 0.5px;")
+        head.addWidget(cap)
+        head.addStretch(1)
+        self.body.addLayout(head)
+        self.value = label(value, wrap=False)
+        self.value.setStyleSheet("font-size: 22px; font-weight: 700; color: white;")
+        self.body.addWidget(self.value)
+        self.note = label(note, muted=True, wrap=False)
+        self.note.setStyleSheet("font-size: 11px;")
+        self.body.addWidget(self.note)
+        self.body.setSpacing(2)
+
+    def set(self, value: str, note: str | None = None) -> None:
+        self.value.setText(value)
+        if note is not None:
+            self.note.setText(note)
