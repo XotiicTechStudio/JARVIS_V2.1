@@ -73,15 +73,19 @@ jobs:
         run: python -m PyInstaller jarvis-web.spec --noconfirm
       - name: Ad-hoc sign (free; no Apple developer account)
         run: codesign --force --deep --sign - packaging/dist/JARVIS.app
-      - name: Smoke test (the app starts and serves its page)
+      - name: Smoke test (the native app starts its engine and draws every screen)
+        env:
+          JARVIS_QUIET: "1"
         run: |
-          packaging/dist/JARVIS.app/Contents/MacOS/jarvis --no-open --port 8791 > url.txt &
-          for i in $(seq 1 90); do [ -s url.txt ] && break; sleep 1; done
-          test -s url.txt
-          curl -fsS -o /dev/null -c jar.txt "$(head -1 url.txt)"
-          curl -fsS -b jar.txt http://127.0.0.1:8791/ | grep -q "J.A.R.V.I.S."
-          echo "started and served the page"
-          kill %1 || true
+          packaging/dist/JARVIS.app/Contents/MacOS/jarvis --snapshot mac-screens
+          for s in home chat approvals memory discord system setup dock; do
+            test -s "mac-screens/$s.png" || { echo "missing $s.png"; exit 1; }
+          done
+          echo "the app started and drew all its screens"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: JARVIS-macOS-screens
+          path: mac-screens
       - name: Make the .dmg
         run: |
           VERSION=$(python -c "import jarvis; print(jarvis.__version__)")

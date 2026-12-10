@@ -20,6 +20,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
+import discord
 import numpy as np
 
 from jarvis.discord_bot import dave
@@ -75,6 +76,7 @@ class JarvisBot:
         self.set_mode: Callable[[str], Awaitable[str]] | None = None
         self.set_model: Callable[[str, str], Awaitable[str]] | None = None
         self.icons: dict[str, Any] = {}  # the panel's app-emoji icons
+        self.muted = False  # muted in Discord: he stays in the call but says nothing
         self.hear_owner = False  # test mode: hear you in the call too (your PC mic waits)
         # call audio counters (for the log every 20 s in a call; no audio or words kept)
         self.audio = {"frames": 0, "no_user": 0, "owner": 0, "fed": 0}
@@ -102,7 +104,7 @@ class JarvisBot:
                           if ch is not None else [],
                 "heard": [f"{n}: {t}" for n, t in self.ear.heard],
                 "decrypted": dave.stats["ok"], "decrypt_failed": dave.stats["fail"],
-                "test_mode": self.hear_owner,
+                "test_mode": self.hear_owner, "muted": self.muted,
                 "ignored": [{"id": str(k), "name": v} for k, v in self.guard.ignored.items()],
                 # ids as text: JavaScript can't hold Discord's 64-bit ids as numbers
                 "members": [{"id": str(m.id), "name": m.display_name}
@@ -592,6 +594,11 @@ class JarvisBot:
         except Exception:
             log.exception("couldn't say the warning")
 
+    def set_muted(self, on: bool) -> None:
+        self.muted = on
+        if on and self.vc is not None and self.vc.is_playing():
+            self.vc.stop()  # stop what he is saying right now
+
     def stop_talking(self) -> None:
         if self.vc is not None and self.vc.is_playing():
             self.vc.stop()
@@ -649,7 +656,7 @@ class JarvisBot:
             from jarvis.voice.tts import speakable
 
             t = speakable(s)
-            if not t or self.vc is None or not self.vc.is_connected():
+            if not t or self.muted or self.vc is None or not self.vc.is_connected():
                 continue
             audio, rate = await asyncio.to_thread(self.synth, t)
             done = asyncio.Event()

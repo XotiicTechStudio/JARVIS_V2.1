@@ -65,6 +65,8 @@ def envelope(audio: np.ndarray, rate: int, step: float = ENV_STEP) -> list[float
 class Speaker:
     """Loads the voice on first use; `say` blocks until done (run it in a thread)."""
 
+    muted = False  # desktop audio muted: he stays silent on this PC (Discord is separate)
+
     def __init__(self, voice_dir: Path) -> None:
         self.dir = voice_dir
         self.path = voice_dir / VOICE
@@ -146,6 +148,8 @@ class Speaker:
 
         if self._stop.is_set():
             return False
+        if self.muted:  # his voice is muted on this PC: no sound (his face still moves)
+            return not self._stop.wait(len(audio) / rate)
         audio = np.clip(audio * self.volume, -1, 1)
         sd.play(audio, rate)
         if self.on_play is not None:  # the call ear removes his own voice using this

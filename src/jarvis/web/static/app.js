@@ -79,7 +79,7 @@ function refreshAll() {
   call("hello").then((h) => { $("version").textContent = "v" + h.version; document.title = h.name; }).catch(() => {});
   call("metrics").then(showMetrics).catch(() => {});
   call("avatar.info").then(loadPhotoFace).catch(() => {});
-  call("voice.status").then((v) => { showVoiceState(v.state, v.error); showMute(!!v.muted, false); }).catch(() => {});
+  call("voice.status").then((v) => { showVoiceState(v.state, v.error); showMute(!!v.muted, false); showSound(!!v.speaker_muted); }).catch(() => {});
   call("approvals.pending").then((a) => setApprovalBadge(a.length)).catch(() => {});
   show(page);
   firstRunCheck();
@@ -224,6 +224,13 @@ function showMute(muted, say = true) {
   if (say) $("status-line").textContent = muted ? "Mic muted: I only hear Discord" : "Mic on";
 }
 on("voice.mute", (d) => showMute(!!d.muted));
+function showSound(off) {
+  $("btn-sound").classList.toggle("lit", off);
+  $("btn-sound").textContent = off ? "Sound off" : "Sound on";
+}
+$("btn-sound").addEventListener("click", () => call("voice.speaker_mute")
+  .then((v) => { showSound(!!v.speaker_muted); toast(v.speaker_muted ? "His voice is muted on this computer" : "His voice is on"); })
+  .catch((e) => toast(e.message)));
 on("voice.heard", (d) => { $("status-line").textContent = "“" + (d.text || "") + "”"; });
 // his face shows a feeling from what he is saying (chat or voice), read as it streams
 let feelText = "";
@@ -468,12 +475,14 @@ function showBot(s) {
   $("bot-orb").className = "bot-orb " + ({ "in-call": "call", online: "on", connecting: "wait", error: "bad" }[s.state] || "off");
   $("bot-line").textContent = s.state === "error" ? (s.error || "Something went wrong") :
     s.state === "in-call" ? `${s.bot} · ${s.channel}` :
-    s.state === "online" ? `${s.bot} · joins when you join a voice channel` :
+    s.state === "online" ? `${s.bot} · press Join my call to bring him in` :
     s.configured ? "Starting, or stopped. Save the setup again to restart it." : "Add the bot token below to switch it on.";
   const live = s.state === "online" || s.state === "in-call";
   $("d-join").disabled = !live || s.state === "in-call";
   $("d-leave").disabled = s.state !== "in-call";
   $("d-stop").disabled = s.state !== "in-call";
+  $("d-mute").textContent = s.muted ? "Unmute in Discord" : "Mute in Discord";
+  $("d-mute").classList.toggle("lit", !!s.muted);
   $("d-test").checked = !!s.test_mode;
   if (document.activeElement !== $("d-owner")) $("d-owner").value = s.owner_id || "";
   if (s.friend && document.activeElement !== $("d-friend-id")) { $("d-friend-id").value = s.friend.id || ""; $("d-friend-name").value = s.friend.name || ""; }
@@ -508,6 +517,7 @@ async function botDo(method, params = {}, ok = "") {
 $("d-join").addEventListener("click", () => botDo("discord.join", {}, "Joining your call…"));
 $("d-leave").addEventListener("click", () => botDo("discord.leave", {}, "Left the call. Nothing from it is kept."));
 $("d-stop").addEventListener("click", () => botDo("discord.stop"));
+$("d-mute").addEventListener("click", () => botDo("discord.mute"));
 $("d-test").addEventListener("change", (e) => botDo("discord.test_mode", { on: e.target.checked }));
 
 async function loadMode() {

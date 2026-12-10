@@ -1,4 +1,6 @@
-# PyInstaller recipe for JARVIS on macOS and Linux: the engine + the web command center.
+# PyInstaller recipe for JARVIS on macOS and Linux.
+# macOS: the native app (jarvis.qtapp: Qt window with the Windows look, hologram dock) + engine.
+# Linux: the engine + the web command center (for now).
 # Build (on the Mac or Linux machine itself):
 #   python -m PyInstaller packaging/jarvis-web.spec --noconfirm
 # macOS gives dist/JARVIS.app; Linux gives dist/jarvis/ (made into an AppImage by the workflow).
@@ -12,8 +14,6 @@ datas, binaries, hidden = [], [], []
 pkgs = ["faster_whisper", "ctranslate2", "piper", "piper_tts", "openwakeword", "soundcard",
         "sounddevice", "onnxruntime", "tokenizers", "alembic", "jarvis", "discord", "davey",
         "nacl", "aiohttp"]
-if MAC:
-    pkgs.append("webview")  # pywebview: the native window (WebKit)
 for pkg in pkgs:
     try:
         d, b, h = collect_all(pkg)
@@ -28,13 +28,18 @@ datas += collect_data_files("jarvis", subdir="web/static")
 datas = [x for x in datas if "__pycache__" not in x[0]]
 
 a = Analysis(
-    ["web_main.py"],
+    ["mac_main.py" if MAC else "web_main.py"],
     pathex=["../src"],
     datas=datas,
     binaries=binaries,
     hiddenimports=hidden + ["sqlalchemy.dialects.sqlite"],
-    excludes=["PySide6", "shiboken6", "pyqtgraph", "qasync", "tkinter", "matplotlib",
-              "IPython", "pytest", "mypy", "ruff", "jarvis.ui.main_window", "jarvis.app"],
+    # the Mac app is Qt (only the Widgets parts it uses); Linux has no Qt at all
+    excludes=(["PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.Qt3DCore",
+               "PySide6.QtMultimedia", "PySide6.QtQuick", "PySide6.QtQml", "PySide6.QtPdf",
+               "PySide6.QtCharts", "PySide6.QtDataVisualization", "webview"] if MAC
+              else ["PySide6", "shiboken6"])
+    + ["pyqtgraph", "qasync", "tkinter", "matplotlib", "IPython", "pytest", "mypy", "ruff",
+       "jarvis.ui.main_window", "jarvis.app"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

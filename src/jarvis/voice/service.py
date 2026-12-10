@@ -130,6 +130,7 @@ class VoiceService:
             "voice_speed": p.voice_speed, "mic_gain": p.mic_gain,
             "mic_boost_now": round(self.listener.gain.gain, 1),
             "state": self.state, "error": self.listener.error, "muted": self.muted,
+            "speaker_muted": self.speaker.muted,
         }
 
     # --- lifecycle --------------------------------------------------------------------------

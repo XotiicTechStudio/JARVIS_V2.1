@@ -36,6 +36,8 @@ public sealed class Tray : IDisposable
         Add("Settings", () => Shell.Open("settings"));
         Add("Customize assistant", Views.PersonaPanel.Open);
         Add("Mute / unmute my mic", () => _ = Views.DockWindow.ToggleMute());
+        Add("Mute / unmute his voice on this PC", () => _ = Quiet("voice.speaker_mute"));
+        Add("Mute / unmute him in Discord", () => _ = Quiet("discord.mute"));
         Add("Open web command center", Shell.OpenWeb);
         Add("Switch reactor / talking face", () => { Shell.ShowReactor(); Shell.Dock?.ToggleFace(); });
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -46,6 +48,12 @@ public sealed class Tray : IDisposable
     public void Notify(string title, string text) => _icon.ShowBalloonTip(3000, title, text, Forms.ToolTipIcon.None);
 
     /// <summary>Renders the reactor into a Windows icon.</summary>
+    private static async Task Quiet(string method)
+    {
+        try { await App.Engine.Call(method); }
+        catch (EngineException) { }
+    }
+
     private static System.Drawing.Icon MakeIcon(int size)
     {
         var png = RenderPng(size);

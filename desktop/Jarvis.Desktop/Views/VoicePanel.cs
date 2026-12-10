@@ -52,6 +52,13 @@ public sealed class VoicePanel : StackPanel
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
         buttons.Children.Add(Ui.Button("Test voice", "", click: async (_, _) => await Call("voice.say", new { text = "Good evening, sir. This is how I sound. Shall I run a systems check?" })));
         buttons.Children.Add(Ui.Button("Stop", "", click: async (_, _) => await Call("voice.stop")));
+        _speakerMute = Ui.Button("Mute his voice", click: async (_, _) =>
+        {
+            try { Show(await App.Engine.Call("voice.speaker_mute")); }
+            catch (EngineException ex) { MessageBox.Show(ex.Message, "Voice"); }
+        }, tip: "Silences JARVIS on this PC (he still answers on screen). Discord has its own mute.");
+        _speakerMute.Margin = new Thickness(8, 0, 0, 0);
+        buttons.Children.Add(_speakerMute);
         Children.Add(buttons);
         var n = Ui.Text("Everything runs on this PC: the British voice (Piper “Alan”), the wake word (openWakeWord) and speech recognition (Whisper). Microphone audio is never saved or uploaded.", "Small", 11, "Muted", wrap: true);
         n.Margin = new Thickness(0, 10, 0, 0);
@@ -107,6 +114,8 @@ public sealed class VoicePanel : StackPanel
         catch (EngineException ex) { _state.Text = "Voice unavailable: " + ex.Message; }
     }
 
+    private Button? _speakerMute;
+
     private static bool B(JsonNode? n) => n is JsonValue v && v.TryGetValue<bool>(out var b) && b;
 
     private void Show(JsonNode? s)
@@ -121,6 +130,8 @@ public sealed class VoicePanel : StackPanel
         _volume.Value = s["voice_volume"]?.GetValue<int>() ?? 80;
         _speed.Value = s["voice_speed"]?.GetValue<int>() ?? 100;
         _micGain.Value = s["mic_gain"]?.GetValue<int>() ?? 0;
+        if (_speakerMute is not null)
+            _speakerMute.Content = B(s["speaker_muted"]) ? "Unmute his voice" : "Mute his voice";
         _loading = false;
         var f = s["files"];
         bool tts = B(f?["tts"]), wake = B(f?["wake"]), stt = B(f?["stt"]);

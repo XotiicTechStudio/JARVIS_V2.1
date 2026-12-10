@@ -16,7 +16,7 @@ public sealed class DiscordBotPanel : StackPanel
     private readonly TextBlock _heard = Ui.Text("", "Small", 12, "Muted", wrap: true);
     // Ignore buttons for people in the call, and the ignored list with Unignore
     private readonly WrapPanel _ignore = new() { Margin = new Thickness(0, 6, 0, 0) };
-    private readonly Button _leave, _join, _stop;
+    private readonly Button _leave, _join, _stop, _mute;
     private readonly StackPanel _modes = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 2) };
     private readonly TextBlock _modeNote = Ui.Text("", "Small", 11, "Muted", wrap: true);
     private readonly TextBlock _setup = Ui.Text(
@@ -50,9 +50,11 @@ public sealed class DiscordBotPanel : StackPanel
         _leave = Ui.Button("Leave call", click: async (_, _) => await Do("discord.leave", "Left. Nothing from the call is kept."),
             tip: "The bot leaves; the call's conversation is deleted");
         _stop = Ui.Button("Stop talking", click: async (_, _) => await Do("discord.stop", ""), tip: "Stops what the bot is saying");
-        _leave.Margin = _stop.Margin = new Thickness(8, 0, 0, 0);
+        _mute = Ui.Button("Mute in Discord", click: async (_, _) => await Do("discord.mute", ""),
+            tip: "He stays in the call but says nothing out loud there (your PC voice is separate)");
+        _leave.Margin = _stop.Margin = _mute.Margin = new Thickness(8, 0, 0, 0);
         Children.Add(_state);
-        Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 6), Children = { _join, _leave, _stop } });
+        Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 6), Children = { _join, _leave, _stop, _mute } });
         Children.Add(_detail);
         Children.Add(_heard);
         Children.Add(_ignore);
@@ -206,6 +208,7 @@ public sealed class DiscordBotPanel : StackPanel
         bool live = state is "online" or "in-call";
         _join.IsEnabled = live && state != "in-call";
         _leave.IsEnabled = _stop.IsEnabled = state == "in-call";
+        _mute.Content = r?["muted"]?.GetValue<bool>() == true ? "Unmute in Discord" : "Mute in Discord";
         try { ShowMode((await App.Engine.Call("discord.mode"))?["mode"]?.ToString() ?? "normal"); }
         catch (EngineException) { }
         (_state.Text, _state.Foreground) = state switch

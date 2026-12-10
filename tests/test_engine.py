@@ -406,3 +406,39 @@ async def test_test_mode_is_off_after_a_restart_and_ignore_list_is_kept(services
     with pytest.raises(BadRequest):
         await e.discord_ignore({"id": "not a number"})
     await e.close()
+
+
+async def test_desktop_and_discord_mute(services):
+    from jarvis.discord_bot.bot import JarvisBot
+    from jarvis.engine import DISCORD_MUTE_PREF, SPEAKER_MUTE_PREF
+
+    e, out = make(services)
+    r = await e.voice_speaker_mute({"on": True})
+    assert r["speaker_muted"] and e.voice.speaker.muted
+    assert await services.prefs.get(SPEAKER_MUTE_PREF, None) is True
+    assert not (await e.voice_speaker_mute({}))["speaker_muted"]  # toggles back
+    # Discord: saved even while the bot is off, applied when it starts
+    r = await e.discord_mute({"on": True})
+    assert r["muted"] and await services.prefs.get(DISCORD_MUTE_PREF, None) is True
+    e.bot = JarvisBot("t", 1, lambda a: "", None, None, lambda n, d: None)
+    await e._load_friend()
+    assert e.bot.muted and e.bot.status()["muted"]
+    assert not (await e.discord_mute({}))["muted"] and not e.bot.muted
+    await e.close()
+
+
+def test_slash_command_type_hints_resolve():
+    """discord.py reads each slash command's type hints when the bot starts; one it can't
+    resolve (like discord.Member) stops the bot from starting at all."""
+    import discord
+    from discord import app_commands
+
+    from jarvis.discord_bot import bot
+
+    src = ("async def cmd(inter: discord.Interaction, who: discord.Member, "
+           "question: str) -> None: ...")
+    ns = vars(bot)  # the same globals the real commands are defined in
+    exec(src, ns)  # noqa: S102 (fixed test code)
+    cb = ns.pop("cmd")
+    app_commands.Command(name="t", description="t", callback=cb)
+    assert ns["discord"] is discord

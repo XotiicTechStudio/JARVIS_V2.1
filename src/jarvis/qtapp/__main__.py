@@ -1,0 +1,102 @@
+"""The native JARVIS app (Mac first): a real desktop app with the Windows app's look, his
+hologram and a floating dock. Runs the engine itself.
+
+    python -m jarvis.qtapp                 # main window + dock
+    python -m jarvis.qtapp --snapshot DIR  # draws each screen to DIR/*.png and exits (checks)
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication
+
+from jarvis.qtapp import theme
+from jarvis.qtapp.bridge import EngineBridge
+from jarvis.qtapp.window import Dock, MainWindow
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="jarvis", description="J.A.R.V.I.S.")
+    ap.add_argument("--snapshot", type=Path, help="save a picture of each screen, then exit")
+    ap.add_argument("--no-dock", action="store_true", help="don't show the floating dock")
+    args = ap.parse_args(argv)
+
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    assert isinstance(app, QApplication)
+    app.setApplicationName("JARVIS")
+    theme.apply(app)
+    bridge = EngineBridge()
+    win = MainWindow(bridge)
+    dock = Dock(bridge, win)
+    def show_dock() -> None:
+        dock.show()
+        dock.raise_()
+
+    win.title.dock_btn.clicked.connect(show_dock)
+    bridge.ready.connect(lambda: dock.set_online(True))
+
+    def got_face(info: object, err: str | None) -> None:
+        """His picture hologram (the same one the Windows app uses), if the user made one."""
+        from jarvis.qtapp.photo import PhotoFace
+
+        if err or not isinstance(info, dict):
+            return
+        for view in (win.pages["home"].holo, dock.holo):  # type: ignore[attr-defined]
+            view.photo = PhotoFace.from_info(info)
+
+    bridge.ready.connect(lambda: bridge.call("avatar.info", done=got_face))
+    win.show()
+    if not args.no_dock:
+        geo = app.primaryScreen().availableGeometry()
+        dock.move(geo.right() - dock.width() - 30, geo.bottom() - dock.height() - 30)
+        dock.show()
+    if args.snapshot:
+        return _snapshot(app, bridge, win, dock, args.snapshot)
+    bridge.start()
+    code = app.exec()
+    dock.close()
+    bridge.stop()
+    return code
+
+
+def _snapshot(app: QApplication, bridge: EngineBridge, win: MainWindow, dock: Dock,
+              out: Path) -> int:
+    """Starts the engine, then pictures every page and the dock (no screen capture: each
+    window draws itself into an image)."""
+    out.mkdir(parents=True, exist_ok=True)
+    keys = [k for k in win.pages]
+    state = {"i": 0}
+
+    def next_shot() -> None:
+        i = state["i"]
+        if i < len(keys):
+            win.show_page(keys[i])
+
+            def shoot() -> None:
+                win.grab().save(str(out / f"{keys[i]}.png"))
+                state["i"] = i + 1
+                next_shot()
+
+            QTimer.singleShot(1500, shoot)
+        else:
+            dock.grab().save(str(out / "dock.png"))
+            app.quit()
+
+    bridge.ready.connect(lambda: QTimer.singleShot(2500, next_shot))
+    def failed(m: str) -> None:
+        print("engine failed:", m)
+        app.quit()
+
+    bridge.failed.connect(failed)
+    bridge.start()
+    app.exec()
+    bridge.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
