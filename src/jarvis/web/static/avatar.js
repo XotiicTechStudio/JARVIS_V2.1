@@ -247,7 +247,17 @@ function loadPhotoFace(info) {
   img.src = "/avatar/face.png?v=" + encodeURIComponent(info.version || 0);
 }
 
-function drawPhotoAvatar(cv, size, R, online, dt) {
+function pfLife(dt, lv) {
+  PF.blinkAt -= dt;
+  if (PF.blinkAt <= 0) { PF.blink = 1; PF.blinkAt = 2.5 + Math.random() * 4; }
+  PF.blink = Math.max(0, PF.blink - dt * 6);
+  PF.jaw += (lv - PF.jaw) * Math.min(1, dt * 18);
+  if (Math.random() < 0.006) PF.glitch = 0.12;
+  PF.glitch = Math.max(0, PF.glitch - dt);
+}
+
+// flat picture (used only when the browser has no WebGL): no head movement
+function drawPhotoFlat(cv, size, R, online, dt) {
   const img = PF.img, f = PF.info;
   const g = cv.getContext("2d");
   const dpr = window.devicePixelRatio || 1;
@@ -256,12 +266,7 @@ function drawPhotoAvatar(cv, size, R, online, dt) {
   g.clearRect(0, 0, size, size);
   const t = R.t, lv = R.level;
 
-  PF.blinkAt -= dt;
-  if (PF.blinkAt <= 0) { PF.blink = 1; PF.blinkAt = 2.5 + Math.random() * 4; }
-  PF.blink = Math.max(0, PF.blink - dt * 6);
-  PF.jaw += (lv - PF.jaw) * Math.min(1, dt * 18);
-  if (Math.random() < 0.006) PF.glitch = 0.12;
-  PF.glitch = Math.max(0, PF.glitch - dt);
+  pfLife(dt, lv);
 
   // fit the picture, breathing gently
   const breath = 1 + 0.008 * Math.sin(t * 1.3);
@@ -356,6 +361,352 @@ function drawPhotoAvatar(cv, size, R, online, dt) {
     g.strokeStyle = `rgba(90,200,255,${0.7 * R.think})`; g.lineWidth = 3;
     const a0 = t * 2.2;
     g.beginPath(); g.ellipse(size / 2, Y(f.eyes[0][1]) - h * 0.02, w * 0.42, h * 0.07, 0, a0, a0 + 1.5); g.stroke();
+  }
+  g.restore();
+}
+
+// ---------------------------------------------------------------- moving picture face
+// The picture is laid over a 3D head shape (a rounded head with a nose and a neck) and drawn as
+// a mesh with WebGL, so he really turns his head, nods and tilts. His eyes get there first and
+// the head follows; he looks around on his own, looks up while thinking, faces you when woken,
+// and follows your mouse pointer while it moves. The mesh is cut along the lips: the jaw drops
+// with his real voice and the open mouth shows through. Same design as the Windows dock (Face.cs).
+
+const PM = { yaw: 0, pitch: 0, vy: 0, vp: 0, gx: 0, gy: 0, vgx: 0, vgy: 0, ty: 0, tp: 0, next: 0.5,
+  ptrX: 0, ptrY: 0, ptrAt: -1e9, hold: null };
+document.addEventListener("pointermove", (e) => {
+  PM.ptrX = e.clientX; PM.ptrY = e.clientY; PM.ptrAt = performance.now();
+}, { passive: true });
+
+const pfSmooth = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+const pfClamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// a critically damped spring (stable at any frame time)
+function pmSpring(x, v, target, w, dt) {
+  v = (v + w * w * dt * (target - x)) / (1 + 2 * w * dt + w * w * dt * dt);
+  return [x + v * dt, v];
+}
+
+// where he looks: returns the head pose (radians) and how far the eyes lead (-1..1)
+function pmUpdate(dt, R, cv) {
+  const t = R.t;
+  if (PM.hold) return PM.hold;                     // a fixed pose (for checking the look)
+  const rect = cv.getBoundingClientRect();
+  if (performance.now() - PM.ptrAt < 3500 && rect.width > 0) {          // follow the pointer
+    const dx = (PM.ptrX - (rect.left + rect.width / 2)) / Math.max(200, window.innerWidth * 0.45);
+    const dy = (PM.ptrY - (rect.top + rect.height * 0.38)) / Math.max(200, window.innerHeight * 0.5);
+    PM.ty = pfClamp(dx, -1, 1) * 0.45;
+    PM.tp = pfClamp(dy, -1, 1) * 0.22;
+    PM.next = 1.2;
+  } else if ((PM.next -= dt) <= 0) {                                     // look around by himself
+    const r = Math.random;
+    if (R.think > 0.5) {                           // thinking: up and to one side
+      PM.ty = (r() < 0.5 ? -1 : 1) * (0.15 + r() * 0.2); PM.tp = -0.1 - r() * 0.1; PM.next = 0.9 + r() * 1.3;
+    } else if (["awake", "hearing", "speaking"].includes(R.state)) {     // facing you
+      PM.ty = (r() - 0.5) * 0.14; PM.tp = (r() - 0.5) * 0.08; PM.next = 1 + r() * 1.5;
+    } else if (r() < 0.35) {
+      PM.ty = (r() - 0.5) * 0.06; PM.tp = (r() - 0.5) * 0.04; PM.next = 2 + r() * 3;
+    } else {
+      PM.ty = (r() - 0.5) * 0.85; PM.tp = (r() - 0.5) * 0.32; PM.next = 1.6 + r() * 3.4;
+    }
+  }
+  [PM.gx, PM.vgx] = pmSpring(PM.gx, PM.vgx, PM.ty, 20, dt);              // eyes first
+  [PM.gy, PM.vgy] = pmSpring(PM.gy, PM.vgy, PM.tp, 20, dt);
+  [PM.yaw, PM.vy] = pmSpring(PM.yaw, PM.vy, PM.ty * 0.85, 4.2, dt);      // then the head
+  [PM.pitch, PM.vp] = pmSpring(PM.pitch, PM.vp, PM.tp * 0.8, 4.2, dt);
+  const talk = Math.min(1, PF.jaw * 1.5);
+  const yaw = PM.yaw + 0.02 * Math.sin(t * 0.31) + 0.03 * talk * Math.sin(t * 1.7);
+  const pitch = PM.pitch + 0.015 * Math.sin(t * 0.23) + 0.035 * talk * Math.sin(t * 5.1) - 0.03 * R.flash;
+  return { yaw, pitch, roll: -0.16 * yaw + 0.02 * Math.sin(t * 0.47),
+    eyeX: pfClamp((PM.gx - PM.yaw) / 0.3, -1, 1), eyeY: pfClamp((PM.gy - PM.pitch) / 0.2, -1, 1) };
+}
+
+// head shape from the marked eyes and mouth; X is in picture heights (0..aspect), Y 0..1
+function pfGeometry(f) {
+  const A = f.aspect, [e0, e1] = f.eyes;
+  const d = Math.max(0.05, Math.hypot((e1[0] - e0[0]) * A, e1[1] - e0[1]));
+  const eyY = (e0[1] + e1[1]) / 2, cx = ((e0[0] + e1[0]) / 2) * A;
+  const mx = f.mouth.x * A, my = f.mouth.y, mw = Math.max(0.02, f.mouth.w * A);
+  return { A, d, cx, eyY, cy: eyY - 0.07 * d, rx: 1.2 * d, ry: 1.46 * d, mx, my, mw,
+    chinY: my + 0.5 * d, shY: my + 1.05 * d };
+}
+function pfDepth(G, X, Y) {
+  const ex = (X - G.cx) / G.rx, ey = (Y - G.cy) / G.ry, e2 = ex * ex + ey * ey;
+  let z = e2 < 1 ? 0.9 * G.rx * Math.sqrt(1 - e2) : 0;
+  const noseY = G.eyY + (G.my - G.eyY) * 0.6;
+  z += 0.1 * G.rx * Math.exp(-((X - G.cx) ** 2) / (2 * (0.13 * G.d) ** 2) - ((Y - noseY) ** 2) / (2 * (0.3 * G.d) ** 2));
+  if (Y > G.cy) {                                                          // neck
+    const k = Math.abs(X - G.cx) / (0.62 * G.rx);
+    if (k < 1) z = Math.max(z, 0.5 * G.rx * Math.sqrt(1 - k * k) * (1 - pfSmooth(G.shY, G.shY + 0.8 * G.d, Y)));
+  }
+  return z;
+}
+// how much of the head's turn a point takes: the head all of it, the neck less, the body none
+function pfWeight(G, X, Y) {
+  const ex = (X - G.cx) / G.rx, ey = (Y - G.cy) / G.ry;
+  const head = 1 - pfSmooth(1.0, 1.45, Math.sqrt(ex * ex + ey * ey));
+  const neck = Y > G.cy
+    ? (1 - pfSmooth(0.7, 1.2, Math.abs(X - G.cx) / (0.75 * G.rx))) * (1 - pfSmooth(G.chinY, G.shY, Y)) : 0;
+  return Math.max(head, neck);
+}
+
+const PF_STRIDE = 11;          // X Y z weight jaw lift nx ny nz u v
+function pfBuild(f) {
+  const G = pfGeometry(f), NC = 36, NR = 36, xs = [], ys = [];
+  for (let i = 0; i <= NC; i++) xs.push((i / NC) * G.A);
+  for (let j = 0; j <= NR; j++) ys.push(j / NR);
+  const snap = (arr, v) => {
+    let b = 1;
+    for (let i = 1; i < arr.length - 1; i++) if (Math.abs(arr[i] - v) < Math.abs(arr[b] - v)) b = i;
+    arr[b] = v; return b;
+  };
+  const cL = snap(xs, G.mx - G.mw / 2), cR = snap(xs, G.mx + G.mw / 2), rM = snap(ys, G.my);
+  const base = [];
+  const vert = (X, Y, lip) => {
+    const e = 0.004, z = pfDepth(G, X, Y);
+    const gx = (pfDepth(G, X + e, Y) - pfDepth(G, X - e, Y)) / (2 * e);
+    const gy = (pfDepth(G, X, Y + e) - pfDepth(G, X, Y - e)) / (2 * e);
+    const n = Math.hypot(gx, gy, 1);
+    const lens = Math.max(0, 1 - ((X - G.mx) / (G.mw / 2)) ** 2);
+    let jaw = 0, lift = 0;
+    if (lip) jaw = lens;
+    else if (Y > G.my + 1e-6) {
+      jaw = (1 - pfSmooth(0.3 * G.mw, 0.9 * G.mw, Math.abs(X - G.mx))) * (1 - pfSmooth(G.chinY, G.chinY + 0.5 * G.d, Y));
+    } else if (Math.abs(Y - G.my) < 1e-6) lift = lens;
+    base.push(X, Y, z, pfWeight(G, X, Y), jaw, lift, -gx / n, -gy / n, 1 / n, X / G.A, Y);
+    return base.length / PF_STRIDE - 1;
+  };
+  const id = (i, j) => j * (NC + 1) + i;
+  for (let j = 0; j <= NR; j++) for (let i = 0; i <= NC; i++) vert(xs[i], ys[j], false);
+  const lower = new Map();
+  if (cR - cL >= 2) for (let i = cL + 1; i < cR; i++) lower.set(i, vert(xs[i], ys[rM], true));
+  const idx = [];
+  for (let j = 0; j < NR; j++) {
+    for (let i = 0; i < NC; i++) {
+      let a = id(i, j), b = id(i + 1, j);
+      const c = id(i, j + 1), d = id(i + 1, j + 1);
+      if (j === rM) { a = lower.get(i) ?? a; b = lower.get(i + 1) ?? b; }  // below the lips hangs on the jaw
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const upperLip = [], lowerLip = [];
+  for (let i = cL; i <= cR; i++) { upperLip.push(id(i, rM)); lowerLip.push(lower.get(i) ?? id(i, rM)); }
+  const count = base.length / PF_STRIDE;
+  return { G, f, base: Float32Array.from(base), count, idx: Uint16Array.from(idx), upperLip, lowerLip,
+    out: new Float32Array(count * 4) };
+}
+
+// turn one point with the head: returns [X, Y, depth, shade]
+function pfTurn(G, pose, X, Y, z, w, nx, ny, nz) {
+  const py0 = G.chinY, pz0 = -0.4 * G.rx, F = 2.6;
+  let dx = X - G.cx, dy = Y - py0, dz = z - pz0, ax = nx, ay = ny, az = nz;
+  if (w > 0.001) {
+    let c = Math.cos(w * pose.roll), s = Math.sin(w * pose.roll), q;
+    q = dx * c - dy * s; dy = dx * s + dy * c; dx = q;
+    q = ax * c - ay * s; ay = ax * s + ay * c; ax = q;
+    c = Math.cos(w * pose.pitch); s = Math.sin(w * pose.pitch);
+    q = dy * c + dz * s; dz = -dy * s + dz * c; dy = q;
+    q = ay * c + az * s; az = -ay * s + az * c; ay = q;
+    c = Math.cos(w * pose.yaw); s = Math.sin(w * pose.yaw);
+    q = dx * c + dz * s; dz = -dx * s + dz * c; dx = q;
+    q = ax * c + az * s; az = -ax * s + az * c; ax = q;
+  }
+  const zr = pz0 + dz, k = (F - z) / (F - zr);
+  return [G.cx + dx * k, G.cy + (py0 + dy - G.cy) * k, zr, pfClamp(1 + 1.1 * (az - nz), 0.45, 1.1)];
+}
+
+function pfDeform(M, pose, drop) {
+  const B = M.base, o = M.out;
+  for (let k = 0; k < M.count; k++) {
+    const b = k * PF_STRIDE;
+    const r = pfTurn(M.G, pose, B[b], B[b + 1] + drop * B[b + 4] - 0.2 * drop * B[b + 5], B[b + 2], B[b + 3],
+      B[b + 6], B[b + 7], B[b + 8]);
+    o[k * 4] = r[0]; o[k * 4 + 1] = r[1]; o[k * 4 + 2] = r[2]; o[k * 4 + 3] = r[3];
+  }
+}
+function pfPoint(M, pose, X, Y, lift = 0.01) {
+  const G = M.G;
+  return pfTurn(G, pose, X, Y, pfDepth(G, X, Y) + lift, pfWeight(G, X, Y), 0, 0, 1);
+}
+
+// --- WebGL -----------------------------------------------------------------------------------
+const PG = { gl: null, cv: null, failed: false, img: null, mesh: null, verts: null };
+
+function pgInit() {
+  try {
+    const cv = document.createElement("canvas");
+    const gl = cv.getContext("webgl", { premultipliedAlpha: true, alpha: true, antialias: true, depth: true,
+      preserveDrawingBuffer: true });
+    if (!gl) throw new Error("no webgl");
+    const sh = (type, src) => {
+      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      return s;
+    };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, "attribute vec4 a_p;attribute vec2 a_uv;varying vec2 v_uv;varying float v_s;" +
+      "void main(){v_uv=a_uv;v_s=a_p.w;gl_Position=vec4(a_p.xyz,1.0);}"));
+    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, "precision mediump float;uniform sampler2D u_t;uniform float u_a;" +
+      "varying vec2 v_uv;varying float v_s;void main(){vec4 c=texture2D(u_t,v_uv);if(c.a<0.02)discard;" +
+      "gl_FragColor=vec4(c.rgb*v_s,c.a)*u_a;}"));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("link");
+    gl.useProgram(prog);
+    PG.loc = { p: gl.getAttribLocation(prog, "a_p"), uv: gl.getAttribLocation(prog, "a_uv"),
+      a: gl.getUniformLocation(prog, "u_a") };
+    PG.pbuf = gl.createBuffer(); PG.uvbuf = gl.createBuffer(); PG.ibuf = gl.createBuffer();
+    PG.tex = gl.createTexture();
+    gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    PG.gl = gl; PG.cv = cv;
+    return true;
+  } catch (e) {
+    console.warn("moving face needs WebGL, using the still picture:", e);
+    PG.failed = true;
+    return false;
+  }
+}
+
+function pgPrepare(img, info) {
+  const gl = PG.gl;
+  if (PG.img !== img) {
+    gl.bindTexture(gl.TEXTURE_2D, PG.tex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    PG.img = img;
+  }
+  if (!PG.mesh || PG.mesh.f !== info) {
+    const M = pfBuild(info);
+    const uv = new Float32Array(M.count * 2);
+    for (let k = 0; k < M.count; k++) { uv[k * 2] = M.base[k * PF_STRIDE + 9]; uv[k * 2 + 1] = M.base[k * PF_STRIDE + 10]; }
+    gl.bindBuffer(gl.ARRAY_BUFFER, PG.uvbuf); gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, PG.ibuf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, M.idx, gl.STATIC_DRAW);
+    PG.verts = new Float32Array(M.count * 4);
+    PG.mesh = M;
+  }
+}
+
+function drawPhotoAvatar(cv, size, R, online, dt) {
+  if (PG.failed || (!PG.gl && !pgInit()) || PG.gl.isContextLost()) return drawPhotoFlat(cv, size, R, online, dt);
+  const img = PF.img, f = PF.info, gl = PG.gl;
+  pgPrepare(img, f);
+  const M = PG.mesh, G = M.G;
+  const g = cv.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== size * dpr) { cv.width = cv.height = size * dpr; }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, size, size);
+  const t = R.t, lv = R.level;
+  pfLife(dt, lv);
+  const pose = pmUpdate(dt, R, cv);
+
+  // fit the picture, breathing gently
+  const breath = 1 + 0.008 * Math.sin(t * 1.3);
+  const h = size * 0.98 * breath, w = h * G.A;
+  const x0 = (size - w) / 2 + (PF.glitch > 0 ? (Math.random() - 0.5) * 8 : 0);
+  const y0 = (size - h) / 2 + size * 0.01 + 1.5 * Math.sin(t * 1.3);
+  const SX = (X) => x0 + X * h, SY = (Y) => y0 + Y * h;
+  const power = (online ? 1 : 0.55) * (0.88 + 0.12 * Math.sin(t * 1.3) + 0.25 * lv + 0.35 * R.flash);
+  const drop = PF.jaw * 0.032;
+
+  // the turned head, drawn by the graphics card
+  pfDeform(M, pose, drop);
+  const o = M.out, V = PG.verts;
+  for (let k = 0; k < M.count; k++) {
+    V[k * 4] = (SX(o[k * 4]) / size) * 2 - 1;
+    V[k * 4 + 1] = 1 - (SY(o[k * 4 + 1]) / size) * 2;
+    V[k * 4 + 2] = pfClamp(-o[k * 4 + 2], -0.99, 0.99);
+    V[k * 4 + 3] = o[k * 4 + 3];
+  }
+  const W = Math.round(size * dpr);
+  if (PG.cv.width !== W) { PG.cv.width = PG.cv.height = W; }
+  gl.viewport(0, 0, W, W);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.bindBuffer(gl.ARRAY_BUFFER, PG.pbuf); gl.bufferData(gl.ARRAY_BUFFER, V, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(PG.loc.p); gl.vertexAttribPointer(PG.loc.p, 4, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, PG.uvbuf);
+  gl.enableVertexAttribArray(PG.loc.uv); gl.vertexAttribPointer(PG.loc.uv, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, PG.ibuf);
+  gl.bindTexture(gl.TEXTURE_2D, PG.tex);
+  gl.uniform1f(PG.loc.a, Math.min(1, 0.92 * power + 0.1) * (PF.glitch > 0 ? 0.75 : 1));
+  gl.drawElements(gl.TRIANGLES, M.idx.length, gl.UNSIGNED_SHORT, 0);
+
+  // the open mouth shows through the cut along the lips
+  if (drop > 0.0012) {
+    const P = (k) => [SX(o[k * 4]), SY(o[k * 4 + 1])];
+    g.save();
+    g.beginPath();
+    M.upperLip.forEach((k, i) => { const [x, y] = P(k); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    for (let i = M.lowerLip.length - 1; i >= 0; i--) { const [x, y] = P(M.lowerLip[i]); g.lineTo(x, y); }
+    g.closePath();
+    g.fillStyle = "rgba(2,6,14,0.96)"; g.fill();
+    g.clip();
+    const [mx, my] = P(M.upperLip[M.upperLip.length >> 1]);
+    const inner = g.createRadialGradient(mx, my + drop * h * 0.5, 0, mx, my + drop * h * 0.5, G.mw * h * 0.5);
+    inner.addColorStop(0, `rgba(90,190,255,${0.4 * PF.jaw})`); inner.addColorStop(1, "rgba(90,190,255,0)");
+    g.fillStyle = inner; g.fillRect(mx - G.mw * h, my - G.mw * h, G.mw * h * 2, G.mw * h * 2);
+    g.restore();
+  }
+  g.drawImage(PG.cv, 0, 0, size, size);
+
+  // eyes: lids when blinking, glow with his voice; the bright core moves where he looks
+  const lid = PF.blink > 0 ? Math.abs(PF.blink * 2 - 1) : 1;
+  const eyeW = h * G.A * 0.055;
+  for (const [ex, ey] of f.eyes) {
+    const p = pfPoint(M, pose, ex * G.A, ey);
+    const cx = SX(p[0]), cy = SY(p[1]);
+    if (lid < 0.95) {
+      g.fillStyle = "rgba(8,22,44,0.92)";
+      g.beginPath(); g.ellipse(cx, cy, eyeW, eyeW * 0.42 * (1 - lid) + 0.5, -pose.roll, 0, Math.PI * 2); g.fill();
+    }
+    g.save(); g.globalCompositeOperation = "lighter";
+    const a = (0.35 + 0.45 * lv + 0.6 * R.flash + 0.15 * Math.sin(t * 2.1)) * lid * (online ? 1 : 0.4);
+    const eg = g.createRadialGradient(cx, cy, 0, cx, cy, eyeW * 1.8);
+    eg.addColorStop(0, `rgba(160,225,255,${Math.min(1, a * 0.7)})`); eg.addColorStop(0.3, `rgba(60,180,255,${Math.min(1, a * 0.55)})`);
+    eg.addColorStop(1, "rgba(60,180,255,0)");
+    g.fillStyle = eg; g.fillRect(cx - eyeW * 2, cy - eyeW * 2, eyeW * 4, eyeW * 4);
+    if (lid > 0.4) {                                  // the pupil light that looks around
+      const px = cx + pose.eyeX * eyeW * 0.45, py = cy + pose.eyeY * eyeW * 0.18;
+      const pg = g.createRadialGradient(px, py, 0, px, py, eyeW * 0.5);
+      pg.addColorStop(0, `rgba(235,250,255,${Math.min(1, a * 1.1)})`); pg.addColorStop(1, "rgba(120,210,255,0)");
+      g.fillStyle = pg; g.fillRect(px - eyeW, py - eyeW, eyeW * 2, eyeW * 2);
+    }
+    g.restore();
+  }
+
+  // chest light pulses with his voice
+  if (f.chest) {
+    const p = pfPoint(M, pose, f.chest.x * G.A, f.chest.y, 0);
+    const cx = SX(p[0]), cy = SY(p[1]), r = f.chest.r * w;
+    g.save(); g.globalCompositeOperation = "lighter";
+    const a = (0.45 + 0.55 * lv + 0.4 * R.flash) * (0.85 + 0.15 * Math.sin(t * 2.4)) * (online ? 1 : 0.4);
+    const cg = g.createRadialGradient(cx, cy, 0, cx, cy, r * 2.6);
+    cg.addColorStop(0, `rgba(235,250,255,${Math.min(1, a)})`); cg.addColorStop(0.35, `rgba(70,190,255,${a * 0.6})`);
+    cg.addColorStop(1, "rgba(70,190,255,0)");
+    g.fillStyle = cg; g.fillRect(cx - r * 3, cy - r * 3, r * 6, r * 6);
+    g.restore();
+  }
+
+  // hologram: fine scanlines and a bright band sweeping down
+  g.save();
+  g.globalCompositeOperation = "destination-out";
+  g.fillStyle = "rgba(0,0,0,0.16)";
+  for (let y = 0; y < size; y += 3) g.fillRect(0, y, size, 1);
+  g.globalCompositeOperation = "lighter";
+  const band = ((t * 0.18) % 1.3) * size - size * 0.15;
+  const bg = g.createLinearGradient(0, band - 30, 0, band + 30);
+  bg.addColorStop(0, "rgba(80,190,255,0)"); bg.addColorStop(0.5, `rgba(80,190,255,${0.10 + 0.1 * lv})`); bg.addColorStop(1, "rgba(80,190,255,0)");
+  g.fillStyle = bg; g.fillRect(0, band - 30, size, 60);
+  // thinking: a ring of light circling the head (it turns with him)
+  if (R.think > 0.02) {
+    const top = pfPoint(M, pose, G.cx, G.cy - G.ry * 0.55, 0.0);
+    g.strokeStyle = `rgba(90,200,255,${0.7 * R.think})`; g.lineWidth = 3;
+    const a0 = t * 2.2;
+    g.beginPath(); g.ellipse(SX(top[0]), SY(top[1]), G.rx * h * 1.5, G.rx * h * 0.25, -pose.roll, a0, a0 + 1.5); g.stroke();
   }
   g.restore();
 }
