@@ -202,7 +202,7 @@ class Desktop:
     def focus(self, words: str) -> str | None:
         """Brings the first visible window whose title contains `words` to the front."""
         found: list[tuple[int, str]] = []
-        proto = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        proto = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)  # type: ignore[attr-defined,unused-ignore]
 
         def each(hwnd: int, _: Any) -> bool:
             if self._u.IsWindowVisible(hwnd):
