@@ -413,3 +413,6 @@
 - User's JARVIS memory reset on request (backup in D:/JARVIS Files/App/backups/jarvis-before-memory-reset-20261209-205340.db).
 - Mac: pywebview dock window added (see-through, hologram, page ring). User wants the Mac app to be a real native app, not a web view:
   next is a PySide6 (Qt) desktop app with the Windows look (frameless, glowing frames, side menu, pages, native hologram dock).
+- Discord safety (user request): web search only for everyone in Discord (owner too, no PC tools), joins only when told, test mode resets at start,
+  guard.py (name spam dropped, 3 calls/20 s mutes a person 60 s, 5 calls/15 s from anyone = "too much" + 15 s rest), ignore list (/jarvis-ignore, panel buttons).
+  v0.3.5 rebuilt (version kept, user asked), SHA-256 047c0af1…9da1, smoke-tested, copied to the public repo.
