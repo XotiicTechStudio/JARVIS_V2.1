@@ -553,6 +553,7 @@ class ChatService:
             for _ in range(MAX_TOOL_ROUNDS + 1):
                 calls: list[ToolCall] = []
                 said: list[str] = []
+                raw: Any = None  # a cloud brain's own turn, sent back exactly as it came
                 try:
                     stream = self.router.chat(messages, model=model, tools=schemas,
                                               options={"num_ctx": self.num_ctx, **VARIETY},
@@ -563,6 +564,7 @@ class ChatService:
                             [str(m["content"]) for m in messages if m.get("role") == "user"]))
                     async for chunk in answer:
                         calls.extend(chunk.tool_calls)
+                        raw = chunk.extra.get("raw_content", raw)
                         parts.append(chunk.content)
                         said.append(chunk.content)
                         if chunk.done:
@@ -581,8 +583,13 @@ class ChatService:
                 if not calls or self.tools is None:
                     break
                 status = "stopped"
-                messages.append({"role": "assistant", "content": "".join(said), "tool_calls": [
-                    {"function": {"name": c.name, "arguments": c.arguments}} for c in calls]})
+                turn: dict[str, Any] = {"role": "assistant", "content": "".join(said),
+                                        "tool_calls": [{"function": {"name": c.name,
+                                                                     "arguments": c.arguments}}
+                                                       for c in calls[:4]]}
+                if raw:
+                    turn["_raw"] = raw
+                messages.append(turn)
                 for c in calls[:4]:
                     yield ChatChunk(extra={"tool": c.name, "state": "running"})
                     if allowed is not None and c.name not in allowed:

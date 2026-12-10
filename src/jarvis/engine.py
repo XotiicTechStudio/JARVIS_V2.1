@@ -156,7 +156,7 @@ def _int(params: dict[str, Any], key: str, default: int | None = None) -> int:
 CHANGES = frozenset({
     "chat.set_style", "chat.new", "chat.delete", "models.set", "models.set_fun", "models.set_role",
     "models.refresh", "memory.add", "memory.delete", "voice.set", "game.set",
-    "approvals.decide", "notifications.read_all",
+    "approvals.decide", "notifications.read_all", "cloud.set_key", "cloud.remove",
 })
 
 
@@ -183,6 +183,10 @@ class Engine:
             "models.set_fun": self.models_set_fun,
             "models.set_role": self.models_set_role,
             "models.refresh": self.models_refresh,
+            "cloud.status": self.cloud_status,
+            "cloud.set_key": self.cloud_set_key,
+            "cloud.remove": self.cloud_remove,
+            "cloud.models": self.cloud_models,
             "models.pull": self.models_pull,
             "setup.scan": self.setup_scan,
             "ollama.start": self.ollama_start,
@@ -433,7 +437,101 @@ class Engine:
                 "coder_ok": r.installed(coder), "vision_ok": r.installed(vision),
                 "online": r.status.online,
                 "error": r.status.error, "version": r.status.version,
-                "installed": [to_json(m) for m in r.models]}
+                "installed": [to_json(m) for m in r.models],
+                "cloud": await self._cloud_names()}
+
+    async def _cloud_names(self) -> list[str]:
+        """Cloud brains the user has a key for (picked like any installed brain)."""
+        from jarvis.models.cloud import PREFIX
+
+        cloud = self.s.models.cloud
+        cached = await self.s.prefs.get("cloud.models", {}) or {}
+        if cloud is None:
+            return []
+        return [f"{PREFIX}{pid}/{m}" for pid, names in cached.items()
+                if cloud.configured(pid) for m in names]
+
+    # --- cloud brains: each user's OWN account and key, off until they add one ----------------
+    async def cloud_status(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.models.cloud import PREFIX
+
+        cloud = self.s.models.cloud
+        assert cloud is not None
+        cached = await self.s.prefs.get("cloud.models", {}) or {}
+        providers = []
+        for row in cloud.status():
+            names = cached.get(row["id"], []) if row["configured"] else []
+            providers.append({**row, "models": [f"{PREFIX}{row['id']}/{m}" for m in names]})
+        return {"providers": providers,
+                "notice": "With a cloud brain, what you say to JARVIS (and tool results) goes "
+                          "to that company and is billed to your own account. Local brains "
+                          "stay on this PC."}
+
+    async def cloud_set_key(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Saves the user's own API key after the company accepts it (never shown back)."""
+        from jarvis.models.cloud import PROVIDERS, CloudError
+
+        provider = _str(p, "provider", 20)
+        if provider not in PROVIDERS:
+            raise BadRequest("unknown cloud provider")
+        key = _str(p, "key", 300)
+        url = str(p.get("base_url") or "")[:300]
+        cloud = self.s.models.cloud
+        assert cloud is not None
+        old, old_url = cloud.key(provider), cloud.base_url(provider)
+        try:
+            cloud.set_key(provider, key, url or None)
+        except ValueError as e:
+            raise BadRequest(str(e)) from None
+        try:
+            names = await cloud.models(provider)
+        except CloudError as e:
+            if old:  # keep the key that worked before
+                cloud.set_key(provider, old, old_url or None)
+            else:
+                cloud.set_key(provider, None)
+            await self.s.audit.record(USER, "cloud.set_key", "rejected", {"provider": provider})
+            raise BadRequest(str(e)) from None
+        await self._cache_cloud(provider, names)
+        await self.s.audit.record(USER, "cloud.set_key", "ok",
+                                  {"provider": provider, "models": len(names)})
+        return await self.cloud_status(p)
+
+    async def cloud_remove(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.models.cloud import PROVIDERS
+
+        provider = _str(p, "provider", 20)
+        if provider not in PROVIDERS:
+            raise BadRequest("unknown cloud provider")
+        cloud = self.s.models.cloud
+        assert cloud is not None
+        cloud.set_key(provider, None)
+        await self._cache_cloud(provider, [])
+        await self.s.audit.record(USER, "cloud.remove", "ok", {"provider": provider})
+        await self.s.models.refresh()
+        return await self.cloud_status(p)
+
+    async def cloud_models(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.models.cloud import PROVIDERS, CloudError
+
+        provider = _str(p, "provider", 20)
+        if provider not in PROVIDERS:
+            raise BadRequest("unknown cloud provider")
+        cloud = self.s.models.cloud
+        assert cloud is not None
+        try:
+            await self._cache_cloud(provider, await cloud.models(provider))
+        except CloudError as e:
+            raise BadRequest(str(e)) from None
+        return await self.cloud_status(p)
+
+    async def _cache_cloud(self, provider: str, names: list[str]) -> None:
+        from jarvis.models.cloud import CLAUDE_DEFAULT
+
+        names = sorted(names, key=lambda n: (n != CLAUDE_DEFAULT, n))[:200]
+        cached = dict(await self.s.prefs.get("cloud.models", {}) or {})
+        cached[provider] = names
+        await self.s.prefs.set("cloud.models", cached)
 
     async def models_refresh(self, p: dict[str, Any]) -> dict[str, Any]:
         await self.s.models.refresh()

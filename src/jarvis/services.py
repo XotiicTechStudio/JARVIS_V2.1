@@ -129,6 +129,9 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     models = ModelRouter(OllamaClient(settings.ollama_url), bus, prefs, audit,
                          settings.default_model, presence,
                          max_concurrent=settings.max_concurrent_inference)
+    from jarvis.models.cloud import Cloud
+
+    models.cloud = Cloud(settings.base_dir / ".env")
     await models.load()  # never fails start-up: an offline Ollama is shown as a status
     models.start()
     st = models.status

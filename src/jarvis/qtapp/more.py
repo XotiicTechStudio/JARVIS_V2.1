@@ -709,6 +709,10 @@ class SettingsPage(Page):
         self.face, self.link = FacePanel(bridge, self.toast), LinkPanel(bridge, self.toast)
         left.addWidget(self.face)
         left.addWidget(self.link)
+        from jarvis.qtapp.cloudpanel import CloudPanel
+
+        self.cloud = CloudPanel(bridge, self.toast)
+        right.addWidget(self.cloud)
 
         about = Panel("About")
         about.body.addWidget(label(f"J.A.R.V.I.S. v{__version__} · Made by XotiicTech · "
@@ -731,12 +735,14 @@ class SettingsPage(Page):
         self.bridge.call("chat.styles", done=self._styles)
         self.face.refresh()
         self.link.refresh()
+        self.cloud.refresh()
 
     def _models(self, m: Any, e: str | None) -> None:
         if e or not isinstance(m, dict):
             self.brain_text.setText(e or "")
             return
         names = [str(x.get("name")) for x in m.get("installed") or [] if isinstance(x, dict)]
+        names += [str(x) for x in m.get("cloud") or []]  # cloud brains with a saved key
         for key, box in self.roles.items():
             box.clear()
             box.addItems(names)

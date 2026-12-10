@@ -20,6 +20,7 @@ from jarvis.core.approvals import NotAllowed
 from jarvis.core.event_bus import Event, EventBus
 from jarvis.core.prefs import Prefs
 from jarvis.core.presence import Presence, PresenceState
+from jarvis.models.cloud import Cloud, is_cloud
 from jarvis.models.ollama import (
     ChatChunk,
     ModelInfo,
@@ -79,6 +80,7 @@ class ModelRouter:
         self.running = 0
         self._health_interval = health_interval
         self._task: asyncio.Task[None] | None = None
+        self.cloud: Cloud | None = None  # set by services: cloud brains (own API keys)
 
     async def load(self) -> None:
         self.model = str(await self.prefs.get(PREF_MODEL, self.model))
@@ -98,6 +100,10 @@ class ModelRouter:
             status = ModelStatus(False, self.model, False, error="Ollama is not running")
         except OllamaError as e:
             status = ModelStatus(False, self.model, False, error=str(e)[:200])
+        if is_cloud(self.model):  # a cloud brain doesn't need Ollama, only its key
+            ok = self.installed(self.model)
+            status = ModelStatus(ok, self.model, ok, "cloud",
+                                 "" if ok else "add your API key in Settings > Cloud brains")
         if status != self.status:
             self.status = status
             await self.bus.publish(ModelStatusChanged(status=status))
@@ -106,8 +112,8 @@ class ModelRouter:
     async def set_model(self, actor: Actor, name: str) -> ModelStatus:
         """Switch the active model. Only models Ollama actually has can be chosen."""
         await self.refresh()
-        if name not in {m.name for m in self.models}:
-            raise ValueError(f"{name!r} is not an installed model")
+        if not self.installed(name):
+            raise ValueError(f"{name!r} is not an installed model (or its cloud key is missing)")
         old, self.model = self.model, name
         await self.prefs.set(PREF_MODEL, name)
         await self.audit.record(actor, "model.switch", "ok", {"from": old, "to": name})
@@ -117,8 +123,9 @@ class ModelRouter:
         """Choose (or clear, with None) the second brain used for Unfiltered/Funny chat."""
         if name is not None:
             await self.refresh()
-            if name not in {m.name for m in self.models}:
-                raise ValueError(f"{name!r} is not an installed model")
+            if not self.installed(name):
+                raise ValueError(f"{name!r} is not an installed model (or its cloud key is "
+                                 "missing)")
         old, self.fun_model = self.fun_model, name
         await self.prefs.set(PREF_FUN, name)
         await self.audit.record(actor, "model.set_fun", "ok", {"from": old, "to": name})
@@ -143,6 +150,8 @@ class ModelRouter:
             await self.refresh()
 
     def installed(self, name: str) -> bool:
+        if is_cloud(name):
+            return self.cloud is not None and self.cloud.available(name)
         return name in {m.name for m in self.models}
 
     async def chat(self, messages: list[dict[str, Any]], *,
@@ -153,6 +162,10 @@ class ModelRouter:
                    ) -> AsyncIterator[ChatChunk]:
         """Stream a reply (from `model`, default the main model), waiting for a free slot."""
         use = model or self.model
+        if is_cloud(use):
+            async for chunk in self._cloud_chat(use, messages, tools, source, think):
+                yield chunk
+            return
         if not self.status.online or not self.installed(use):
             await self.refresh()
             if not self.status.online:
@@ -182,10 +195,28 @@ class ModelRouter:
             if self.presence is not None:
                 await self.presence.report(f"model:{source}", None)
 
+    async def _cloud_chat(self, use: str, messages: list[dict[str, Any]],
+                          tools: list[dict[str, Any]] | None, source: str,
+                          think: bool | None) -> AsyncIterator[ChatChunk]:
+        """A cloud brain: no GPU queue; the chat goes to the company the user picked."""
+        if self.cloud is None:
+            raise OllamaError("cloud brains aren't available")
+        self.running += 1
+        try:
+            if self.presence is not None:
+                await self.presence.report(f"model:{source}", PresenceState.THINKING,
+                                           f"thinking with {use}")
+            async for chunk in self.cloud.chat(use, messages, tools, think):
+                yield chunk
+        finally:
+            self.running -= 1
+            if self.presence is not None:
+                await self.presence.report(f"model:{source}", None)
+
     async def warm(self, model: str | None = None, num_ctx: int | None = None) -> bool:
         """Preloads a brain (only one fits in 8 GB of VRAM; loading takes 5-20 s)."""
         use = model or self.model
-        if not self.status.online or not self.installed(use):
+        if is_cloud(use) or not self.status.online or not self.installed(use):
             return False
         try:
             await self.client.load(use, self.keep_alive, num_ctx)

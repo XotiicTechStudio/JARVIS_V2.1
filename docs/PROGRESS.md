@@ -422,3 +422,16 @@
 - 2026-12-10: Linked PCs (Windows + Mac over Tailscale): pairing code, signed requests, each PC keeps its own permissions, ask_linked_pc tool, chat handoff, face copy. Mac: load face from Windows; cleaner voice (resample, no clipping). CI builds Mac only. 310 tests.
 - 2026-12-10: Discord: the bot ignores its own voice heard back through someone's mic (he was answering himself after replies); exe rebuilt (SHA 9616462a...).
 - 2026-12-10: Chat 'Send to my other PC' on Windows and Mac; public README: Mac app + Linked PCs how-to.
+
+## 2026-12-10: Cloud brains (Claude, ChatGPT, DeepSeek, any OpenAI-compatible)
+- `models/cloud.py`: optional cloud brains named `cloud/<provider>/<model>`. Each user adds
+  their OWN API key (Settings > Cloud brains, Windows + Mac); the key is checked with the company
+  before it's kept, saved only in .env, never shown back, logged or put in the installer.
+- Claude via the official `anthropic` SDK (streaming, tool use, adaptive effort, refusal
+  fallbacks); OpenAI/DeepSeek/custom via their OpenAI-compatible streaming API.
+- Router: cloud brains skip Ollama and the GPU queue; usable for main, fun, coder and vision
+  (so self-fixes can use Claude). Every tool call still goes through JARVIS's permissions.
+- Every tool call gets a result (skipped ones are marked "not run"); Claude's own turns are sent
+  back unchanged.
+- Tests: tests/test_cloud.py (11). Full suite 322 passed; ruff, mypy (win32/darwin/linux) clean;
+  dotnet build OK; Mac settings drawn. Not tested: a real call with a real key (no key here).
