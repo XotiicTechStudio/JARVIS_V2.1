@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
 
 namespace Jarvis.Desktop.Controls;
 
@@ -22,8 +23,6 @@ public sealed class Face : FrameworkElement
     /// <summary>0..1 just woken (fades out).</summary>
     public double Flash { get; set; }
 
-    /// <summary>The user's own face picture (from `python -m jarvis.avatar`); null = wireframe.</summary>
-    public PhotoFace? Photo { get; set; }
 
     private const double Hinge = 0.345;
     private readonly Random _rnd = new(7); // same seed: the bloom copy blinks in step
@@ -35,6 +34,16 @@ public sealed class Face : FrameworkElement
 
     public Face()
     {
+        _model = new GeometryModel3D { Geometry = _mesh };
+        var scene = new Model3DGroup();
+        scene.Children.Add(new AmbientLight(Color.FromRgb(128, 128, 128)));
+        scene.Children.Add(new DirectionalLight(Color.FromRgb(128, 128, 128), new Vector3D(0, 0, -1)));
+        scene.Children.Add(_model);
+        _vp.Camera = _cam;
+        _vp.Children.Add(new ModelVisual3D { Content = scene });
+        _vp.OpacityMask = Scanlines; // hologram scanlines, only over the picture
+        AddVisualChild(_vp);
+        AddVisualChild(_overlay);
         Loaded += (_, _) => CompositionTarget.Rendering += Tick;
         Unloaded += (_, _) => CompositionTarget.Rendering -= Tick;
     }
@@ -66,6 +75,8 @@ public sealed class Face : FrameworkElement
         _gazeX += (_gazeTX - _gazeX) * Math.Min(1, dt * 10);
         _gazeY += (_gazeTY - _gazeY) * Math.Min(1, dt * 10);
         _jaw += (Level - _jaw) * Math.Min(1, dt * 18);
+        if (_photo is not null)
+            _pose = _motion.Update(dt, _t, Think, Flash, _jaw, Flash > 0.05 || Level > 0.05, PointerDirection());
     }
 
     // head surface: y -1 (crown) .. 1 (chin)
@@ -253,63 +264,211 @@ public sealed class Face : FrameworkElement
     private static Color Blue(double a, double light = 0) =>
         Color.FromArgb((byte)Math.Clamp(a * 255, 0, 255), (byte)(60 + 175 * light), (byte)(180 + 70 * light), 255);
 
+    // ------------------------------------------------------------ moving picture face
+    // The picture is laid over a 3D head shape (HeadMesh) and drawn with WPF 3D, so he turns his
+    // head, nods and tilts. Under it (this element's own drawing) is the open mouth that shows
+    // through the cut along the lips; over it (_overlay) are the eye and chest lights.
+
+    private PhotoFace? _photo;
+    /// <summary>The user's own face picture (from `python -m jarvis.avatar`); null = wireframe.</summary>
+    public PhotoFace? Photo
+    {
+        get => _photo;
+        set
+        {
+            _photo = value;
+            _vp.Visibility = value is null ? Visibility.Collapsed : Visibility.Visible;
+            if (value is null) using (_overlay.RenderOpen()) { }
+        }
+    }
+
+    /// <summary>A fixed head pose (for snapshots); null = he looks around by himself.</summary>
+    public HeadPose? Hold { get; set; }
+
+    private readonly Viewport3D _vp = new() { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    private readonly MeshGeometry3D _mesh = new();
+    private readonly GeometryModel3D _model;
+    private readonly OrthographicCamera _cam = new()
+    {
+        LookDirection = new Vector3D(0, 0, -1), UpDirection = new Vector3D(0, 1, 0),
+        NearPlaneDistance = 0, FarPlaneDistance = 4000,
+    };
+    private readonly DrawingVisual _overlay = new();
+    private readonly HeadMotion _motion = new(11);
+    private HeadMesh? _head;
+    private PhotoFace? _headFor;
+    private (double X, double Y, double Z, double Shade)[] _pts = Array.Empty<(double, double, double, double)>();
+    private HeadPose _pose;
+    private Point _cursor;
+    private bool _cursorKnown;
+    private double _cursorAt = -99;
+
+    private static readonly Brush Scanlines = MakeScanlines();
+
+    private static Brush MakeScanlines()
+    {
+        var b = new LinearGradientBrush
+        {
+            MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(0, 0), EndPoint = new Point(0, 3),
+            SpreadMethod = GradientSpreadMethod.Repeat,
+        };
+        b.GradientStops.Add(new GradientStop(Colors.Black, 0));
+        b.GradientStops.Add(new GradientStop(Colors.Black, 0.666));
+        b.GradientStops.Add(new GradientStop(Color.FromArgb(214, 0, 0, 0), 0.667));
+        b.GradientStops.Add(new GradientStop(Color.FromArgb(214, 0, 0, 0), 1));
+        b.Freeze();
+        return b;
+    }
+
+    protected override int VisualChildrenCount => 2;
+    protected override Visual GetVisualChild(int index) => index == 0 ? _vp : _overlay;
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        _vp.Measure(availableSize);
+        return base.MeasureOverride(availableSize);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        _vp.Arrange(new Rect(finalSize));
+        return finalSize;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out CursorPoint p);
+    private struct CursorPoint { public int X, Y; }
+
+    /// <summary>Which way the mouse pointer is from his face (-1..1), only while it moves.</summary>
+    private Vector? PointerDirection()
+    {
+        try
+        {
+            if (!GetCursorPos(out var c) || PresentationSource.FromVisual(this) is null) return null;
+            var now = new Point(c.X, c.Y);
+            if (!_cursorKnown) { _cursor = now; _cursorKnown = true; }
+            if ((now - _cursor).Length > 3) { _cursor = now; _cursorAt = _t; }
+            if (_t - _cursorAt > 3.5) return null;
+            var me = PointToScreen(new Point(ActualWidth / 2, ActualHeight * 0.38));
+            double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            double sw = Math.Max(500, SystemParameters.PrimaryScreenWidth * 0.45 * dpi);
+            double sh = Math.Max(400, SystemParameters.PrimaryScreenHeight * 0.5 * dpi);
+            return new Vector((now.X - me.X) / sw, (now.Y - me.Y) / sh);
+        }
+        catch (InvalidOperationException)
+        {
+            return null; // not on screen yet
+        }
+    }
+
+    private void BuildMesh(PhotoFace f)
+    {
+        _head = new HeadMesh(f);
+        _headFor = f;
+        _pts = new (double, double, double, double)[_head.Count];
+        var tc = new PointCollection(_head.Uv); tc.Freeze();
+        var ti = new Int32Collection(_head.Triangles); ti.Freeze();
+        _mesh.TextureCoordinates = tc;
+        _mesh.TriangleIndices = ti;
+        var brush = new ImageBrush(f.Image) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, 1, 1) };
+        brush.Freeze();
+        _model.Material = new DiffuseMaterial(brush);
+    }
+
     private void RenderPhoto(DrawingContext dc, double size, PhotoFace f)
     {
+        if (!ReferenceEquals(_headFor, f)) BuildMesh(f);
+        var head = _head!;
+        var pose = Hold ?? _pose;
         double lv = Level;
         double breath = 1 + 0.008 * Math.Sin(_t * 1.3);
         double h = size * 0.98 * breath, w = h * f.Aspect;
         double x0 = (ActualWidth - w) / 2, y0 = (ActualHeight - h) / 2 + 1.5 * Math.Sin(_t * 1.3);
-        Point At(Point p) => new(x0 + p.X * w, y0 + p.Y * h);
-        var rect = new Rect(x0, y0, w, h);
+        Point S(double x, double y) => new(x0 + x * h, y0 + y * h);
         double power = Math.Min(1, Power * (0.9 + 0.1 * Math.Sin(_t * 1.3)) + 0.2 * lv);
+        double drop = _jaw * 0.032;
 
-        dc.PushOpacity(power);
-        dc.DrawImage(f.Image, rect);
-
-        // mouth: the chin drops with his real voice
-        double drop = _jaw * h * 0.022;
-        var m = At(f.Mouth);
-        double mw = f.MouthW * w;
-        if (drop > 0.3)
+        // the turned head
+        head.Deform(pose, drop, _pts);
+        var pos = new Point3DCollection(_pts.Length);
+        var nor = new Vector3DCollection(_pts.Length);
+        foreach (var p in _pts)
         {
-            var dark = new SolidColorBrush(Color.FromArgb(240, 2, 6, 14)); dark.Freeze();
-            dc.DrawEllipse(dark, null, new Point(m.X, m.Y + drop * 0.45), mw * 0.36, drop * 0.75 + 0.5);
-            var chin = f.Chin;
-            double cw = chin.PixelWidth / (double)f.Image.PixelWidth * w, ch = chin.PixelHeight / (double)f.Image.PixelHeight * h;
-            var chinRect = new Rect(m.X - mw * 0.75, m.Y + drop, cw, ch);
-            var mask = new RadialGradientBrush { Center = new Point(0.5, 0.25), GradientOrigin = new Point(0.5, 0.25), RadiusX = 0.55, RadiusY = 0.9 };
-            mask.GradientStops.Add(new GradientStop(Colors.Black, 0.55));
-            mask.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
-            mask.Freeze();
-            dc.PushOpacityMask(mask);
-            dc.DrawImage(chin, chinRect);
+            pos.Add(new Point3D(x0 + p.X * h, -(y0 + p.Y * h), p.Z * h));
+            double s = Math.Min(1, p.Shade);
+            nor.Add(new Vector3D(Math.Sqrt(1 - s * s), 0, s)); // lit by how much it faces you
+        }
+        pos.Freeze(); nor.Freeze();
+        _mesh.Positions = pos;
+        _mesh.Normals = nor;
+        _cam.Position = new Point3D(ActualWidth / 2, -ActualHeight / 2, 2000);
+        _cam.Width = ActualWidth;
+        _vp.Opacity = power;
+
+        // the open mouth (under the picture, seen through the cut along the lips)
+        if (drop > 0.0012)
+        {
+            var lip = head.UpperLip.Select(k => S(_pts[k].X, _pts[k].Y))
+                .Concat(head.LowerLip.Reverse().Select(k => S(_pts[k].X, _pts[k].Y))).ToList();
+            var g = new StreamGeometry();
+            using (var ctx = g.Open())
+            {
+                ctx.BeginFigure(lip[0], true, true);
+                ctx.PolyLineTo(lip.Skip(1).ToList(), true, true);
+            }
+            g.Freeze();
+            var dark = new SolidColorBrush(Color.FromArgb(245, 2, 6, 14)); dark.Freeze();
+            dc.DrawGeometry(dark, null, g);
+            dc.PushClip(g);
+            var mid = lip[head.UpperLip.Length / 2];
+            var inner = new RadialGradientBrush();
+            inner.GradientStops.Add(new GradientStop(Blue(0.4 * _jaw), 0));
+            inner.GradientStops.Add(new GradientStop(Blue(0), 1));
+            inner.Freeze();
+            dc.DrawEllipse(inner, null, new Point(mid.X, mid.Y + drop * h * 0.5), head.MouthW * h * 0.5, head.MouthW * h * 0.5);
             dc.Pop();
         }
 
-        // eyes: lids when blinking, glow with his voice
+        using var o = _overlay.RenderOpen();
+        o.PushOpacity(Math.Max(0.4, power));
+
+        // eyes: lids when blinking, glow with his voice; the bright core moves where he looks
         double lid = _blink > 0 ? Math.Abs(_blink * 2 - 1) : 1;
         double eyeW = w * 0.055;
         foreach (var e in f.Eyes)
         {
-            var c = At(e);
+            var (ex, ey) = head.Feature(pose, e.X * f.Aspect, e.Y);
+            var c = S(ex, ey);
             if (lid < 0.95)
             {
                 var lidBrush = new SolidColorBrush(Color.FromArgb(235, 8, 22, 44)); lidBrush.Freeze();
-                dc.DrawEllipse(lidBrush, null, c, eyeW, eyeW * 0.42 * (1 - lid) + 0.4);
+                o.PushTransform(new RotateTransform(-pose.Roll * 180 / Math.PI, c.X, c.Y));
+                o.DrawEllipse(lidBrush, null, c, eyeW, eyeW * 0.42 * (1 - lid) + 0.4);
+                o.Pop();
             }
             double a = Math.Min(1, (0.3 + 0.45 * lv + 0.6 * Flash + 0.12 * Math.Sin(_t * 2.1)) * lid);
             var glow = new RadialGradientBrush();
-            glow.GradientStops.Add(new GradientStop(Blue(a, 1), 0));
-            glow.GradientStops.Add(new GradientStop(Blue(a * 0.6), 0.3));
+            glow.GradientStops.Add(new GradientStop(Blue(a * 0.8, 0.6), 0));
+            glow.GradientStops.Add(new GradientStop(Blue(a * 0.5), 0.3));
             glow.GradientStops.Add(new GradientStop(Blue(0), 1));
             glow.Freeze();
-            dc.DrawEllipse(glow, null, c, eyeW * 1.8, eyeW * 1.8);
+            o.DrawEllipse(glow, null, c, eyeW * 1.8, eyeW * 1.8);
+            if (lid > 0.4)
+            {
+                var pc = new Point(c.X + pose.EyeX * eyeW * 0.45, c.Y + pose.EyeY * eyeW * 0.18);
+                var core = new RadialGradientBrush();
+                core.GradientStops.Add(new GradientStop(Blue(Math.Min(1, a * 1.1), 1), 0));
+                core.GradientStops.Add(new GradientStop(Blue(0, 0.5), 1));
+                core.Freeze();
+                o.DrawEllipse(core, null, pc, eyeW * 0.5, eyeW * 0.5);
+            }
         }
 
         // chest light pulses with his voice
         if (f.Chest is Point cp)
         {
-            var c = At(cp);
+            var (px, py) = head.Feature(pose, cp.X * f.Aspect, cp.Y, 0);
+            var c = S(px, py);
             double r = f.ChestR * w;
             double a = Math.Min(1, (0.45 + 0.55 * lv + 0.4 * Flash) * (0.85 + 0.15 * Math.Sin(_t * 2.4)));
             var glow = new RadialGradientBrush();
@@ -317,38 +476,45 @@ public sealed class Face : FrameworkElement
             glow.GradientStops.Add(new GradientStop(Blue(a * 0.55), 0.35));
             glow.GradientStops.Add(new GradientStop(Blue(0), 1));
             glow.Freeze();
-            dc.DrawEllipse(glow, null, c, r * 2.6, r * 2.6);
+            o.DrawEllipse(glow, null, c, r * 2.6, r * 2.6);
         }
 
-        // hologram scanlines and a sweeping band, only over the picture itself
-        var shape = new ImageBrush(f.Image) { Stretch = Stretch.Fill, ViewportUnits = BrushMappingMode.Absolute, Viewport = rect };
-        shape.Freeze();
-        dc.PushOpacityMask(shape);
-        var line = new SolidColorBrush(Color.FromArgb(40, 0, 0, 0)); line.Freeze();
-        for (double y = y0; y < y0 + h; y += 3) dc.DrawRectangle(line, null, new Rect(x0, y, w, 1));
+        // a soft band of light sweeping down the hologram
         double band = y0 + ((_t * 0.18) % 1.3) * h - h * 0.15;
         var bandBrush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
         bandBrush.GradientStops.Add(new GradientStop(Blue(0), 0));
-        bandBrush.GradientStops.Add(new GradientStop(Blue(0.12 + 0.1 * lv), 0.5));
+        bandBrush.GradientStops.Add(new GradientStop(Blue(0.1 + 0.08 * lv), 0.5));
         bandBrush.GradientStops.Add(new GradientStop(Blue(0), 1));
         bandBrush.Freeze();
-        dc.DrawRectangle(bandBrush, null, new Rect(x0, band - h * 0.05, w, h * 0.1));
-        dc.Pop();
-        dc.Pop();
+        var soft = new RadialGradientBrush { RadiusX = 0.5, RadiusY = 0.5 };
+        soft.GradientStops.Add(new GradientStop(Colors.Black, 0.6));
+        soft.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
+        soft.Freeze();
+        var pictureRect = new Rect(x0, y0, w, h);
+        o.PushOpacityMask(soft);
+        o.DrawRectangle(Brushes.Transparent, null, pictureRect); // sets the mask's bounds
+        o.DrawRectangle(bandBrush, null, new Rect(x0, band - h * 0.05, w, h * 0.1));
+        o.Pop();
 
+        // thinking: a ring of light circling the head (it turns with him)
         if (Think > 0.02)
         {
-            var c = new Point(ActualWidth / 2, At(f.Eyes[0]).Y - h * 0.02);
-            double a0 = _t * 2.2;
+            var hd = head.Head;
+            var (tx, ty) = head.Feature(pose, hd.Cx, hd.Cy - hd.Ry * 0.55, 0);
+            var c = S(tx, ty);
+            double a0 = _t * 2.2, rx = hd.Rx * h * 1.5, ry = hd.Rx * h * 0.25;
             var pts = new List<Point>();
             for (int k = 0; k <= 16; k++)
             {
                 double a = a0 + 1.5 * k / 16;
-                pts.Add(new Point(c.X + w * 0.42 * Math.Cos(a), c.Y + h * 0.07 * Math.Sin(a)));
+                pts.Add(new Point(c.X + rx * Math.Cos(a), c.Y + ry * Math.Sin(a)));
             }
             var pen = new Pen(new SolidColorBrush(Blue(0.7 * Think)), 2.5); pen.Freeze();
-            Poly(dc, pts, pen);
+            o.PushTransform(new RotateTransform(-pose.Roll * 180 / Math.PI, c.X, c.Y));
+            Poly(o, pts, pen);
+            o.Pop();
         }
+        o.Pop();
     }
 
     private void DrawThinking(DrawingContext dc, double think)
@@ -371,27 +537,7 @@ public sealed class Face : FrameworkElement
 
 /// <summary>A prepared face picture and where its eyes, mouth and chest light are (0..1).</summary>
 public sealed record PhotoFace(BitmapSource Image, Point[] Eyes, Point Mouth, double MouthW,
-                               Point? Chest, double ChestR, double Aspect)
-{
-    private CroppedBitmap? _chin;
-
-    /// <summary>The chin below the lips (moves down when he talks).</summary>
-    public CroppedBitmap Chin
-    {
-        get
-        {
-            if (_chin is not null) return _chin;
-            int w = Image.PixelWidth, h = Image.PixelHeight;
-            var r = new Int32Rect((int)Math.Max(0, (Mouth.X - MouthW * 0.75) * w), (int)(Mouth.Y * h),
-                                  (int)(MouthW * 1.5 * w), (int)(MouthW * 0.9 * w));
-            r.Width = Math.Min(r.Width, w - r.X);
-            r.Height = Math.Min(r.Height, h - r.Y);
-            _chin = new CroppedBitmap(Image, r);
-            _chin.Freeze();
-            return _chin;
-        }
-    }
-}
+                               Point? Chest, double ChestR, double Aspect);
 
 /// <summary>The face with bloom: a blurred copy behind the sharp one (like GlowReactor).</summary>
 public sealed class GlowFace : Grid
@@ -411,6 +557,7 @@ public sealed class GlowFace : Grid
     public double Level { set { Bloom.Level = value; Core.Level = value; } }
     public double Think { set { Bloom.Think = value; Core.Think = value; } }
     public double Flash { set { Bloom.Flash = value; Core.Flash = value; } }
+    public HeadPose? Hold { set { Bloom.Hold = value; Core.Hold = value; } }
     public PhotoFace? Photo
     {
         set

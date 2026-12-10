@@ -145,6 +145,13 @@ public partial class App : Application
         dock.SimulateTalk();
         await Task.Delay(400);
         Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-face-talking");
+        dock.HoldPose(new Controls.HeadPose(0.42, 0.08, -0.07, 1, 0));
+        await Task.Delay(300);
+        Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-face-turned");
+        dock.HoldPose(new Controls.HeadPose(-0.4, -0.18, 0.07, -1, -1));
+        await Task.Delay(300);
+        Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-face-looking-up");
+        dock.HoldPose(null);
         dock.Close();
         var mod = new ModuleWindow(Shell.Modules.First(m => m.Key == "chat"), 0) { Left = -30000, Top = -30000, Width = 900, Height = 640 };
         mod.Show();

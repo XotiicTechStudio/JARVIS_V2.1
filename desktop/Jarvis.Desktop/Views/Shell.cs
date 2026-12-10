@@ -565,6 +565,7 @@ public sealed class DockWindow : Window
     public void SetRing(bool open, bool focus = true)
     {
         _ringOpen = open;
+        if (!open) _title.Visibility = Visibility.Collapsed; // no button name left over the face
         for (int i = 0; i < _ring.Count; i++)
         {
             var (b, x, y) = _ring[i];
@@ -677,6 +678,9 @@ public sealed class DockWindow : Window
     }
 
     public void ToggleFace() => SetFace(!_showFace);
+
+    /// <summary>Holds the face in one pose (snapshots); null lets him look around again.</summary>
+    public void HoldPose(Controls.HeadPose? pose) => _face.Hold = pose;
 
     /// <summary>A click on the core: stop him if he's talking or thinking, else listen now.</summary>
     private async void ClickCore()

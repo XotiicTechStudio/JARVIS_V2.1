@@ -310,3 +310,16 @@
   (`dock-face`, `dock-face-talking`). Tests: tests/test_avatar.py.
 - The exact command used for this picture:
   `python -m jarvis.avatar picture.png --crop 416,0,1256,830 --eyes 338,270,508,270 --mouth 420,425,120 --chest 420,780,45`
+
+## 2026-12-10: the face moves (full head movement, looks around)
+- The picture is laid over a 3D head shape (rounded head, nose, neck, placed from the marked eyes
+  and mouth) and drawn as a mesh: WebGL in the command center (`avatar.js`), WPF 3D in the dock
+  (`Controls/HeadMesh.cs` + `Face.cs`). He turns (about ±25°), nods and tilts; the body stays put.
+- Eyes lead, the head follows (springs). He looks around by himself, up and aside while thinking,
+  faces you when woken or talking, nods a little while talking, and follows the mouse pointer
+  while it moves (3.5 s after it stops he goes back to looking around).
+- Mouth: the mesh is cut along the lips, the jaw drops with his real voice and the open mouth
+  shows through (works while the head is turned).
+- Checked: browser (turned right, left+up, talking while turned, pointer follow; 0.3 ms/frame,
+  no console errors) and dock snapshots `dock-face-turned`, `dock-face-looking-up`.
+  Browsers without WebGL get the still picture. Tests 263 passed, ruff + mypy clean.
