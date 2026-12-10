@@ -42,6 +42,7 @@ from jarvis.ui import uiprefs
 
 log = logging.getLogger(__name__)
 
+HANDOFF_MAX = 60  # messages of a chat handed to a linked PC
 CALL_PREF = "discord.call_conversation"  # the bot's live call conversation (deleted on leave)
 BOT_GUEST = ("people in the user's Discord voice call, heard through JARVIS's Discord bot. Each "
              "message starts with the speaker's Discord name, so you know who is talking; "
@@ -205,6 +206,14 @@ class Engine:
             "voice.mute": self.voice_mute,
             "voice.speaker_mute": self.voice_speaker_mute,
             "discord.mute": self.discord_mute,
+            "link.status": self.link_status,
+            "link.enable": self.link_enable,
+            "link.pair_start": self.link_pair_start,
+            "link.pair_join": self.link_pair_join,
+            "link.forget": self.link_forget,
+            "link.tools": self.link_tools,
+            "link.ask": self.link_ask,
+            "link.handoff": self.link_handoff,
             "updates.check": self.updates_check,
             "discord.status": self.discord_status,
             "discord.configure": self.discord_configure,
@@ -242,6 +251,8 @@ class Engine:
         self._pc_last = 0.0  # what friends in a call say goes here
         self.bot: Any = None  # the Discord bot, when DISCORD_TOKEN is set
         self._bot_cid: int | None = None  # the bot's call conversation (deleted on leave)
+        self.link: Any = None  # linked PCs (jarvis.link)
+        self._link_cids: dict[str, int] = {}  # linked PC -> its "ask" conversation
         self._text_cids: dict[int, tuple[int, float]] = {}  # Discord channel -> (chat, last)
         self._bot_last = 0.0  # last request in the bot's call (5 quiet minutes = deleted)
         self._update: dict[str, Any] | None = None  # the newer release found by the last check
@@ -738,6 +749,151 @@ class Engine:
         self.voice.set_muted(on)
         await self.s.prefs.set(MUTE_PREF, on)
         return {"muted": on}
+
+    # --- linked PCs (jarvis.link): your Windows PC and Mac as one, over Tailscale ------------
+    async def start_link(self) -> None:
+        import socket
+
+        from jarvis.link import ON_PREF, Link
+
+        name = re.sub(r"[\x00-\x1f]", "", socket.gethostname())[:60] or "This PC"
+        self.link = Link(self.s.prefs, self.s.settings.base_dir / ".env", name, self._link_call)
+        await self.link.load()
+        if await self.s.prefs.get(ON_PREF, False) and not os.environ.get("JARVIS_QUIET"):
+            await self.link.start()
+
+    def _linked(self) -> Any:
+        if self.link is None:
+            raise BadRequest("Linked PCs aren't ready yet.")
+        return self.link
+
+    async def link_status(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.link import TOOLS_PREF, os_name
+
+        return {**self._linked().status(), "os": os_name(),
+                "tools": bool(await self.s.prefs.get(TOOLS_PREF, False))}
+
+    async def link_enable(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Turns Linked PCs on or off (off by default)."""
+        from jarvis.link import ON_PREF
+
+        link, on = self._linked(), bool(p.get("on"))
+        await self.s.prefs.set(ON_PREF, on)
+        if on:
+            await link.start()
+        else:
+            await link.stop()
+        return await self.link_status({})
+
+    async def link_pair_start(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Shows a one-time code (10 minutes) for the other PC to type in."""
+        from jarvis.link import LinkError
+
+        try:
+            self._linked().start_pairing()
+        except LinkError as e:
+            raise BadRequest(str(e)) from None
+        return await self.link_status({})
+
+    async def link_pair_join(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.link import LinkError
+
+        try:
+            peer = await self._linked().pair(_str(p, "address", 100), _str(p, "code", 40))
+        except LinkError as e:
+            raise BadRequest(str(e)) from None
+        await self.s.audit.record(USER, "link.paired", "ok", {"pc": peer.name, "os": peer.os})
+        return await self.link_status({})
+
+    async def link_forget(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Unlinks a PC here (its key is deleted; it can't reach this PC any more)."""
+        from jarvis.link import LinkError
+
+        try:
+            await self._linked().forget(_str(p, "id", 16))
+        except LinkError as e:
+            raise BadRequest(str(e)) from None
+        await self.s.audit.record(USER, "link.forgotten", "ok", {"id": _str(p, "id", 16)})
+        return await self.link_status({})
+
+    async def link_tools(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Lets linked PCs use this PC's safe tools (never ones that need an approval)."""
+        from jarvis.link import TOOLS_PREF
+
+        await self.s.prefs.set(TOOLS_PREF, bool(p.get("on")))
+        return await self.link_status({})
+
+    async def link_ask(self, p: dict[str, Any]) -> dict[str, str]:
+        """Asks JARVIS on a linked PC; he answers there, with that PC's permissions."""
+        from jarvis.link import LinkError
+
+        try:
+            answer = await self._linked().call(_str(p, "id", 16), "ask",
+                                               {"text": _str(p, "text")}, timeout=300)
+        except LinkError as e:
+            raise BadRequest(str(e)) from None
+        return {"answer": str(answer or "")}
+
+    async def link_handoff(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Sends a chat to a linked PC, so you carry on there where you left off."""
+        from jarvis.link import LinkError
+
+        cid = _int(p, "conversation_id")
+        msgs = [(m.role, m.content) for m in await self.s.chat.messages(cid)
+                if m.role in ("user", "assistant") and m.content.strip()][-HANDOFF_MAX:]
+        if not msgs:
+            raise BadRequest("That chat is empty.")
+        title = next((c.title for c in await self.s.chat.conversations() if c.id == cid),
+                     "Chat")
+        try:
+            out = await self._linked().call(_str(p, "id", 16), "handoff",
+                                            {"title": str(title), "messages": msgs})
+        except LinkError as e:
+            raise BadRequest(str(e)) from None
+        return {"sent": len(msgs), "remote": out}
+
+    async def _link_call(self, peer: Any, name: str, params: dict[str, Any]) -> Any:
+        """A linked PC's request, answered with THIS PC's permissions: no approvals from there,
+        tools only if allowed here and then only the safe ones."""
+        from jarvis.link import TOOLS_PREF, LinkError, os_name
+
+        if name == "hello":
+            return {"name": self._linked().name, "os": os_name(), "version": __version__}
+        if name == "ask":
+            text = params.get("text")
+            if not isinstance(text, str) or not text.strip() or len(text) > 4000:
+                raise LinkError("The question must be 1-4000 characters.")
+            cid = self._link_cids.get(peer.id)
+            if cid is None:
+                cid = self._link_cids[peer.id] = await self.s.chat.new_conversation(
+                    f"From {peer.name}")
+            allow = bool(await self.s.prefs.get(TOOLS_PREF, False))
+            guest = (f"the user themself, typing on their other PC ({peer.name}, {peer.os}) "
+                     "through Linked PCs; answer about THIS PC when they ask about it")
+            out: list[str] = []
+            async for chunk in self.s.chat.send(cid, text, guest=guest, guest_tools=allow,
+                                                remember=False):
+                out.append(chunk.content)
+            self.event("link.asked", {"from": peer.name, "conversation_id": cid})
+            return "".join(out).strip()
+        if name == "handoff":
+            raw = params.get("messages")
+            if not isinstance(raw, list) or not raw or len(raw) > HANDOFF_MAX:
+                raise LinkError("Nothing to hand over.")
+            msgs: list[tuple[str, str]] = []
+            for m in raw:
+                if (not isinstance(m, list) or len(m) != 2 or m[0] not in ("user", "assistant")
+                        or not isinstance(m[1], str) or len(m[1]) > 40_000):
+                    raise LinkError("The chat had something unexpected in it.")
+                msgs.append((m[0], m[1]))
+            title = re.sub(r"[\x00-\x1f]", "", str(params.get("title") or "Chat"))[:60]
+            cid = await self.s.chat.import_chat(f"{title} (from {peer.name})", msgs)
+            await self.s.audit.record(USER, "link.handoff", "ok",
+                                      {"from": peer.name, "messages": len(msgs)})
+            self.event("link.handoff", {"from": peer.name, "conversation_id": cid,
+                                        "title": title})
+            return {"conversation_id": cid}
+        raise LinkError("Unknown request.")
 
     async def voice_speaker_mute(self, p: dict[str, Any]) -> dict[str, Any]:
         """Mute or unmute his voice on this PC (desktop audio). Toggles without "on"."""
@@ -1368,6 +1524,9 @@ class Engine:
         if self.bot is not None:
             with contextlib.suppress(Exception):
                 await self.bot.close()
+        if self.link is not None:
+            with contextlib.suppress(Exception):
+                await self.link.stop()
         await self.game.stop()
         await self.voice.stop()
         for unsub in self._unsub:
@@ -1420,6 +1579,7 @@ async def start_engine(out: IO[str]) -> Engine:
     engine.game.start()
     engine.spawn(engine.warm_brain())
     engine.start_discord_bot()
+    await engine.start_link()
     if not os.environ.get("JARVIS_QUIET"):
         engine.spawn(engine.welcome())
     return engine

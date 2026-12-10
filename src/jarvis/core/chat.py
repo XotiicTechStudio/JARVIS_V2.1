@@ -383,6 +383,14 @@ class ChatService:
 
         return await self.db.write(tx)
 
+    async def import_chat(self, title: str, messages: list[tuple[str, str]]) -> int:
+        """A chat handed over from a linked PC: a new conversation with those messages."""
+        cid = await self.new_conversation(title)
+        for role, content in messages:
+            if role in ("user", "assistant") and content.strip():
+                await self._add(cid, role, content[:MAX_INPUT * 5])
+        return cid
+
     async def rename(self, conversation_id: int, title: str) -> None:
         title = make_title(title)
         if not title:
