@@ -421,3 +421,4 @@
 - 2026-12-10: Discord: Stop talking no longer stops the bot hearing the call (stop_playing, not stop); call replies can't replay other people's 'Name:' lines; tiny cut-off replies left out of history. 301 tests.
 - 2026-12-10: Linked PCs (Windows + Mac over Tailscale): pairing code, signed requests, each PC keeps its own permissions, ask_linked_pc tool, chat handoff, face copy. Mac: load face from Windows; cleaner voice (resample, no clipping). CI builds Mac only. 310 tests.
 - 2026-12-10: Discord: the bot ignores its own voice heard back through someone's mic (he was answering himself after replies); exe rebuilt (SHA 9616462a...).
+- 2026-12-10: Chat 'Send to my other PC' on Windows and Mac; public README: Mac app + Linked PCs how-to.
