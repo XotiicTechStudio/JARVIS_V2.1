@@ -401,3 +401,11 @@
 - Next: v0.3.5 release for all three systems (user publishes), then JARVIS across PCs on the
   same Wi-Fi (paired, off by default). Seen while testing: memory has junk notes like
   "The user is holding on" (auto-memory saves too much) - worth fixing.
+
+## 2026-12-10: v0.3.5 Windows built
+- Memory filter tightened (only lasting facts; 6 of the 77 old auto notes would pass; old junk not deleted, needs the user's OK).
+- Mac/Linux Setup Guide page in the web command center (Ollama page, AI brain download, voice files; each download confirmed).
+- Web look matches the Windows app.
+- `JARVIS-Setup-0.3.5.exe` built (184 MB), smoke-tested with `--snapshot` (all screens, version 0.3.5), SHA-256 b85f93f4…5794.
+  Copied to the public repo with notes, SHA256SUMS and the Discord announcement. User commits and publishes.
+- Next: Mac/Linux parity (desktop dock window with reactor + hologram via pywebview, missing pages), then Music Studio.
