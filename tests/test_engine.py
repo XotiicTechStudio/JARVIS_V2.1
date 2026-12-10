@@ -351,3 +351,15 @@ async def test_voice_mute_toggles_and_click_unmutes(services):
     assert await e.s.prefs.get("voice.mic_muted") is True
     r = await e.voice_mute({"on": False})
     assert r == {"muted": False} and not e.voice.muted
+
+
+async def test_setup_get_ollama_opens_the_official_page(services, monkeypatch):
+    import webbrowser
+
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", lambda url, *a, **k: opened.append(url) or True)
+    e, out = make(services)
+    r = (await call(e, out, "setup.get_ollama"))["result"]
+    assert opened == ["https://ollama.com/download"] and r["url"] == opened[0]
+    assert r["linux_command"].startswith("curl -fsSL https://ollama.com/install.sh")
+    await e.close()

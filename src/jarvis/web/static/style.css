@@ -275,3 +275,19 @@ button.primary { background: linear-gradient(180deg, #ff2442, #d10f2a); border-c
 input, textarea, select { background: rgba(10, 2, 4, .6); border-color: rgba(255, 90, 110, .3); }
 .side + main { padding-top: 18px; }
 @media (max-width: 900px) { .side { margin: 0; border-radius: 0; } }
+
+/* setup guide */
+.setup-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; align-items: start; }
+.step-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 8px; }
+.step-head h3 { margin: 2px 0 4px; } .step-head p { margin: 0; }
+.step-n { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 700;
+  border: 1.5px solid var(--frame); box-shadow: 0 0 12px var(--frame-glow); color: #fff; }
+.step-ok { margin-left: auto; font-size: 12px; color: var(--ok); white-space: nowrap; }
+.row.wrap { flex-wrap: wrap; margin-top: 10px; }
+.progress { margin-top: 12px; } .progress i { display: block; height: 8px; border-radius: 4px; background: rgba(255,255,255,.07); overflow: hidden; }
+.progress em { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #8a0a1c, var(--accent2)); box-shadow: 0 0 10px var(--accent2); transition: width .4s; }
+.progress span { display: block; margin-top: 6px; }
+code.cmd { display: block; padding: 8px 10px; border-radius: 8px; background: rgba(0,0,0,.5); border: 1px solid rgba(255,90,110,.3);
+  font-family: "Cascadia Code", "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; user-select: all; word-break: break-all; }
+#setup-done { margin-top: 4px; }
+@media (max-width: 1100px) { .setup-steps { grid-template-columns: 1fr; } }

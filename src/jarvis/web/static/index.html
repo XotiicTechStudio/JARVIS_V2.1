@@ -27,6 +27,7 @@
   <button data-page="discord"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7c3-1.3 7-1.3 10 0l2 9c-1.6 1.4-3.3 2-5 2l-1-1.6M7 7L5 16c1.6 1.4 3.3 2 5 2l1-1.6"/><circle cx="9.5" cy="12.5" r="1"/><circle cx="14.5" cy="12.5" r="1"/></svg><span>Discord</span></button>
   <button data-page="assistant"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg><span>Assistant</span></button>
   <button data-page="system"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>System</span></button>
+  <button data-page="setup"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0-5.2 5.2L4 17v3h3l5.3-5.3a4 4 0 0 0 5.2-5.2l-2.5 2.5-2.5-.5-.5-2.5z"/></svg><span>Setup</span> <span id="badge-setup" class="badge hidden">!</span></button>
   <div class="maker">XotiicTech · <span id="version"></span></div>
 </nav>
 
@@ -183,6 +184,31 @@
         Linux: needs an X11 session with xdotool, plus a screenshot tool (gnome-screenshot, spectacle, scrot or grim).</p>
     </div>
     <div class="panel"><h3>Activity log</h3><ul id="activity" class="list small-text"></ul></div>
+  </section>
+  <!-- SETUP GUIDE (first run): everything JARVIS needs, each download only on your click -->
+  <section id="page-setup" class="page">
+    <div class="page-head"><h2>Setup Guide</h2><p class="muted">Three things get JARVIS fully running. Every download asks you first.</p></div>
+    <div class="setup-steps">
+      <div class="panel step" id="step-ollama">
+        <div class="step-head"><span class="step-n">1</span><div><h3>Ollama</h3><p class="muted">The free program that runs his AI brain on this computer.</p></div><span class="step-ok" id="ok-ollama"></span></div>
+        <p id="ollama-text" class="small-text">Checking…</p>
+        <div class="row wrap"><button id="s-get-ollama" class="primary">Get Ollama</button><button id="s-start-ollama">Start Ollama</button><button id="s-recheck">Check again</button></div>
+        <div id="ollama-linux" class="hidden"><p class="small-text muted">On Linux, install it with this command in a terminal, then press Check again:</p><code class="cmd" id="ollama-cmd"></code></div>
+      </div>
+      <div class="panel step" id="step-brain">
+        <div class="step-head"><span class="step-n">2</span><div><h3>AI brain</h3><p class="muted">The model he thinks with. Picked for your computer.</p></div><span class="step-ok" id="ok-brain"></span></div>
+        <p id="brain-text" class="small-text">Checking…</p>
+        <div class="row wrap"><button id="s-pull" class="primary">Download</button></div>
+        <div class="progress hidden" id="brain-prog"><i><em id="brain-bar"></em></i><span id="brain-pct" class="small-text muted"></span></div>
+      </div>
+      <div class="panel step" id="step-voice">
+        <div class="step-head"><span class="step-n">3</span><div><h3>Voice files</h3><p class="muted">His wake word, hearing and speaking voice (about 200 MB).</p></div><span class="step-ok" id="ok-voice"></span></div>
+        <p id="voice-text" class="small-text">Checking…</p>
+        <div class="row wrap"><button id="s-voice" class="primary">Download</button></div>
+        <div class="progress hidden" id="voice-prog"><i><em id="voice-bar"></em></i><span id="voice-pct" class="small-text muted"></span></div>
+      </div>
+    </div>
+    <div class="panel hidden" id="setup-done"><h3>All set</h3><p>JARVIS is ready. Say "Jarvis" or click the reactor on Home to talk to him.</p><button id="s-home" class="primary">Go to Home</button></div>
   </section>
 </main>
 

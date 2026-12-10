@@ -68,7 +68,7 @@ function show(name) {
   document.querySelectorAll("#nav button[data-page]").forEach((b) => b.classList.toggle("active", b.dataset.page === name));
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
   ({ chat: loadConversations, approvals: loadApprovals, memory: loadMemory, discord: loadDiscord,
-     assistant: loadPersona, system: loadSystem })[name]?.();
+     assistant: loadPersona, system: loadSystem, setup: loadSetup })[name]?.();
 }
 
 function refreshAll() {
@@ -78,6 +78,7 @@ function refreshAll() {
   call("voice.status").then((v) => { showVoiceState(v.state, v.error); showMute(!!v.muted, false); }).catch(() => {});
   call("approvals.pending").then((a) => setApprovalBadge(a.length)).catch(() => {});
   show(page);
+  firstRunCheck();
 }
 
 // ---------------------------------------------------------------- reactor (canvas)
@@ -519,6 +520,110 @@ $("d-forget").addEventListener("click", async () => {
   if (!confirm("Delete everything from Discord now: calls, what the bot heard and all text chats? This can't be undone.")) return;
   try { const r = await call("discord.forget"); feed.length = 0; Object.keys(counts).forEach((k) => delete counts[k]); drawFeed(); toast(r.message); }
   catch (e) { toast(e.message); }
+});
+
+// ---------------------------------------------------------------- setup guide (first run)
+// Ollama, an AI brain and the voice files. Nothing downloads without the user's click (and a
+// confirm with the size); Ollama itself is installed by the user from its official page.
+let setupInfo = null, setupAutoShown = false;
+async function setupState() {
+  const [scan, voice] = await Promise.all([call("setup.scan"), call("voice.status").catch(() => ({}))]);
+  const files = voice.files || {};
+  const voiceOk = ["tts", "wake", "stt"].every((g) => files[g]);
+  const brainOk = (scan.installed || []).length > 0;
+  return { scan, voiceOk, brainOk, ollamaOk: !!(scan.ollama && scan.ollama.online) };
+}
+async function firstRunCheck() {
+  try {
+    const st = await setupState();
+    const needed = !(st.ollamaOk && st.brainOk && st.voiceOk);
+    $("badge-setup").classList.toggle("hidden", !needed);
+    if (needed && !setupAutoShown && page === "home") { setupAutoShown = true; show("setup"); }
+  } catch { /* engine still starting */ }
+}
+function mark(id, ok) { $(id).textContent = ok ? "✓ Ready" : ""; $(id).classList.toggle("on", ok); }
+async function loadSetup() {
+  let st;
+  try { st = await setupState(); } catch (e) { toast(e.message); return; }
+  setupInfo = st;
+  const o = st.scan.ollama || {};
+  mark("ok-ollama", st.ollamaOk);
+  $("ollama-text").textContent = st.ollamaOk ? `Running (version ${o.version || "?"}).` :
+    o.installed ? "Installed but not running. Press Start Ollama." :
+    "Not installed yet. Press Get Ollama: its official download page opens. Install it, open it once, then press Check again.";
+  $("s-get-ollama").classList.toggle("hidden", !!o.installed);
+  $("s-start-ollama").classList.toggle("hidden", !o.installed || st.ollamaOk);
+  const best = st.scan.best;
+  mark("ok-brain", st.brainOk);
+  $("s-pull").disabled = !st.ollamaOk || pulling;
+  if (st.brainOk) {
+    $("brain-text").textContent = "Installed: " + st.scan.installed.join(", ");
+    $("s-pull").classList.add("hidden");
+  } else if (!st.ollamaOk) {
+    $("brain-text").textContent = "Do step 1 first.";
+  } else if (best) {
+    $("brain-text").textContent = `Recommended for this computer: ${best.name} (about ${best.size_gb} GB). ${best.note || ""}`;
+    $("s-pull").textContent = `Download ${best.name}`; $("s-pull").classList.remove("hidden");
+  } else {
+    $("brain-text").textContent = "No model fits this computer well. qwen2.5:3b is the smallest good one.";
+  }
+  mark("ok-voice", st.voiceOk);
+  $("voice-text").textContent = st.voiceOk ? "All voice files are here." : "Not downloaded yet.";
+  $("s-voice").classList.toggle("hidden", st.voiceOk);
+  $("s-voice").disabled = voiceLoading;
+  const all = st.ollamaOk && st.brainOk && st.voiceOk;
+  $("setup-done").classList.toggle("hidden", !all);
+  $("badge-setup").classList.toggle("hidden", all);
+}
+$("s-recheck").addEventListener("click", loadSetup);
+$("s-home").addEventListener("click", () => show("home"));
+$("s-get-ollama").addEventListener("click", async () => {
+  try {
+    const r = await call("setup.get_ollama");
+    const linux = String(r.platform || "").startsWith("linux");
+    $("ollama-linux").classList.toggle("hidden", !linux);
+    $("ollama-cmd").textContent = r.linux_command || "";
+    toast("Ollama's download page is open in your browser.");
+  } catch (e) { toast(e.message); }
+});
+$("s-start-ollama").addEventListener("click", async () => {
+  try { await call("ollama.start"); toast("Starting Ollama…"); setTimeout(loadSetup, 4000); } catch (e) { toast(e.message); }
+});
+let pulling = false, voiceLoading = false;
+const progress = (bar, pct, box, f, label) => {
+  $(box).classList.remove("hidden");
+  $(bar).style.width = Math.round((f || 0) * 100) + "%";
+  $(pct).textContent = label;
+};
+$("s-pull").addEventListener("click", async () => {
+  const best = setupInfo && setupInfo.scan.best; if (!best) return;
+  if (!confirm(`Download ${best.name}? It is about ${best.size_gb} GB and goes in Ollama's models folder.`)) return;
+  try { pulling = true; $("s-pull").disabled = true; await call("models.pull", { name: best.name }); progress("brain-bar", "brain-pct", "brain-prog", 0, "Starting…"); }
+  catch (e) { pulling = false; $("s-pull").disabled = false; toast(e.message); }
+});
+on("pull.progress", (d) => { if (pulling) progress("brain-bar", "brain-pct", "brain-prog", d.fraction, (d.status || "") + (d.fraction ? ` ${Math.round(d.fraction * 100)}%` : "")); });
+on("pull.done", async (d) => {
+  if (!pulling) return;
+  pulling = false; progress("brain-bar", "brain-pct", "brain-prog", 1, "Done");
+  try { await call("models.set", { name: d.name }); } catch { /* it may already be chosen */ }
+  loadSetup(); firstRunCheck();
+});
+on("pull.error", (d) => { if (pulling) { pulling = false; $("brain-pct").textContent = "Failed: " + (d.message || ""); loadSetup(); } });
+$("s-voice").addEventListener("click", async () => {
+  if (!confirm("Download the voice files (about 200 MB)?")) return;
+  try {
+    voiceLoading = true; $("s-voice").disabled = true;
+    const r = await call("voice.download");
+    if (r && r.started === false) { voiceLoading = false; loadSetup(); return; }
+    progress("voice-bar", "voice-pct", "voice-prog", 0, "Starting…");
+  } catch (e) { voiceLoading = false; $("s-voice").disabled = false; toast(e.message); }
+});
+on("voice.download", (d) => {
+  if (!voiceLoading) return;
+  if (d.error) { voiceLoading = false; $("voice-pct").textContent = "Failed: " + d.error; loadSetup(); return; }
+  if (d.finished) { voiceLoading = false; progress("voice-bar", "voice-pct", "voice-prog", 1, "Done"); loadSetup(); firstRunCheck(); return; }
+  const f = d.total ? d.done / d.total : 0;
+  progress("voice-bar", "voice-pct", "voice-prog", f, `${d.file || ""} ${Math.round(f * 100)}%`);
 });
 
 // ---------------------------------------------------------------- assistant (persona)
