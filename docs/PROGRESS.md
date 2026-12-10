@@ -435,3 +435,13 @@
   back unchanged.
 - Tests: tests/test_cloud.py (11). Full suite 322 passed; ruff, mypy (win32/darwin/linux) clean;
   dotnet build OK; Mac settings drawn. Not tested: a real call with a real key (no key here).
+
+## 2026-12-10: Mac look = Windows look (part 1) and the new app icon
+- Mac app: the Windows colour maths (Th.T), HUD panels (cut corners, glass, edge, brackets,
+  glow), backdrop (grid floor, beams, specks, vignette), title bar (reactor logo, online dot,
+  window buttons), sidebar with line icons (qtapp/icons.py, hand-made SVGs), toggle switches,
+  page headers, and the Windows Home layout (qtapp/home.py). Setup Guide left the sidebar (it is
+  its own window, as on Windows). Checked with --snapshot against the Windows screenshots.
+- App icon: the user's icon (D:\CODE\JARVIS AI\icon.ico) for the exe, installer, Mac .icns and
+  Linux png (packaging/make_icon_from_file.py); old icons in packaging/old-icon.
+- Next: the other Mac pages (Chat cards and bubbles, Settings, ...), then the memory map.
