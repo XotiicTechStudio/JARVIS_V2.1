@@ -227,6 +227,7 @@ class Tray(QSystemTrayIcon):
             ("System Overview widget", actions["overview"]),
             ("Chat", lambda: actions["page"]("chat")),
             ("Settings", lambda: actions["page"]("settings")),
+            ("Open the web page", lambda: bridge.call("web.open")),
             ("Setup Guide", actions["setup"]), ("-", None)]
         items += [(t, lambda m=m: bridge.call(m)) for t, m in quiet.items()]
         items += [("-", None), ("Quit JARVIS", QApplication.quit)]

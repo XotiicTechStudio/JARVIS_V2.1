@@ -56,3 +56,11 @@ async def test_get_to_know_only_on_fresh_install(services) -> None:
     assert iv2.current() == QUESTIONS[0]
     await iv2.advance()
     assert iv2.current() == QUESTIONS[1]
+
+
+def test_update_picks_the_file_for_this_system() -> None:
+    from jarvis.system.updates import installer_ext
+
+    assert installer_ext("darwin") == ".dmg"
+    assert installer_ext("win32") == ".exe"
+    assert installer_ext("linux") == ".appimage"

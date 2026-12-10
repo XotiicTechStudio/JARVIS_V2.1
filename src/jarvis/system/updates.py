@@ -59,11 +59,22 @@ class Release:
     sha256: str = ""
 
 
+def installer_ext(platform: str | None = None) -> str:
+    """Which release file updates this system: the setup .exe on Windows, the .dmg on a Mac,
+    the .AppImage on Linux."""
+    import sys
+
+    plat = platform or sys.platform
+    return ".dmg" if plat == "darwin" else ".exe" if plat == "win32" else ".appimage"
+
+
 def parse_release(data: dict[str, Any], sums: str = "") -> Release:
-    """GitHub's release JSON -> Release. The setup is the first *.exe asset; its SHA-256 comes
+    """GitHub's release JSON -> Release. The setup is the first asset for this system (.exe /
+    .dmg / .AppImage); its SHA-256 comes
     from a SHA256SUMS(.txt) / <name>.sha256 asset (text given as `sums`) or the notes."""
     assets = data.get("assets") or []
-    exe = next((a for a in assets if str(a.get("name", "")).lower().endswith(".exe")), None)
+    ext = installer_ext()
+    exe = next((a for a in assets if str(a.get("name", "")).lower().endswith(ext)), None)
     r = Release(version=str(data.get("tag_name") or data.get("name") or ""),
                 notes=str(data.get("body") or "")[:20000],
                 published=str(data.get("published_at") or ""),

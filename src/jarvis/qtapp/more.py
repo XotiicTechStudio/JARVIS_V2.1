@@ -322,16 +322,23 @@ class UpdatesPage(Page):
         self.text = label(f"This is J.A.R.V.I.S. v{__version__}.", muted=False)
         check = button("Check for updates", True)
         check.clicked.connect(self.check)
-        self.get = button("Open the download page")
-        self.get.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(RELEASES_URL)))
-        self.get.hide()
+        self.get = button("Download", True, tip="Downloads it and checks its SHA-256 fingerprint")
+        self.get.clicked.connect(self.download)
+        self.install = button("Install", True, tip="Backs up your data, then opens the new "
+                              "version")
+        self.install.clicked.connect(self.do_install)
+        self.page = button("Open the download page")
+        self.page.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(RELEASES_URL)))
+        for b in (self.get, self.install, self.page):
+            b.hide()
         p.body.addWidget(self.text)
-        p.body.addLayout(row(check, self.get))
-        p.body.addWidget(label("On a Mac, download the new .dmg and drag JARVIS to Applications. "
-                               "Your chats, memories and settings stay where they are.",
-                               muted=True))
+        p.body.addLayout(row(check, self.get, self.install, self.page))
+        p.body.addWidget(label("Your chats, memories and settings are backed up before every "
+                               "update and stay where they are. On a Mac the new version opens "
+                               "as a .dmg: drag JARVIS to Applications.", muted=True))
         self.content.addWidget(p)
         self.content.addStretch(1)
+        self._rid = 0
 
     def check(self) -> None:
         self.text.setText("Checking…")
@@ -342,10 +349,38 @@ class UpdatesPage(Page):
             elif r.get("newer"):
                 self.text.setText(f"Version {r.get('latest')} is out (you have v{__version__}).")
                 self.get.show()
+                self.page.show()
             else:
                 self.text.setText(f"You have the newest version (v{__version__}).")
 
         self.bridge.call("updates.check", {"current": __version__}, done=got)
+
+    def download(self) -> None:
+        self.get.setEnabled(False)
+        self.text.setText("Downloading…")
+
+        def started(r: Any, e: str | None) -> None:
+            if e:
+                self.text.setText(e)
+                self.get.setEnabled(True)
+
+        self._rid = self.bridge.call("updates.download", done=started)
+
+    def do_install(self) -> None:
+        self.bridge.call("updates.install", done=lambda r, e: self.text.setText(
+            e or "Opened the new version. Close JARVIS, then drag it to Applications."))
+
+    def on_event(self, name: str, d: Any) -> None:
+        if name != "updates.download" or not isinstance(d, dict):
+            return
+        if d.get("error"):
+            self.text.setText("Download failed: " + str(d["error"]))
+            self.get.setEnabled(True)
+        elif d.get("finished"):
+            self.text.setText("Downloaded and checked. Click Install.")
+            self.install.show()
+        elif d.get("total"):
+            self.text.setText(f"Downloading… {round(100 * d['done'] / d['total'])}%")
 
 
 # ---------------------------------------------------------------------------------- discord
