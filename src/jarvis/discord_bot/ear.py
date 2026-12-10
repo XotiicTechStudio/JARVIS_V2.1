@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import queue
+import re
 import threading
 import time
 from collections import deque
@@ -34,6 +35,12 @@ log = logging.getLogger(__name__)
 
 GAP_S = 0.5     # quiet that ends a piece of someone's speech
 MAX_PIECE = 100  # blocks (~8 s)
+ECHO_S = 30.0    # his own words heard back within this long are an echo, not a request
+_FILLER = {"jarvis", "the", "a", "an", "and", "to", "i", "you", "it", "is"}
+
+
+def _word_set(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9']+", text.lower()) if w not in _FILLER}
 
 
 def to_16k_mono(pcm: bytes) -> np.ndarray:
@@ -77,6 +84,8 @@ class CallEar:
         self._lock = threading.Lock()
         self._jobs: queue.Queue[tuple[int, int, np.ndarray, float]] = queue.Queue(maxsize=32)
         self._stop = threading.Event()
+        self._said: deque[tuple[float, set[str]]] = deque(maxlen=12)  # his own recent words
+        self.echoes = 0
         self._thread: threading.Thread | None = None
         self.heard: deque[tuple[str, str]] = deque(maxlen=10)  # (name, text) for the UI
 
@@ -154,6 +163,22 @@ class CallEar:
             except queue.Empty:
                 return
 
+    def said(self, text: str) -> None:
+        """What he just said in the call: if someone's mic plays it back, it's not a request."""
+        if len(w := _word_set(text)) >= 3:
+            with self._lock:
+                self._said.append((time.monotonic(), w))
+
+    def is_echo(self, text: str) -> bool:
+        """Mostly his own words from the last 30 s (his voice coming back through a mic)."""
+        w = _word_set(text)
+        if len(w) < 3:
+            return False
+        now = time.monotonic()
+        with self._lock:
+            recent = [s for t, s in self._said if now - t < ECHO_S]
+        return any(len(w & s) / len(w) >= 0.6 for s in recent)
+
     def forget(self, user_id: int) -> None:
         with self._lock:
             self.people.pop(user_id, None)
@@ -185,6 +210,9 @@ class CallEar:
         self.words += 1  # the bot really hears people (decryption works)
         start = end - len(pcm) / 16000
         if name_spam(text):  # "Jarvis Jarvis Jarvis": dropped, doesn't even cut him off
+            return
+        if self.is_echo(text):  # his own answer through someone's speakers: never a request
+            self.echoes += 1
             return
         called, request = split_wake(text)
         if sp.pending is not None:

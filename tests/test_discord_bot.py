@@ -170,3 +170,22 @@ def test_presence_and_panel_embed() -> None:
     fields = {f.name: f.value for f in e.fields}
     assert fields["Main brain"] == "`qwen3:8b`" and "5.1 GB" in fields["Loaded in memory"]
     assert "not set" in fields["AI friend"] and "Working" in fields
+
+
+def test_his_own_voice_heard_back_is_never_a_request() -> None:
+    got: list[str] = []
+    said = iter(["The capital of France is Paris, a lovely city.",
+                 "Jarvis, what's the capital of Spain?"])
+    ear = CallEar(lambda a: next(said), lambda u, n, t: got.append(t), vad_factory=Vad)
+    feed(ear, 1, "Kai", 0.1, False)
+    ear.said("The capital of France is Paris, a lovely city for a weekend.")
+    piece = np.full(16000, 3000, np.int16)
+    now = time.monotonic()
+    ear.people[1].follow_until = now + 10  # right after his answer: follow-ups allowed
+    ear.heard_piece(1, 1, piece, now)  # his answer coming back through Kai's speakers
+    assert ear.echoes == 1 and ear.people[1].pending is None
+    ear.heard_piece(1, 2, piece, now + 3)  # a real new question still works
+    ear.people[1].pending_at -= 5
+    ear.people[1].pending_end -= 5
+    ear.flush()
+    assert got == ["what's the capital of Spain"]

@@ -410,10 +410,11 @@ class JarvisBot:
             await asyncio.sleep(20)
             if self.vc is None or not self.vc.is_connected():
                 continue
-            now = (dict(self.audio), dict(dave.stats), self.ear.pieces, self.ear.words)
+            now = (dict(self.audio), dict(dave.stats), self.ear.pieces, self.ear.words,
+                   self.ear.echoes)
             if now != last:
-                log.info("call audio: %s | dave %s | speech pieces %d, with words %d",
-                         now[0], now[1], now[2], now[3])
+                log.info("call audio: %s | dave %s | speech pieces %d, with words %d, "
+                         "his own voice heard back %d", now[0], now[1], now[2], now[3], now[4])
                 last = now
 
     async def _presence_loop(self) -> None:
@@ -659,6 +660,7 @@ class JarvisBot:
             if not t or self.muted or self.vc is None or not self.vc.is_connected():
                 continue
             audio, rate = await asyncio.to_thread(self.synth, t)
+            self.ear.said(t)  # so his own voice coming back through a mic isn't a request
             done = asyncio.Event()
             loop = asyncio.get_running_loop()
             src = discord.PCMAudio(io.BytesIO(to_discord_pcm(audio, rate)))

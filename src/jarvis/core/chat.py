@@ -604,8 +604,11 @@ class ChatService:
             parts.append(f"\n\n[{e}]" if parts else f"[{e}]")
             raise
         finally:
-            await self._add(conversation_id, "assistant", "".join(parts),
-                            model=model, status=status, tokens=tokens, tps=tps)
+            try:
+                await self._add(conversation_id, "assistant", "".join(parts),
+                                model=model, status=status, tokens=tokens, tps=tps)
+            except KeyError:  # the chat was deleted meanwhile (e.g. Discord data wiped)
+                log.info("reply not saved: its conversation was deleted")
         if (status == "ok" and not fact and not guest and remember and self.memory is not None
                 and _PERSONAL.search(text)):
             task = asyncio.create_task(self.learn_from(text, model))
