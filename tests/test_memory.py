@@ -93,3 +93,21 @@ async def test_learned_facts_are_marked_audited_and_deduped(services):
     assert saved.source == "auto"
     entries = await services.audit.recent(limit=5)
     assert any(e.action == "memory.learn" and e.actor == "system:core" for e in entries)
+
+
+def test_only_lasting_facts_are_learned():
+    from jarvis.core.chat import lasting_fact, parse_facts
+
+    junk = ["The user wants something normal", "The user mentioned they are hearing them",
+            "The user is holding on", "The user is waiting for a response",
+            "The user is feeling impatient", "The user is asking to say something finally",
+            "The user asked Jarvis to open chrome", "The user thinks you are slow",
+            "The user is happy", "The user said hello", "The user likes your voice"]
+    keep = ["The user's name is Jordyn", "The user likes Roblox games",
+            "The user has a dog named Max", "The user is building a JARVIS assistant",
+            "The user works at a pizza shop", "The user is learning Python",
+            "The user owns an NVIDIA RTX 4070", "The user is a student"]
+    assert [j for j in junk if lasting_fact(j)] == []
+    assert [k for k in keep if not lasting_fact(k)] == []
+    assert parse_facts("The user is holding on\nThe user likes Roblox games\nNONE") == [
+        "The user likes Roblox games"]

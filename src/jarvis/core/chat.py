@@ -183,9 +183,35 @@ LEARN_PROMPT = (
     "You pick out lasting facts about the user from their message, for a personal assistant's "
     "long-term memory. Only facts the user states about themselves: name, likes and dislikes, "
     "people and pets in their life, their projects, job, school, plans, PC and setup. Ignore "
-    "questions, requests, jokes, insults, temporary moods and anything about the assistant. "
+    "questions, requests, jokes, insults, temporary moods, what they are doing or asking right "
+    "now, and anything about the assistant. Most messages have no lasting fact: then NONE. "
     "Write each fact as one short sentence starting with \"The user\". Reply with at most 3 "
     "lines, one fact per line, or exactly NONE.")
+
+# What a passing moment looks like ("The user is waiting", "The user wants…", "The user asked…"):
+# never a lasting fact, whatever the brain says (some brains ignore the prompt's rules).
+_FLEETING = re.compile(
+    r"^(?:the )?user(?:'s)? (?:"
+    r"(?:is|was|seems|seemed|feels|felt|appears|sounds|got|gets|became|is being|is feeling) "
+    r"(?:\w+ )?(?:asking|waiting|holding|trying|wanting|hearing|listening|talking|saying|"
+    r"telling|speaking|looking|going|getting|calling|testing|checking|wondering|thinking|"
+    r"impatient|bored|tired|sleepy|happy|sad|angry|mad|annoyed|frustrated|upset|confused|"
+    r"busy|here|back|ready|done|okay|ok|fine|good|curious|excited|surprised|joking|kidding|"
+    r"serious|sorry|grateful|thankful|interested|unsure|not sure|about to|currently|now|still|"
+    r"in a hurry|in the middle)\b"
+    r"|(?:wants|wanted|needs|needed|asked|asks|said|says|mentioned|mentions|requested|requests|"
+    r"told|tells|would like|hopes|thinks|thought|agrees|agreed|disagrees|feels|felt|expects|"
+    r"is asking|just|greeted|greets|thanked|thanks|repeated|wonders|called|calls|tried|tries)\b)",
+    re.I)
+_ABOUT_ASSISTANT = re.compile(r"\b(?:the assistant|you|your|yours)\b", re.I)
+
+
+def lasting_fact(line: str) -> bool:
+    """True for a fact worth keeping about the user, False for a mood, request or remark."""
+    if _FLEETING.search(line) or _ABOUT_ASSISTANT.search(line):
+        return False
+    words = re.sub(r"^(?:the )?user(?:'s)?\s*", "", line, flags=re.I).split()
+    return len(words) >= 2
 
 
 def parse_facts(reply: str) -> list[str]:
@@ -194,7 +220,7 @@ def parse_facts(reply: str) -> list[str]:
         line = line.strip(" -*\t0123456789.)")
         if not line or line.upper().startswith("NONE") or len(line) < 12 or len(line) > 200:
             continue
-        if not line.lower().startswith(("the user", "user")):
+        if not line.lower().startswith(("the user", "user")) or not lasting_fact(line):
             continue
         out.append(line)
     return out[:3]
