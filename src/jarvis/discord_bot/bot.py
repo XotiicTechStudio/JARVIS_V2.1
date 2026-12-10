@@ -597,11 +597,11 @@ class JarvisBot:
     def set_muted(self, on: bool) -> None:
         self.muted = on
         if on and self.vc is not None and self.vc.is_playing():
-            self.vc.stop()  # stop what he is saying right now
+            self.vc.stop_playing()  # stop what he is saying (stop() would also stop hearing)
 
     def stop_talking(self) -> None:
         if self.vc is not None and self.vc.is_playing():
-            self.vc.stop()
+            self.vc.stop_playing()  # not stop(): that also stops hearing the call
         if self._answer is not None and not self._answer.done():
             self._answer.cancel()
 

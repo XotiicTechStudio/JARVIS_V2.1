@@ -442,3 +442,26 @@ def test_slash_command_type_hints_resolve():
     cb = ns.pop("cmd")
     app_commands.Command(name="t", description="t", callback=cb)
     assert ns["discord"] is discord
+
+
+def test_stop_talking_and_mute_keep_hearing_the_call() -> None:
+    """vc.stop() also stops listening: Stop talking made him deaf in the call."""
+    from jarvis.discord_bot.bot import JarvisBot
+
+    calls: list[str] = []
+
+    class VC:
+        def is_playing(self) -> bool:
+            return True
+
+        def stop(self) -> None:
+            calls.append("stop")
+
+        def stop_playing(self) -> None:
+            calls.append("stop_playing")
+
+    b = JarvisBot.__new__(JarvisBot)
+    b.vc, b._answer, b.muted = VC(), None, False  # type: ignore[assignment]
+    b.stop_talking()
+    b.set_muted(True)
+    assert calls == ["stop_playing", "stop_playing"]

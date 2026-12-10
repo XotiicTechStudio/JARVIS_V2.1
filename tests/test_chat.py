@@ -313,3 +313,35 @@ async def test_he_does_not_repeat_a_line_from_his_last_replies():
     # short lines ("Yes, sir.") and new sentences always pass
     assert await _collect(["Yes, sir. ", "Opening Chrome now."], seen) \
         == "Yes, sir. Opening Chrome now."
+
+
+async def test_group_chat_reply_never_writes_other_peoples_lines() -> None:
+    from jarvis.core.chat import ChatChunk, drop_speaker_lines, speakers
+
+    names = speakers(["⦔X̵̔͋o̴͑́ẗ̴́̕ỉ̴̒i̵̒̈c̵̄̕⦓: hi", "kai: you there", "rover: hello"])
+    assert {"kai", "rover", "xotiic", "jarvis"} <= names
+
+    async def run(parts: list[str]) -> str:
+        async def gen():
+            for p in parts:
+                yield ChatChunk(content=p)
+            yield ChatChunk(done=True)
+        return "".join([c.content async for c in drop_speaker_lines(gen(), names)])
+
+    assert await run(["Rover: I'll chat with Mochi. ", "Sure thing."]) == \
+        "I'll chat with Mochi. Sure thing."
+    assert await run(["Xotiic: Nah, not me. "]) == "Nah, not me. "
+    # the replay the user saw: he started writing everyone's lines
+    assert await run(["Fine. ", "Kai: Motherfucker, he's ignoring me. ",
+                      "Rover: Yeah, it is."]) == "Fine. "
+    assert await run(["Here's a note: it works. "]) == "Here's a note: it works. "
+
+
+def test_tiny_cut_off_replies_are_left_out_of_history() -> None:
+    from jarvis.core.chat import MessageView, fit_history
+
+    h = [MessageView(1, "user", "kai: hi", "", None, "ok", None),
+         MessageView(2, "assistant", " 😏", "", None, "stopped", None),
+         MessageView(3, "assistant", "A longer answer that was cut off", "", None, "stopped",
+                     None)]
+    assert [m.id for m in fit_history(h, 9999)] == [1, 3]

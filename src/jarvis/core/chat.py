@@ -11,6 +11,7 @@ import asyncio
 import dataclasses
 import logging
 import re
+import unicodedata
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime
@@ -75,6 +76,8 @@ def fit_history(history: list[MessageView], budget_chars: int) -> list[MessageVi
     for m in reversed(history):
         if m.role not in ("user", "assistant") or m.status == "error" or not m.content:
             continue
+        if m.role == "assistant" and m.status == "stopped" and len(m.content.split()) < 4:
+            continue  # a reply cut off at once ("😏"): small models start copying those
         if kept and used + len(m.content) > budget_chars:
             break
         kept.append(m)
@@ -191,6 +194,44 @@ async def drop_repeats(stream: AsyncIterator[ChatChunk],
             yield dataclasses.replace(chunk, content=text)
     if buf:
         yield ChatChunk(content=buf)
+
+
+def _plain(name: str) -> str:
+    """'⦔X̵o̴t̴i̵i̵c̵⦓' -> 'Xotiic': the name as a model would write it."""
+    bare = "".join(c for c in unicodedata.normalize("NFKD", name)
+                   if not unicodedata.combining(c))
+    return re.sub(r"[^\w .'-]", "", bare).strip()
+
+
+def speakers(texts: list[str]) -> set[str]:
+    """The names in "Name: words" messages (Discord calls and text channels)."""
+    names = {"jarvis", "j.a.r.v.i.s."}
+    for t in texts:
+        if (m := re.match(r"\s*([^:\n]{1,40}):\s", t)) is not None:
+            for n in (m.group(1).strip(), _plain(m.group(1))):
+                if n:
+                    names.add(n.lower())
+    return names
+
+
+async def drop_speaker_lines(stream: AsyncIterator[ChatChunk],
+                             names: set[str]) -> AsyncIterator[ChatChunk]:
+    """In group chats the messages read "Name: words"; small models copy that, start their
+    reply with a name and then write the others' lines too (replaying the chat). Removes a
+    leading "Name:" and ends the reply where it starts someone's line."""
+    alt = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    lead = re.compile(rf"^\s*(?:{alt})\s*:\s*", re.I)
+    line = re.compile(rf"(?:^|(?<=\s))(?:{alt})\s*:\s", re.I)
+    started, cut = False, False
+    async for chunk in stream:
+        text = "" if cut else chunk.content
+        if text and not started:
+            text = lead.sub("", text)
+            started = bool(text.strip())
+        if text and (m := line.search(text)) is not None:
+            text, cut = text[:m.start()].rstrip(), True
+        if text or chunk.done or chunk.extra or chunk.tool_calls:
+            yield dataclasses.replace(chunk, content=text)
 
 
 THINK_PREF = "chat.think"
@@ -508,7 +549,11 @@ class ChatService:
                     stream = self.router.chat(messages, model=model, tools=schemas,
                                               options={"num_ctx": self.num_ctx, **VARIETY},
                                               think=think)
-                    async for chunk in drop_repeats(stream, said_before(messages)):
+                    answer = drop_repeats(stream, said_before(messages))  # whole sentences
+                    if guest:  # group chats ("Name: words"): no made-up turns
+                        answer = drop_speaker_lines(answer, speakers(
+                            [str(m["content"]) for m in messages if m.get("role") == "user"]))
+                    async for chunk in answer:
                         calls.extend(chunk.tool_calls)
                         parts.append(chunk.content)
                         said.append(chunk.content)
