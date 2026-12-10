@@ -53,6 +53,10 @@ public sealed class ChatView : UserControl
         _funny.ToolTip = "Sarcasm, roasts and jokes with every answer.";
         _unfiltered.Click += async (_, _) => await SetStyle("unfiltered", _unfiltered);
         _funny.Click += async (_, _) => await SetStyle("funny", _funny);
+        var handoff = Ui.Button("Send to my other PC", click: async (b, _) => await Handoff((FrameworkElement)b),
+            tip: "Carry on this chat on your linked PC (Settings > Linked PCs)");
+        handoff.Margin = new Thickness(0, 0, 18, 0);
+        toggles.Children.Add(handoff);
         toggles.Children.Add(_unfiltered);
         toggles.Children.Add(_funny);
         head.Children.Add(toggles);
@@ -88,6 +92,39 @@ public sealed class ChatView : UserControl
         Loaded += async (_, _) => await Load();
         Ui.Refresh(this, Load, "chat");
         ShowWelcome();
+    }
+
+    /// <summary>Sends this chat to a linked PC (JARVIS there gets it as a new chat).</summary>
+    private async Task Handoff(FrameworkElement from)
+    {
+        if (_cid is null) { MessageBox.Show("Open or start a chat first.", "JARVIS"); return; }
+        JsonNode? st;
+        try { st = await App.Engine.Call("link.status"); }
+        catch (EngineException ex) { MessageBox.Show(ex.Message, "JARVIS"); return; }
+        var peers = st?["peers"]?.AsArray().Where(p => p is not null).ToList() ?? new();
+        if (peers.Count == 0)
+        {
+            MessageBox.Show("No PC is linked yet. Link your Mac or other PC in Settings > Linked PCs.", "JARVIS");
+            return;
+        }
+        async Task SendTo(JsonNode peer)
+        {
+            try
+            {
+                var r = await App.Engine.Call("link.handoff", new JsonObject { ["id"] = peer["id"]?.ToString(), ["conversation_id"] = _cid });
+                MessageBox.Show($"Sent {r?["sent"]} messages to {peer["name"]}. The chat is waiting there in Chat.", "JARVIS");
+            }
+            catch (EngineException ex) { MessageBox.Show(ex.Message, "JARVIS"); }
+        }
+        if (peers.Count == 1) { await SendTo(peers[0]!); return; }
+        var menu = new ContextMenu { PlacementTarget = from };
+        foreach (var p in peers)
+        {
+            var item = new MenuItem { Header = $"{p!["name"]} ({p["os"]})" };
+            item.Click += async (_, _) => await SendTo(p);
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
     }
 
     private void ShowWelcome()

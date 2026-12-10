@@ -88,6 +88,9 @@ public partial class App : Application
                 Shell.Open("approvals"); // JARVIS asked to do something risky: put the decision in front
                 Shell.Tray?.Notify("Approval needed", data?["summary"]?.ToString() ?? "JARVIS is waiting for your OK.");
                 break;
+            case "link.handoff" when _started:
+                Shell.Tray?.Notify($"Chat from {data?["from"]}", $"\"{data?["title"]}\" is waiting in Chat.");
+                break;
             case "ready":
                 Info = data?.DeepClone();
                 if (_boot is not null) await _boot.FinishAsync();

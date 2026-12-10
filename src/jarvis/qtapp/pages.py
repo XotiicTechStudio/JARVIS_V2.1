@@ -218,6 +218,10 @@ class ChatPage(Page):
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         right.body.addWidget(self.log, 1)
+        self.handoff = button("Send to my other PC",
+                              tip="Carry on this chat on your linked PC (Settings > Linked PCs)")
+        self.handoff.clicked.connect(self._handoff)
+        right.body.addLayout(row(self.handoff))
         self.input = QLineEdit()
         self.input.setPlaceholderText("Message JARVIS…  (Enter to send)")
         self.input.returnPressed.connect(self.send)
@@ -268,6 +272,36 @@ class ChatPage(Page):
 
         self.bridge.call("chat.messages", {"conversation_id": cid}, done=show)
 
+    def _handoff(self) -> None:
+        """Sends this chat to a linked PC (JARVIS there gets it as a new chat)."""
+        from PySide6.QtWidgets import QMenu
+
+        if self.cid is None:
+            self.toast("Open or start a chat first.")
+            return
+        cid = self.cid
+
+        def send_to(peer: dict[str, Any]) -> None:
+            self.bridge.call("link.handoff", {"id": peer["id"], "conversation_id": cid},
+                             done=lambda r, e: self.toast(e or f"Sent {r.get('sent')} messages "
+                                                          f"to {peer['name']}."))
+
+        def got(r: Any, e: str | None) -> None:
+            peers = r.get("peers") if isinstance(r, dict) else None
+            if e or not peers:
+                self.toast(e or "No PC is linked yet: link one in Settings > Linked PCs.")
+                return
+            if len(peers) == 1:
+                send_to(peers[0])
+                return
+            menu = QMenu(self)
+            for p in peers:
+                menu.addAction(f"{p['name']} ({p['os']})").triggered.connect(
+                    lambda _=False, peer=p: send_to(peer))
+            menu.exec(self.handoff.mapToGlobal(self.handoff.rect().bottomLeft()))
+
+        self.bridge.call("link.status", done=got)
+
     def _new(self) -> None:
         def made(r: Any, e: str | None) -> None:
             if e:
@@ -314,6 +348,9 @@ class ChatPage(Page):
         sb.setValue(sb.maximum())
 
     def on_event(self, name: str, d: Any) -> None:
+        if name == "link.handoff" and isinstance(d, dict):
+            self.reload()  # a chat from the other PC: list it now
+            return
         if not isinstance(d, dict) or not self._rid or d.get("request") != self._rid:
             return
         if name == "chat.chunk":

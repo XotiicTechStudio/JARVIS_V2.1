@@ -972,6 +972,7 @@ class Engine:
                                       {"from": peer.name, "messages": len(msgs)})
             self.event("link.handoff", {"from": peer.name, "conversation_id": cid,
                                         "title": title})
+            self.changed("chat.handoff")  # the Chat page lists it right away
             return {"conversation_id": cid}
         raise LinkError("Unknown request.")
 

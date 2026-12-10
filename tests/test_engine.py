@@ -537,3 +537,28 @@ async def test_face_import_checks_files_and_tells_the_ui(services, tmp_path):
     with pytest.raises(BadRequest):
         await e.avatar_import({"path": str(src)})
     assert (await e.avatar_info({}))["available"]  # the good face is still there
+
+
+async def test_handoff_sends_the_chat_to_the_linked_pc(services, tmp_path, monkeypatch):
+    e, out = make(services)
+    monkeypatch.setattr(e.s.settings, "base_dir", tmp_path)
+    await e.start_link()
+    sent = {}
+
+    async def fake_call(peer_id, name, params=None, timeout=120):
+        sent.update(id=peer_id, name=name, params=params)
+        return {"conversation_id": 9}
+
+    monkeypatch.setattr(e.link, "call", fake_call)
+    cid = await e.s.chat.new_conversation("Trip plans")
+    await e.s.chat._add(cid, "user", "plan my trip")
+    await e.s.chat._add(cid, "assistant", "Sure: where to?")
+    await e.s.chat._add(cid, "assistant", "", status="error")  # empty/failed: not sent
+    r = await e.link_handoff({"id": "0123456789abcdef", "conversation_id": cid})
+    assert r["sent"] == 2 and sent["name"] == "handoff"
+    assert sent["params"]["title"] == "Trip plans"
+    assert sent["params"]["messages"] == [("user", "plan my trip"),
+                                          ("assistant", "Sure: where to?")]
+    empty = await e.s.chat.new_conversation()
+    with pytest.raises(BadRequest):
+        await e.link_handoff({"id": "0123456789abcdef", "conversation_id": empty})

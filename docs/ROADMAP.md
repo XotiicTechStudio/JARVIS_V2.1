@@ -55,10 +55,10 @@ original synthesized sounds.
   files, browser, screenshots, system functions, approved automations. Risky actions still ask.
 
 ## M5. Voice
-- [ ] 5.1 Audio manager + Piper TTS (pyttsx3 fallback), interruptible.
-- [ ] 5.2 faster-whisper STT + push-to-talk.
-- [ ] 5.3 openWakeWord "Jarvis" + VAD + conversation mode. Reactor reacts to the mic level.
-- [ ] 5.4 Voice settings (voice, speed, wake word, threshold). Optional ElevenLabs.
+- [x] 5.1 Audio manager + Piper TTS (pyttsx3 fallback), interruptible.
+- [x] 5.2 faster-whisper STT + push-to-talk.
+- [x] 5.3 openWakeWord "Jarvis" + VAD + conversation mode. Reactor reacts to the mic level.
+- [x] 5.4 Voice settings (voice, speed, wake word, threshold). Optional ElevenLabs (not done: all voices are local Piper).
 
 ## M6. Agents + J-COINS
 - [ ] 6.1 Task manager, structured messages, base agent, registry, supervisor limits.
@@ -80,6 +80,12 @@ original synthesized sounds.
 
 ## Release 1.0
 - [ ] Full test pass, `install.bat` checked on a clean venv, README, backup verified.
+
+## Done outside the plan (2026-12-09/10)
+- [x] Discord bot (calls, text, AI friend, mutes, spam/flood guard, self-echo filter).
+- [x] Native Mac app (Qt) with the Windows pages, Setup Guide, menu-bar icon, GPU picture hologram.
+- [x] Linked PCs (Windows + Mac over Tailscale): pairing code, signed requests, own permissions,
+      ask the other PC, hand over a chat, copy his face.
 
 ## After 1.0 (from BRIEF "Later")
 Marketplace and contracts, virtual office (QML), computer control (pywinauto/Playwright/OCR), more cloud adapters, AI market bots, remaining bots, `update.bat`/`diagnostics.bat`, packaged .exe.
