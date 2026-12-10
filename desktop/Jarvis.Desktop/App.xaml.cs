@@ -75,6 +75,7 @@ public partial class App : Application
 
     private async void OnEngineEvent(string name, JsonNode? data)
     {
+        if (_started) Views.LivePopup.OnEvent(name, data);  // the little "JARVIS Live" pop-up
         switch (name)
         {
             case "boot":

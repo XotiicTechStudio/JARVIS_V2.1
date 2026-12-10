@@ -740,3 +740,157 @@ on("changed", (d) => {
 connect();
 
 function chatId(r) { return typeof r === "object" && r !== null ? r.id : r; }
+
+// ---------------------------------------------------------------- live view
+// Every tool step JARVIS takes (from chat, voice or Discord) arrives as chat.tool / voice.tool
+// events with the tool, what it works on, and its result. Shown as it happens; nothing staged.
+const LIVE = { search: 0, read: 0, tools: 0, cid: null, busy: false };
+const TOOL_WORDS = {
+  web_search: "Searching the web", read_webpage: "Reading a page", browser_search: "Opening a search",
+  open_website: "Opening a website", recall: "Searching his memory", remember: "Saving to memory",
+  write_code: "Writing code", design_part: "Designing a 3D part", look_at_screen: "Looking at the screen",
+  system_status: "Reading system status", get_time: "Checking the time",
+};
+const liveWord = (t) => TOOL_WORDS[t] || ("Using " + String(t || "a tool").replace(/_/g, " "));
+
+function liveStep(d) {
+  const ul = $("live-steps");
+  const li = el("li", "step " + (d.state === "running" ? "run" : "ok"));
+  const arg = d.args && (d.args.query || d.args.url || d.args.fact || d.args.name || d.args.task || "");
+  li.appendChild(el("b", "", liveWord(d.tool)));
+  if (arg) li.appendChild(el("span", "arg", String(arg)));
+  li.appendChild(el("time", "", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })));
+  ul.prepend(li);
+  while (ul.children.length > 60) ul.lastChild.remove();
+}
+
+function liveScreen(node, url, busy) {
+  const scr = $("lv-screen");
+  scr.replaceChildren(node);
+  $("lv-url").textContent = url;
+  $("lv-spin").classList.toggle("hidden", !busy);
+  scr.classList.remove("flash"); void scr.offsetWidth; scr.classList.add("flash");
+}
+
+function showSearching(q) {
+  const box = el("div", "searching");
+  box.appendChild(el("div", "q", q));
+  const bar = el("div", "scanbar"); bar.appendChild(el("i")); box.appendChild(bar);
+  box.appendChild(el("p", "muted", "Asking the web…"));
+  liveScreen(box, "search: " + q, true);
+}
+
+function showResults(q, text) {
+  const box = el("div", "results");
+  box.appendChild(el("div", "q", "Results for “" + q + "”"));
+  const items = [];
+  const re = /^\s*(\d+)\.\s+(.+)\n\s+(\S+)\n\s+(.*)$/gm;
+  let m;
+  while ((m = re.exec(text)) && items.length < 8) items.push({ title: m[2], url: m[3], snip: m[4] });
+  if (!items.length) box.appendChild(el("p", "muted", text.slice(0, 300)));
+  items.forEach((it, i) => {
+    const c = el("div", "card"); c.style.animationDelay = (i * 90) + "ms";
+    c.appendChild(el("div", "t", it.title));
+    c.appendChild(el("div", "u", it.url));
+    if (it.snip) c.appendChild(el("div", "s", it.snip));
+    box.appendChild(c);
+  });
+  liveScreen(box, "search: " + q, false);
+}
+
+function showReading(url, text, busy) {
+  const box = el("div", "page-read");
+  if (busy) {
+    box.appendChild(el("p", "muted", "Opening the page…"));
+    const bar = el("div", "scanbar"); bar.appendChild(el("i")); box.appendChild(bar);
+  } else {
+    const lines = text.split("\n").filter((l) => l.trim() && !l.startsWith("[Untrusted") && !l.startsWith("("));
+    box.appendChild(el("h4", "", lines[0] || url));
+    const body = el("div", "body", lines.slice(2).join("\n").slice(0, 6000));
+    box.appendChild(body);
+    box.appendChild(el("div", "reader-line"));
+    // scroll through what he read, like eyes going down the page
+    let y = 0; clearInterval(showReading._t);
+    showReading._t = setInterval(() => { y += 1.2; body.scrollTop = y; if (y > body.scrollHeight) clearInterval(showReading._t); }, 30);
+  }
+  liveScreen(box, url, busy);
+}
+
+function showOther(d) {
+  const box = el("div", "tool-use");
+  const ring = el("div", "tool-ring"); ring.appendChild(el("span")); box.appendChild(ring);
+  box.appendChild(el("div", "q", liveWord(d.tool)));
+  const arg = d.args && Object.values(d.args).join(" · ");
+  if (arg) box.appendChild(el("p", "muted", arg));
+  if (d.state === "done" && d.result) box.appendChild(el("pre", "res", String(d.result).slice(0, 1200)));
+  liveScreen(box, "tool: " + d.tool, d.state === "running");
+}
+
+function onLiveTool(d) {
+  if (!d || !d.tool) return;
+  const a = d.args || {};
+  if (d.state === "running") {
+    LIVE.tools++; $("ls-tools").textContent = LIVE.tools;
+    $("ls-now").textContent = liveWord(d.tool);
+    $("badge-live").classList.remove("hidden");
+    liveStep(d);
+    LIVE.last = a;
+    if (d.tool === "web_search") { LIVE.search++; $("ls-search").textContent = LIVE.search; showSearching(a.query || ""); }
+    else if (d.tool === "read_webpage") { LIVE.read++; $("ls-read").textContent = LIVE.read; showReading(a.url || "", "", true); }
+    else showOther(d);
+  } else if (d.state === "done") {
+    const last = LIVE.last || {};
+    if (d.tool === "web_search") showResults(last.query || "", String(d.result || ""));
+    else if (d.tool === "read_webpage") showReading(last.url || "", String(d.result || ""), false);
+    else showOther({ ...d, args: last });
+    $("ls-now").textContent = "Thinking";
+  }
+}
+on("chat.tool", onLiveTool);
+on("voice.tool", onLiveTool);
+for (const ev of ["chat.done", "chat.error", "voice.done"]) on(ev, () => {
+  $("ls-now").textContent = "Idle"; $("badge-live").classList.add("hidden");
+});
+
+const WEB_ACTS = {
+  research: (x) => `Research this properly: ${x}. Search the web, read the 2-3 best sources, then give me a short report with the key points and the links you used.`,
+  search: (x) => `Search the web for: ${x}. Show me the best results.`,
+  read: (x) => `Read this page and summarise it in a few bullet points: ${x}`,
+  compare: (x) => `Compare these using the web, with a short table of pros and cons and which you'd pick: ${x}`,
+  news: (x) => `What's the latest news about ${x || "the world today"}? Search the web and give me the headlines with links.`,
+  explain: (x) => `Explain this simply, like I'm new to it (search the web if you need to): ${x}`,
+};
+let liveAct = "research";
+document.querySelectorAll(".web-actions button").forEach((b) => b.addEventListener("click", () => {
+  liveAct = b.dataset.act;
+  document.querySelectorAll(".web-actions button").forEach((x) => x.classList.toggle("on", x === b));
+  $("live-text").placeholder = { read: "Paste a web address…", compare: "e.g. RTX 4070 vs RX 7800 XT" }[liveAct] || "What should he look up?";
+  $("live-text").focus();
+}));
+document.querySelector('.web-actions button[data-act="research"]').classList.add("on");
+$("live-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const x = $("live-text").value.trim();
+  if ((!x && liveAct !== "news") || LIVE.busy) return;
+  $("live-text").value = "";
+  LIVE.busy = true;
+  const out = $("live-answer"); out.textContent = "…";
+  try {
+    if (!LIVE.cid) { const r = await call("chat.new"); LIVE.cid = (r && r.id) || r; }
+    await sendChat(LIVE.cid, WEB_ACTS[liveAct](x), out);
+  } catch (err) { out.textContent = "Couldn't do it: " + err.message; }
+  LIVE.busy = false;
+});
+
+// a real screenshot of the page he's on (headless Edge/Chrome on this PC): the live picture
+on("live.shot", (d) => {
+  if (!d || typeof d.image !== "string" || !d.image.startsWith("data:image/png;base64,")) return;
+  const box = el("div", "shot");
+  const img = el("img"); img.src = d.image; img.alt = "What JARVIS sees on " + (d.url || "the page");
+  box.appendChild(img);
+  box.appendChild(el("div", "reader-line"));
+  box.appendChild(el("div", "shot-tag", "LIVE · " + (d.url || "")));
+  liveScreen(box, d.url || "", false);
+  let y = 0; clearInterval(showReading._t);  // pan down the page like he's reading it
+  showReading._t = setInterval(() => { y += 0.6; img.style.transform = `translateY(${-Math.min(y, Math.max(0, img.offsetHeight - 430))}px)`; }, 30);
+});

@@ -23,6 +23,7 @@
 
 <nav class="side" id="nav">
   <button data-page="home" class="active"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
+  <button data-page="live"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7"/></svg><span>Live</span> <span id="badge-live" class="badge live-dot hidden">●</span></button>
   <button data-page="chat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg><span>Chat</span></button>
   <button data-page="approvals"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg><span>Approvals</span> <span id="badge-approvals" class="badge hidden">0</span></button>
   <button data-page="memory"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span>Memory</span></button>
@@ -181,6 +182,42 @@
         <label>Voice <select id="p-voice"></select></label>
         <div class="row"><button>Save</button><span id="p-note" class="muted"></span></div>
       </form>
+    </div>
+  </section>
+
+  <!-- LIVE: what JARVIS is doing right now (real tool steps, nothing staged) -->
+  <section id="page-live" class="page">
+    <div class="page-head"><h2>Live</h2><p class="muted">Watch JARVIS work: every search, every page he reads and every tool he uses, as it happens.</p></div>
+    <div class="live-stats">
+      <div class="lstat"><span>Searches</span><b id="ls-search">0</b></div>
+      <div class="lstat"><span>Pages read</span><b id="ls-read">0</b></div>
+      <div class="lstat"><span>Tools used</span><b id="ls-tools">0</b></div>
+      <div class="lstat"><span>Now</span><b id="ls-now">Idle</b></div>
+    </div>
+    <div class="live-grid">
+      <div class="panel live-view">
+        <div class="browser">
+          <div class="browser-bar"><i></i><i></i><i></i><div id="lv-url" class="url">jarvis://standby</div><span id="lv-spin" class="spin hidden"></span></div>
+          <div id="lv-screen" class="screen">
+            <div class="standby"><div class="radar"><span></span></div><p>Standing by. Ask him something below and watch.</p></div>
+          </div>
+        </div>
+      </div>
+      <div class="panel live-side">
+        <h3>Ask him to do it on the web</h3>
+        <div class="web-actions">
+          <button data-act="research" title="Searches, reads the best sources, writes a short report with links">Research</button>
+          <button data-act="search">Search</button>
+          <button data-act="read" title="Give a web address">Read &amp; summarise</button>
+          <button data-act="compare" title="e.g. two products">Compare</button>
+          <button data-act="news">Latest news</button>
+          <button data-act="explain">Explain simply</button>
+        </div>
+        <form id="live-form" class="row"><input id="live-text" maxlength="2000" placeholder="What should he look up?" autocomplete="off"><button class="primary">Go</button></form>
+        <div id="live-answer" class="answer live-answer"></div>
+        <h3 class="sub">Timeline</h3>
+        <ul id="live-steps" class="timeline"></ul>
+      </div>
     </div>
   </section>
 

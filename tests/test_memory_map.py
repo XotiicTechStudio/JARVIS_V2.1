@@ -64,3 +64,10 @@ def test_update_picks_the_file_for_this_system() -> None:
     assert installer_ext("darwin") == ".dmg"
     assert installer_ext("win32") == ".exe"
     assert installer_ext("linux") == ".appimage"
+
+
+async def test_page_shot_refuses_private_addresses() -> None:
+    from jarvis.tools.pageshot import shot
+
+    assert await shot("http://127.0.0.1:8080") is None
+    assert await shot("file:///C:/Windows/win.ini") is None

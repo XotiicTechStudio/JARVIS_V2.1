@@ -306,6 +306,25 @@ class Engine:
                 self._discord_counts[key] = self._discord_counts.get(key, 0) + 1
         self.emit({"event": name, "data": to_json(data)})
 
+    def _live_shot(self, extra: dict[str, Any]) -> None:
+        """Live view: a real screenshot of the page he's reading or opening (headless Edge /
+        Chrome already on this PC), sent as a `live.shot` event."""
+        if extra.get("state") != "running" or extra.get("tool") not in (
+                "read_webpage", "open_website"):
+            return
+        url = str((extra.get("args") or {}).get("url") or "")
+        if not url:
+            return
+
+        async def go() -> None:
+            from jarvis.tools.pageshot import shot
+
+            img = await shot(url if "://" in url else "https://" + url)
+            if img:
+                self.event("live.shot", {"url": url, "image": img})
+
+        self.spawn(go())
+
     def _on_style(self, name: str, on: bool) -> None:
         """Good/Bad mode changed (button, voice or chat): every window shows it at once."""
         self.event("chat.style", {"name": name, "on": on})
@@ -713,6 +732,7 @@ class Engine:
                 async for chunk in self.s.chat.send(cid, text):
                     if chunk.extra.get("tool"):
                         self.event("chat.tool", {"request": rid, **chunk.extra})
+                        self._live_shot(chunk.extra)
                     if chunk.extra.get("style"):
                         self.changed("chat.set_style")
                     if chunk.content:
@@ -773,6 +793,7 @@ class Engine:
                                             voice=True):
             if chunk.extra.get("tool"):
                 self.event("voice.tool", {"conversation_id": cid, **chunk.extra})
+                self._live_shot(chunk.extra)
             if chunk.extra.get("style"):
                 self.changed("chat.set_style")
             if chunk.content:
@@ -1472,6 +1493,7 @@ class Engine:
                 out.append(chunk.content)
             if chunk.extra.get("tool"):
                 self.event("voice.tool", {"conversation_id": cid, **chunk.extra})
+                self._live_shot(chunk.extra)
         self._text_cids[channel_id] = (cid, time.monotonic())
         return "".join(out)
 

@@ -623,7 +623,9 @@ class ChatService:
                     turn["_raw"] = raw
                 messages.append(turn)
                 for c in calls[:4]:
-                    yield ChatChunk(extra={"tool": c.name, "state": "running"})
+                    # what it works on (search words, web address…), for the live view
+                    shown = {k: str(v)[:300] for k, v in (c.arguments or {}).items()}
+                    yield ChatChunk(extra={"tool": c.name, "state": "running", "args": shown})
                     if allowed is not None and c.name not in allowed:
                         result = "Not allowed: other people can't use that."
                     elif c.name == "power" and not asked_for_power(

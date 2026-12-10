@@ -57,6 +57,11 @@ def main(argv: list[str] | None = None) -> int:
             win.toast(f"Chat from {data.get('from')} is in Chat: {data.get('title')}")
 
     bridge.got.connect(on_event)
+    if not args.snapshot:  # the "JARVIS Live" pop-up while he works
+        from jarvis.qtapp.livepop import LivePopup
+
+        live = LivePopup()
+        bridge.got.connect(live.on_event)
     from jarvis.qtapp.extras import OverviewWidget, SetupWindow, Tray, setting
 
     geo = app.primaryScreen().availableGeometry()
