@@ -12,6 +12,15 @@ from jarvis.system import updates as U
 
 EXE = b"MZ fake setup" * 1000
 SHA = hashlib.sha256(EXE).hexdigest()
+
+
+@pytest.fixture(autouse=True)
+def _as_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These releases carry a Windows setup: test as Windows on every system (the Mac build
+    picks the .dmg, tested in test_memory_map)."""
+    monkeypatch.setattr(U, "installer_ext", lambda platform=None: ".exe")
+
+
 URL = "https://github.com/XotiicTechStudio/JARVIS-Releases/releases/download/v0.3.0/JARVIS-Setup-0.3.0.exe"
 
 
