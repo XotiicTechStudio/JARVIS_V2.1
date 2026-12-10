@@ -210,6 +210,14 @@ function showMute(muted, say = true) {
 }
 on("voice.mute", (d) => showMute(!!d.muted));
 on("voice.heard", (d) => { $("status-line").textContent = "“" + (d.text || "") + "”"; });
+// his face shows a feeling from what he is saying (chat or voice), read as it streams
+let feelText = "";
+function feel(text, done) {
+  feelText = (feelText + (text || "")).slice(-400);
+  if (typeof pmFeel === "function" && (done || /[.!?]\s*$/.test(feelText))) { pmFeel(feelText); feelText = ""; }
+}
+on("voice.chunk", (d) => feel(d.text));
+on("voice.done", () => feel("", true));
 
 // ---------------------------------------------------------------- home
 function pct(v) { return typeof v === "number" ? Math.round(v) + "%" : "–"; }
@@ -286,7 +294,7 @@ function sendChat(cid, text, node) {
 }
 on("chat.chunk", (d) => {
   const s = streams.get(d.request); if (!s) return;
-  s.text += d.text || ""; s.node.textContent = s.text;
+  s.text += d.text || ""; s.node.textContent = s.text; feel(d.text);
   const box = $("messages"); box.scrollTop = box.scrollHeight;
 });
 on("chat.tool", (d) => {
@@ -294,6 +302,7 @@ on("chat.tool", (d) => {
   s.node.parentElement.insertBefore(el("div", "msg tool", "⚙ " + (d.name || d.tool || "working")), s.node);
 });
 for (const ev of ["chat.done", "chat.error"]) on(ev, (d) => {
+  feel("", true);
   const s = streams.get(d.request); if (!s) return;
   if (ev === "chat.error") s.node.textContent = (s.text ? s.text + "\n\n" : "") + "Error: " + (d.message || "");
   streams.delete(d.request); s.resolve();

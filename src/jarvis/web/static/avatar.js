@@ -684,6 +684,11 @@ function drawPhotoAvatar(cv, size, R, online, dt) {
   const t = R.t, lv = R.level;
   pfLife(dt, lv);
   const pose = pmUpdate(dt, R, cv);
+  // build-up: he puts himself together when the picture loads and when he comes back online
+  if (online && !PF.wasOnline && !PF_CALM) PF.build = 0;
+  PF.wasOnline = online;
+  if (PF.build < 1) PF.build = Math.min(1, PF.build + dt / 2.8);
+  const B = PF.build, building = B < 1, ov = pfSmooth(0.75, 1, B);
 
   // fit the picture, breathing gently
   const breath = 1 + 0.008 * Math.sin(t * 1.3);
@@ -703,6 +708,17 @@ function drawPhotoAvatar(cv, size, R, online, dt) {
     V[k * 4 + 2] = pfClamp(-o[k * 4 + 2], -0.99, 0.99);
     V[k * 4 + 3] = o[k * 4 + 3];
   }
+  const F = PG.fade, rnd = M.rnd;
+  if (building) {                       // each point flies in from its own direction, top first
+    if (!PG.prog || PG.prog.length !== M.count) PG.prog = new Float32Array(M.count);
+    for (let k = 0; k < M.count; k++) {
+      const p = pfClamp((B * 1.35 - rnd[k * 3 + 2]) / 0.45, 0, 1), e = 1 - (1 - p) ** 3, off = 1 - e;
+      V[k * 4] += off * rnd[k * 3] * 0.5;
+      V[k * 4 + 1] += off * (rnd[k * 3 + 1] * 0.5 + 0.15);
+      F[k] = e; PG.prog[k] = p;
+    }
+    PG.fadeFull = false;
+  } else if (!PG.fadeFull) { F.fill(1); }
   const W = Math.round(size * dpr);
   if (PG.cv.width !== W) { PG.cv.width = PG.cv.height = W; }
   gl.viewport(0, 0, W, W);
@@ -712,6 +728,9 @@ function drawPhotoAvatar(cv, size, R, online, dt) {
   gl.enableVertexAttribArray(PG.loc.p); gl.vertexAttribPointer(PG.loc.p, 4, gl.FLOAT, false, 0, 0);
   gl.bindBuffer(gl.ARRAY_BUFFER, PG.uvbuf);
   gl.enableVertexAttribArray(PG.loc.uv); gl.vertexAttribPointer(PG.loc.uv, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, PG.fbuf);
+  if (building || !PG.fadeFull) { gl.bufferData(gl.ARRAY_BUFFER, F, gl.DYNAMIC_DRAW); PG.fadeFull = !building; }
+  if (PG.loc.f >= 0) { gl.enableVertexAttribArray(PG.loc.f); gl.vertexAttribPointer(PG.loc.f, 1, gl.FLOAT, false, 0, 0); }
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, PG.ibuf);
   gl.bindTexture(gl.TEXTURE_2D, PG.tex);
   gl.uniform1f(PG.loc.a, Math.min(1, 0.92 * power + 0.1) * (PF.glitch > 0 ? 0.75 : 1));
@@ -735,8 +754,38 @@ function drawPhotoAvatar(cv, size, R, online, dt) {
   }
   g.drawImage(PG.cv, 0, 0, size, size);
 
-  // eyes: lids when blinking, glow with his voice; the bright core moves where he looks
-  const lid = PF.blink > 0 ? Math.abs(PF.blink * 2 - 1) : 1;
+  if (building) {                       // wireframe lines and a scan line while he assembles
+    const NC = M.NC, NR = M.NR, P = PG.prog, A = M.alpha;
+    const gx = (k) => (V[k * 4] + 1) * 0.5 * size, gy = (k) => (1 - V[k * 4 + 1]) * 0.5 * size;
+    const lit = (k) => A[k] * Math.sin(Math.PI * P[k]);
+    g.save(); g.globalCompositeOperation = "lighter"; g.lineWidth = 1;
+    for (let j = 0; j <= NR; j++) {
+      for (let i = 0; i <= NC; i++) {
+        const k = j * (NC + 1) + i;
+        for (const n of [i < NC ? k + 1 : -1, j < NR ? k + NC + 1 : -1]) {
+          if (n < 0) continue;
+          const a = Math.min(lit(k), lit(n));
+          if (a < 0.05) continue;
+          g.strokeStyle = `rgba(110,215,255,${0.55 * a})`;
+          g.beginPath(); g.moveTo(gx(k), gy(k)); g.lineTo(gx(n), gy(n)); g.stroke();
+        }
+      }
+    }
+    const fy = y0 + pfClamp((B * 1.35 - 0.35) / 0.6, 0, 1) * h;
+    const sg = g.createLinearGradient(0, fy - 14, 0, fy + 14);
+    sg.addColorStop(0, "rgba(120,220,255,0)"); sg.addColorStop(0.5, `rgba(170,235,255,${0.55 * (1 - ov)})`);
+    sg.addColorStop(1, "rgba(120,220,255,0)");
+    g.fillStyle = sg; g.fillRect(x0, fy - 14, w, 28);
+    g.restore();
+  }
+
+  // eyes: lids when blinking or in a mood, glow with his voice and feelings
+  const lid = Math.min(PF.blink > 0 ? Math.abs(PF.blink * 2 - 1) : 1, pose.lid);
+  const wm = pfClamp(pose.warm, -1, 1);   // warm = happier gold-white, cool = deeper blue
+  const ec = (r, gg, b) => wm >= 0
+    ? [r + (255 - r) * wm * 0.6, gg + (215 - gg) * wm * 0.5, b + (150 - b) * wm * 0.5]
+    : [r * (1 + wm * 0.5), gg * (1 + wm * 0.3), b];
+  const [e1r, e1g, e1b] = ec(160, 225, 255).map(Math.round), [e2r, e2g, e2b] = ec(60, 180, 255).map(Math.round);
   const eyeW = h * G.A * 0.055;
   for (const [ex, ey] of f.eyes) {
     const p = pfPoint(M, pose, ex * G.A, ey);
@@ -746,10 +795,12 @@ function drawPhotoAvatar(cv, size, R, online, dt) {
       g.beginPath(); g.ellipse(cx, cy, eyeW, eyeW * 0.42 * (1 - lid) + 0.5, -pose.roll, 0, Math.PI * 2); g.fill();
     }
     g.save(); g.globalCompositeOperation = "lighter";
-    const a = (0.35 + 0.45 * lv + 0.6 * R.flash + 0.15 * Math.sin(t * 2.1)) * lid * (online ? 1 : 0.4);
+    const a = (0.35 + 0.45 * lv + 0.6 * R.flash + 0.15 * Math.sin(t * 2.1)) * Math.min(1, lid) * pose.glow
+      * (online ? 1 : 0.4) * ov;
     const eg = g.createRadialGradient(cx, cy, 0, cx, cy, eyeW * 1.8);
-    eg.addColorStop(0, `rgba(160,225,255,${Math.min(1, a * 0.7)})`); eg.addColorStop(0.3, `rgba(60,180,255,${Math.min(1, a * 0.55)})`);
-    eg.addColorStop(1, "rgba(60,180,255,0)");
+    eg.addColorStop(0, `rgba(${e1r},${e1g},${e1b},${Math.min(1, a * 0.7)})`);
+    eg.addColorStop(0.3, `rgba(${e2r},${e2g},${e2b},${Math.min(1, a * 0.55)})`);
+    eg.addColorStop(1, `rgba(${e2r},${e2g},${e2b},0)`);
     g.fillStyle = eg; g.fillRect(cx - eyeW * 2, cy - eyeW * 2, eyeW * 4, eyeW * 4);
     if (lid > 0.4) {                                  // the pupil light that looks around
       const px = cx + pose.eyeX * eyeW * 0.45, py = cy + pose.eyeY * eyeW * 0.18;
@@ -765,7 +816,7 @@ function drawPhotoAvatar(cv, size, R, online, dt) {
     const p = pfPoint(M, pose, f.chest.x * G.A, f.chest.y, 0);
     const cx = SX(p[0]), cy = SY(p[1]), r = f.chest.r * w;
     g.save(); g.globalCompositeOperation = "lighter";
-    const a = (0.45 + 0.55 * lv + 0.4 * R.flash) * (0.85 + 0.15 * Math.sin(t * 2.4)) * (online ? 1 : 0.4);
+    const a = (0.45 + 0.55 * lv + 0.4 * R.flash) * (0.85 + 0.15 * Math.sin(t * 2.4)) * (online ? 1 : 0.4) * ov;
     const cg = g.createRadialGradient(cx, cy, 0, cx, cy, r * 2.6);
     cg.addColorStop(0, `rgba(235,250,255,${Math.min(1, a)})`); cg.addColorStop(0.35, `rgba(70,190,255,${a * 0.6})`);
     cg.addColorStop(1, "rgba(70,190,255,0)");
@@ -786,7 +837,7 @@ function drawPhotoAvatar(cv, size, R, online, dt) {
   // thinking: a ring of light circling the head (it turns with him)
   if (R.think > 0.02) {
     const top = pfPoint(M, pose, G.cx, G.cy - G.ry * 0.55, 0.0);
-    g.strokeStyle = `rgba(90,200,255,${0.7 * R.think})`; g.lineWidth = 3;
+    g.strokeStyle = `rgba(90,200,255,${0.7 * R.think * ov})`; g.lineWidth = 3;
     const a0 = t * 2.2;
     g.beginPath(); g.ellipse(SX(top[0]), SY(top[1]), G.rx * h * 1.5, G.rx * h * 0.25, -pose.roll, a0, a0 + 1.5); g.stroke();
   }
