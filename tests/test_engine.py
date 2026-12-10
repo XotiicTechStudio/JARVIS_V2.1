@@ -196,7 +196,8 @@ async def test_discord_control_panel_actions(services):
     r = (await call(e, out, "discord.mode", {"mode": "funny"}, rid=6))["result"]
     assert r["mode"] == "funny" and r["message"] == "Funny mode on."
     assert "error" in await call(e, out, "discord.mode", {"mode": "evil"}, rid=7)
-    assert (await call(e, out, "discord.mode", {"mode": "normal"}, rid=8))["result"]["mode"] == "normal"
+    r = (await call(e, out, "discord.mode", {"mode": "normal"}, rid=8))["result"]
+    assert r["mode"] == "normal"
     await e.close()
 
 
