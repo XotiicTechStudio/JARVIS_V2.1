@@ -185,6 +185,41 @@ async def test_discord_bot_off_without_token(services):
     assert r["state"] == "off" and r["configured"] is False
 
 
+async def test_discord_control_panel_actions(services):
+    e, out = make(services)
+    # join needs a running bot; stop is harmless without one
+    r = await call(e, out, "discord.join", rid=3)
+    assert "error" in r and "isn't set up" in r["error"]["message"]
+    assert (await call(e, out, "discord.stop", rid=4))["result"]["state"] == "off"
+    # the reply style: read, set, refuse unknown modes
+    assert (await call(e, out, "discord.mode", rid=5))["result"]["mode"] == "normal"
+    r = (await call(e, out, "discord.mode", {"mode": "funny"}, rid=6))["result"]
+    assert r["mode"] == "funny" and r["message"] == "Funny mode on."
+    assert "error" in await call(e, out, "discord.mode", {"mode": "evil"}, rid=7)
+    assert (await call(e, out, "discord.mode", {"mode": "normal"}, rid=8))["result"]["mode"] == "normal"
+    await e.close()
+
+
+async def test_bot_join_owner_needs_the_owner_in_a_call():
+    from jarvis.discord_bot.bot import JarvisBot
+
+    bot = JarvisBot.__new__(JarvisBot)
+    bot.client, bot.state, bot.owner_id = None, "off", 1
+    with pytest.raises(RuntimeError, match="isn't online"):
+        await bot.join_owner()
+
+    class Guild:
+        def get_member(self, uid):
+            return None
+
+    class Client:
+        guilds = [Guild()]
+
+    bot.client, bot.state = Client(), "online"
+    with pytest.raises(RuntimeError, match="join a voice channel"):
+        await bot.join_owner()
+
+
 async def test_bot_call_is_deleted_when_it_leaves(services):
     from jarvis.engine import CALL_PREF
 

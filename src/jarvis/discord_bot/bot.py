@@ -483,6 +483,16 @@ class JarvisBot:
                 return vs.channel
         return None
 
+    async def join_owner(self) -> str:
+        """Joins the voice channel the owner is in (the control panel's Join button)."""
+        if self.client is None or self.state not in ("online", "in-call"):
+            raise RuntimeError("the bot isn't online yet")
+        ch = self._owner_channel()
+        if ch is None:
+            raise RuntimeError("join a voice channel in Discord first, then press Join")
+        await self.join(ch)
+        return f"{ch.guild.name} / {ch.name}"
+
     async def join(self, channel: Any) -> None:
         from discord.ext import voice_recv
 

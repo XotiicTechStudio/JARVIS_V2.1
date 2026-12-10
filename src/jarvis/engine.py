@@ -208,6 +208,9 @@ class Engine:
             "persona.set": self.persona_set,
             "voice.get_voice": self.voice_get_voice,
             "discord.leave": self.discord_leave,
+            "discord.join": self.discord_join,
+            "discord.stop": self.discord_stop,
+            "discord.mode": self.discord_mode,
             "updates.download": self.updates_download,
             "updates.install": self.updates_install,
             "avatar.info": self.avatar_info,
@@ -1236,6 +1239,34 @@ class Engine:
                     "error": "" if configured else "No bot token saved yet"}
         return {**self.bot.status(), "configured": True, "owner_id": owner, "friend": friend,
                 "friend_chat": self.bot.friend.active}
+
+    async def discord_join(self, p: dict[str, Any]) -> dict[str, Any]:
+        """The bot joins the voice channel you are in (control panel)."""
+        if self.bot is None:
+            raise BadRequest("the Discord bot isn't set up or running")
+        try:
+            await self.bot.join_owner()
+        except RuntimeError as exc:
+            raise BadRequest(str(exc)) from exc
+        return await self.discord_status(p)
+
+    async def discord_stop(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Stops what the bot is saying in the call right now."""
+        if self.bot is not None:
+            self.bot.stop_talking()
+        return await self.discord_status(p)
+
+    async def discord_mode(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Gets or sets his reply style: normal, funny or naughty (unfiltered, still no
+        permissions skipped). Only the user's own UI reaches this."""
+        mode = p.get("mode")
+        message = ""
+        if mode is not None:
+            message = await self.bot_set_mode(str(mode))
+            await self.s.audit.record(USER, "discord.mode", "ok", {"mode": mode})
+        st = await self.s.chat.styles()
+        now = "naughty" if st["unfiltered"] else "funny" if st["funny"] else "normal"
+        return {"mode": now, "message": message}
 
     async def discord_leave(self, p: dict[str, Any]) -> dict[str, Any]:
         if self.bot is not None:
