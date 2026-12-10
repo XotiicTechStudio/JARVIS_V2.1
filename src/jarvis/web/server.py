@@ -200,6 +200,7 @@ class WebServer:
 
             self.engine = await start_engine(self.hub)  # type: ignore[arg-type]
             self._owns_engine = True
+            self.engine._web = self  # "open web view" then reopens this same page
             self.data_dir = self.engine.s.settings.data_dir
 
     def attach(self, engine: Any) -> None:

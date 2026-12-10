@@ -1261,10 +1261,10 @@ class Engine:
         return str(self._web.origin)
 
     async def close(self) -> None:
-        if self._web is not None:
+        web, self._web = self._web, None
+        if web is not None and not getattr(web, "_owns_engine", False):  # opened from the app
             with contextlib.suppress(Exception):
-                await self._web.stop()
-            self._web = None
+                await web.stop()
         if self.bot is not None:
             with contextlib.suppress(Exception):
                 await self.bot.close()
