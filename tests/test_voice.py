@@ -688,3 +688,19 @@ async def test_pc_ear_answers_when_discord_bot_is_deaf(monkeypatch, tmp_path):
     await svc.VoiceService._unless_bot_hears(f, "jarvis again", True)  # type: ignore[arg-type]
     assert handled == ["jarvis hi"]  # the bot hears the call itself: no double answer
     await asyncio.sleep(0)
+
+
+def test_playback_never_clips_and_mac_gets_its_own_rate(monkeypatch):
+    import numpy as np
+
+    from jarvis.voice import tts
+
+    loud = np.sin(np.linspace(0, 200, 22050)).astype(np.float32) * 1.6
+    out, rate = tts.fit_output(loud, 22050, 48000)
+    assert np.max(np.abs(out)) <= 0.97 + 1e-6
+    monkeypatch.setattr(tts.sys, "platform", "darwin")
+    out, rate = tts.fit_output(loud, 22050, 48000)
+    assert rate == 48000 and abs(len(out) - 48000) <= 2
+    assert np.max(np.abs(out)) <= 1.0
+    monkeypatch.setattr(tts.sys, "platform", "win32")
+    assert tts.fit_output(loud, 22050, 48000)[1] == 22050  # Windows as before

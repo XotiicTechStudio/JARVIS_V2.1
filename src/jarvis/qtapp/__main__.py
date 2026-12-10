@@ -50,6 +50,14 @@ def main(argv: list[str] | None = None) -> int:
             view.set_photo(info)
 
     bridge.ready.connect(lambda: bridge.call("avatar.info", done=got_face))
+
+    def on_event(name: str, data: object) -> None:
+        if name == "avatar.changed":  # his face arrived (from the other PC): show it now
+            got_face(data, None)
+        elif name == "link.handoff" and isinstance(data, dict):
+            win.toast(f"Chat from {data.get('from')} is in Chat: {data.get('title')}")
+
+    bridge.got.connect(on_event)
     from jarvis.qtapp.extras import OverviewWidget, SetupWindow, Tray, setting
 
     geo = app.primaryScreen().availableGeometry()

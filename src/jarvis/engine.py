@@ -13,6 +13,7 @@ the network can reach it. The UI is the user's own window, so its requests act a
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import dataclasses
 import json
@@ -214,6 +215,8 @@ class Engine:
             "link.tools": self.link_tools,
             "link.ask": self.link_ask,
             "link.handoff": self.link_handoff,
+            "link.get_face": self.link_get_face,
+            "avatar.import": self.avatar_import,
             "updates.check": self.updates_check,
             "discord.status": self.discord_status,
             "discord.configure": self.discord_configure,
@@ -761,6 +764,34 @@ class Engine:
         await self.link.load()
         if await self.s.prefs.get(ON_PREF, False) and not os.environ.get("JARVIS_QUIET"):
             await self.link.start()
+        if self.s.tools is not None and "ask_linked_pc" not in self.s.tools.tools:
+            from jarvis.tools.base import Param, Risk, Tool
+
+            self.s.tools.add(Tool(
+                "ask_linked_pc",
+                "Ask JARVIS on the user's other linked PC (for example their Mac) a question "
+                "about that PC, or to do something there. He answers there with that PC's own "
+                "permissions. Use when the user says 'on my Mac', 'on my other PC' and so on.",
+                Risk.MONITOR, self._ask_linked_tool,
+                {"request": Param("string", "What to ask or do, in plain words", max_len=2000),
+                 "pc": Param("string", "Which linked PC (its name), if there are several")},
+                ("request",), summary=lambda a: f"Ask the linked PC: {a.get('request', '')}"))
+
+    async def _ask_linked_tool(self, a: dict[str, Any]) -> str:
+        from jarvis.link import LinkError
+
+        link = self._linked()
+        peers = list(link.peers.values())
+        if not peers:
+            return "No PC is linked. The user can pair one in Settings > Linked PCs."
+        want = str(a.get("pc") or "").lower()
+        peer = next((p for p in peers if want and want in f"{p.name} {p.os}".lower()), peers[0])
+        try:
+            answer = await link.call(peer.id, "ask", {"text": str(a.get("request", ""))[:2000]},
+                                     timeout=300)
+        except LinkError as e:
+            return f"Couldn't reach {peer.name}: {e}"
+        return f"{peer.name} ({peer.os}) answered: {answer}"
 
     def _linked(self) -> Any:
         if self.link is None:
@@ -852,6 +883,47 @@ class Engine:
             raise BadRequest(str(e)) from None
         return {"sent": len(msgs), "remote": out}
 
+    async def link_get_face(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Copies his face picture from a linked PC (so the Mac shows the same hologram)."""
+        from jarvis.link import LinkError
+
+        try:
+            r = await self._linked().call(_str(p, "id", 16), "face", timeout=120)
+            png = base64.b64decode(str(r["png"]), validate=True)
+            meta = str(r["json"])
+        except LinkError as e:
+            raise BadRequest(str(e)) from None
+        except (KeyError, TypeError, ValueError):
+            raise BadRequest("The other PC sent a face that doesn't make sense.") from None
+        return await self._install_face(png, meta)
+
+    async def avatar_import(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Loads face.png + face.json (copied from your other PC) from a folder or file."""
+        from pathlib import Path
+
+        src = Path(_str(p, "path", 1000)).expanduser()
+        folder = src.parent if src.is_file() else src
+        png, meta = folder / "face.png", folder / "face.json"
+        if not (png.is_file() and meta.is_file()):
+            raise BadRequest("Pick the face.png that has face.json next to it (both come from "
+                             "the avatar folder on your other PC).")
+        if png.stat().st_size > 30 * 1024 * 1024 or meta.stat().st_size > 20_000:
+            raise BadRequest("Those files are too big to be his face.")
+        return await self._install_face(await asyncio.to_thread(png.read_bytes),
+                                        await asyncio.to_thread(meta.read_text, "utf-8"))
+
+    async def _install_face(self, png: bytes, meta: str) -> dict[str, Any]:
+        from jarvis import avatar
+
+        try:
+            info = await asyncio.to_thread(avatar.install, self.s.settings.data_dir, png, meta)
+        except ValueError as e:
+            raise BadRequest(str(e)) from None
+        await self.s.audit.record(USER, "avatar.import", "ok", {})
+        out = {"available": True, **info}
+        self.event("avatar.changed", out)
+        return out
+
     async def _link_call(self, peer: Any, name: str, params: dict[str, Any]) -> Any:
         """A linked PC's request, answered with THIS PC's permissions: no approvals from there,
         tools only if allowed here and then only the safe ones."""
@@ -876,6 +948,14 @@ class Engine:
                 out.append(chunk.content)
             self.event("link.asked", {"from": peer.name, "conversation_id": cid})
             return "".join(out).strip()
+        if name == "face":  # his face picture, to your own linked PC only
+            from jarvis import avatar
+
+            got = await asyncio.to_thread(avatar.files, self.s.settings.data_dir)
+            if got is None:
+                raise LinkError(f"{self._linked().name} has no face picture yet.")
+            await self.s.audit.record(USER, "link.face_sent", "ok", {"to": peer.name})
+            return {"png": base64.b64encode(got[0]).decode(), "json": got[1]}
         if name == "handoff":
             raw = params.get("messages")
             if not isinstance(raw, list) or not raw or len(raw) > HANDOFF_MAX:
@@ -1570,6 +1650,7 @@ async def start_engine(out: IO[str]) -> Engine:
                                 summary=lambda a: "Open the web command center"))
     hello = await engine.hello({})
     engine.event("ready", hello)
+    await engine.start_link()  # before the persona: it lists the ask_linked_pc tool
     await engine.apply_persona()
     engine.voice.set_muted(bool(await engine.s.prefs.get(MUTE_PREF, False)))
     engine.voice.speaker.muted = bool(await engine.s.prefs.get(SPEAKER_MUTE_PREF, False))
@@ -1579,7 +1660,6 @@ async def start_engine(out: IO[str]) -> Engine:
     engine.game.start()
     engine.spawn(engine.warm_brain())
     engine.start_discord_bot()
-    await engine.start_link()
     if not os.environ.get("JARVIS_QUIET"):
         engine.spawn(engine.welcome())
     return engine

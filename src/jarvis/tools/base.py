@@ -110,7 +110,8 @@ class ToolBox:
                 if t.risk < Risk.ASK and not t.tags
                 and t.name not in ("propose_self_fix", "look_at_screen", "screenshot",
                                    "remember_person", "recall_person",
-                                   "read_own_code", "list_own_code")}
+                                   "read_own_code", "list_own_code",
+                                   "ask_linked_pc")}  # (also: no ping-pong between PCs)
 
     def abilities(self) -> str:
         """The persona's "what you can do" section, written from the real tool list."""

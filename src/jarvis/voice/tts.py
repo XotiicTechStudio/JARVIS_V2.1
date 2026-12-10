@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -61,6 +63,37 @@ def envelope(audio: np.ndarray, rate: int, step: float = ENV_STEP) -> list[float
     blocks = a[: k * n].reshape(k, n) if k else a.reshape(1, -1)
     rms = np.sqrt(np.mean(blocks * blocks, axis=1))
     return [round(float(min(1.0, v * 4.0)), 2) for v in rms]
+
+def fit_output(audio: np.ndarray, rate: int, device_rate: int) -> tuple[np.ndarray, int]:
+    """Ready to play cleanly: loud peaks are turned down (not clipped, which crackles), and on
+    a Mac the voice is resampled to the speaker's own rate (CoreAudio's own conversion from
+    22 kHz sounds rough on many outputs)."""
+    audio = np.asarray(audio, dtype=np.float32)
+    peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+    if peak > 0.97:
+        audio = audio * (0.97 / peak)
+    if device_rate > 0 and device_rate != rate and sys.platform == "darwin" and audio.size:
+        from math import gcd
+
+        g = gcd(device_rate, rate)
+        try:
+            from scipy.signal import resample_poly
+
+            audio = resample_poly(audio, device_rate // g, rate // g).astype(np.float32)
+        except ImportError:
+            t = np.arange(int(len(audio) * device_rate / rate)) * (rate / device_rate)
+            audio = np.interp(t, np.arange(len(audio)), audio).astype(np.float32)
+        audio = np.clip(audio, -1, 1)
+        rate = device_rate
+    return audio, rate
+
+
+def _device_rate(sd: Any) -> int:
+    try:
+        return int(sd.query_devices(kind="output")["default_samplerate"])
+    except Exception:  # noqa: BLE001 - no device info: play as it is
+        return 0
+
 
 class Speaker:
     """Loads the voice on first use; `say` blocks until done (run it in a thread)."""
@@ -150,7 +183,7 @@ class Speaker:
             return False
         if self.muted:  # his voice is muted on this PC: no sound (his face still moves)
             return not self._stop.wait(len(audio) / rate)
-        audio = np.clip(audio * self.volume, -1, 1)
+        audio, rate = fit_output(audio * self.volume, rate, _device_rate(sd))
         sd.play(audio, rate)
         if self.on_play is not None:  # the call ear removes his own voice using this
             self.on_play(audio, rate)

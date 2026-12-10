@@ -704,6 +704,12 @@ class SettingsPage(Page):
         look.body.addWidget(label("The new colours load when JARVIS restarts.", muted=True))
         right.addWidget(look)
 
+        from jarvis.qtapp.linkpanel import FacePanel, LinkPanel
+
+        self.face, self.link = FacePanel(bridge, self.toast), LinkPanel(bridge, self.toast)
+        left.addWidget(self.face)
+        left.addWidget(self.link)
+
         about = Panel("About")
         about.body.addWidget(label(f"J.A.R.V.I.S. v{__version__} · Made by XotiicTech · "
                                    "xotiictech.net"))
@@ -723,6 +729,8 @@ class SettingsPage(Page):
             bool(isinstance(r, dict) and r.get("on"))))
         self.bridge.call("game.status", done=self._game)
         self.bridge.call("chat.styles", done=self._styles)
+        self.face.refresh()
+        self.link.refresh()
 
     def _models(self, m: Any, e: str | None) -> None:
         if e or not isinstance(m, dict):

@@ -119,6 +119,53 @@ def recut(data_dir: Path) -> Path:
     return png
 
 
+def install(data_dir: Path, png: bytes, meta: str) -> dict[str, Any]:
+    """Puts a face made on another PC (face.png + face.json) into this PC's data folder, after
+    checking both: a real PNG of sane size, and marks that make sense."""
+    import io
+    import os
+    import tempfile
+
+    from PIL import Image
+
+    if not 0 < len(png) <= MAX_BYTES or not png.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("face.png isn't a PNG picture (or is over 30 MB)")
+    if len(meta) > 20_000:
+        raise ValueError("face.json is too big")
+    try:
+        with Image.open(io.BytesIO(png)) as im:
+            im.verify()
+        with Image.open(io.BytesIO(png)) as im:
+            if max(im.size) > 6000 or min(im.size) < 32:
+                raise ValueError("the face picture is an odd size")
+    except (OSError, SyntaxError) as e:
+        raise ValueError("face.png is damaged") from e
+    with tempfile.TemporaryDirectory() as tmp:  # check the pair before replacing anything
+        (Path(tmp) / "avatar").mkdir()
+        (Path(tmp) / "avatar" / "face.png").write_bytes(png)
+        (Path(tmp) / "avatar" / "face.json").write_text(meta, encoding="utf-8")
+        if load(Path(tmp)) is None:
+            raise ValueError("face.json doesn't describe this face (eyes, mouth)")
+    folder = data_dir / "avatar"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, data in (("face.json", meta.encode("utf-8")), ("face.png", png)):
+        part = folder / (name + ".part")
+        part.write_bytes(data)
+        os.replace(part, folder / name)
+    (folder / "face.orig.png").unlink(missing_ok=True)  # belonged to the old face
+    info = load(data_dir)
+    assert info is not None
+    return info
+
+
+def files(data_dir: Path) -> tuple[bytes, str] | None:
+    """This PC's face (png bytes, json text), to hand to a linked PC."""
+    if load(data_dir) is None:
+        return None
+    folder = data_dir / "avatar"
+    return (folder / "face.png").read_bytes(), (folder / "face.json").read_text(encoding="utf-8")
+
+
 def load(data_dir: Path) -> dict[str, Any] | None:
     """The prepared face (for the apps), or None when there is none / it is damaged."""
     folder = data_dir / "avatar"
