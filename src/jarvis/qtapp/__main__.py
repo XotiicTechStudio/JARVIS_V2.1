@@ -8,6 +8,7 @@ hologram and a floating dock. Runs the engine itself.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -24,6 +25,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--snapshot", type=Path, help="save a picture of each screen, then exit")
     ap.add_argument("--no-dock", action="store_true", help="don't show the floating dock")
     args = ap.parse_args(argv)
+    if args.snapshot:  # a check run: no mic, no Discord bot, no spoken welcome
+        os.environ["JARVIS_QUIET"] = "1"
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
     assert isinstance(app, QApplication)
@@ -41,12 +44,10 @@ def main(argv: list[str] | None = None) -> int:
 
     def got_face(info: object, err: str | None) -> None:
         """His picture hologram (the same one the Windows app uses), if the user made one."""
-        from jarvis.qtapp.photo import PhotoFace
-
         if err or not isinstance(info, dict):
             return
         for view in (win.pages["home"].holo, dock.holo):  # type: ignore[attr-defined]
-            view.photo = PhotoFace.from_info(info)
+            view.set_photo(info)
 
     bridge.ready.connect(lambda: bridge.call("avatar.info", done=got_face))
     win.show()

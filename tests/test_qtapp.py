@@ -53,3 +53,31 @@ def test_life_follows_his_voice() -> None:
     for _ in range(30):
         life.tick(0.05)
     assert life.think > 0.9
+
+
+def test_picture_face_mesh_turns_and_opens_its_jaw(tmp_path) -> None:
+    from PySide6.QtGui import QColor, QImage
+
+    from jarvis.qtapp.photo import NC, NR, HeadMotion, PhotoFace, Pose
+
+    img = QImage(200, 240, QImage.Format.Format_ARGB32)
+    img.fill(QColor(80, 180, 255, 255))
+    path = tmp_path / "face.png"
+    img.save(str(path))
+    info = {"available": True, "path": str(path), "eyes": [[0.4, 0.4], [0.6, 0.4]],
+            "mouth": {"x": 0.5, "y": 0.62, "w": 0.18}, "chest": None, "aspect": 200 / 240}
+    face = PhotoFace.from_info(info)
+    assert face is not None and PhotoFace.from_info({"available": False}) is None
+    m = face.mesh
+    assert len(m.v) > (NC + 1) * (NR + 1)  # the extra lower-lip points (the cut)
+    X0, Y0, _, _ = m.deform(Pose(), 0.0)
+    X1, _, _, _ = m.deform(Pose(yaw=0.4), 0.0)
+    _, Y2, _, _ = m.deform(Pose(), 0.03)
+    assert abs(X1 - X0).max() > 0.01  # turning his head moves the face
+    low = m.lower_lip[len(m.lower_lip) // 2]
+    up = m.upper_lip[len(m.upper_lip) // 2]
+    assert Y2[low] - Y0[low] > 0.02 and abs(Y2[up] - Y0[up]) < 0.01  # only the jaw drops
+    hm = HeadMotion(1)
+    for i in range(200):
+        pose = hm.update(0.03, i * 0.03, 1.0, 0.0, 0.0, False, None)
+    assert hm.mood == "focused" and abs(pose.yaw) < 1

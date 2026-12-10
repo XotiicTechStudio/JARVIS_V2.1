@@ -52,9 +52,9 @@ public sealed class DiscordBotPanel : StackPanel
         _stop = Ui.Button("Stop talking", click: async (_, _) => await Do("discord.stop", ""), tip: "Stops what the bot is saying");
         _mute = Ui.Button("Mute in Discord", click: async (_, _) => await Do("discord.mute", ""),
             tip: "He stays in the call but says nothing out loud there (your PC voice is separate)");
-        _leave.Margin = _stop.Margin = _mute.Margin = new Thickness(8, 0, 0, 0);
+        _join.Margin = _leave.Margin = _stop.Margin = _mute.Margin = new Thickness(0, 0, 8, 6);
         Children.Add(_state);
-        Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 6), Children = { _join, _leave, _stop, _mute } });
+        Children.Add(new WrapPanel { Margin = new Thickness(0, 8, 0, 6), Children = { _join, _leave, _stop, _mute } });
         Children.Add(_detail);
         Children.Add(_heard);
         Children.Add(_ignore);

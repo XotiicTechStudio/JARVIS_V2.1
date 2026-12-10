@@ -114,7 +114,7 @@ class HoloView(QWidget):
         self.mode = mode
         self.life = Life()
         self.head = Head()
-        self.photo: Any = None  # PhotoFace: his picture hologram, when the user made one
+        self.face_view: Any = None  # FaceView: his picture hologram (GPU), when there is one
         self._last = time.monotonic()
         self.setMinimumSize(160, 160)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -125,14 +125,39 @@ class HoloView(QWidget):
 
     def set_mode(self, mode: str) -> None:
         self.mode = "reactor" if mode == "reactor" else "face"
+        if self.face_view is not None:
+            self.face_view.setVisible(self.mode == "face")
         self.update()
+
+    def set_photo(self, info: dict[str, Any]) -> bool:
+        """Shows his picture hologram (same as the Windows app) when the user made one."""
+        from jarvis.qtapp.photo import FaceView, PhotoFace
+
+        face = PhotoFace.from_info(info)
+        if face is None:
+            return False
+        if self.face_view is not None:
+            self.face_view.deleteLater()
+        self.face_view = FaceView(face, self.life, self)
+        self.face_view.setGeometry(self.rect())
+        self.face_view.setVisible(self.mode == "face")
+        return True
+
+    def resizeEvent(self, e: Any) -> None:  # noqa: N802
+        if self.face_view is not None:
+            self.face_view.setGeometry(self.rect())
+        super().resizeEvent(e)
 
     def _tick(self) -> None:
         now = time.monotonic()
         self._dt = min(0.1, now - self._last)
         self._last = now
         self.life.tick(self._dt)
-        if self.isVisible():
+        fv = self.face_view
+        if fv is not None and fv.isVisible():
+            fv.live(self._dt)
+            fv.update()
+        elif self.isVisible():
             self.update()
 
     def paintEvent(self, e: QPaintEvent) -> None:  # noqa: N802
@@ -142,11 +167,8 @@ class HoloView(QWidget):
         if self.mode == "reactor":
             draw_reactor(p, cx, cy, size, self.life)
         else:
-            dt = getattr(self, "_dt", 0.03)
-            if self.photo is not None:
-                self.photo.draw(p, cx, cy, size, self.life, dt)
-            else:
-                draw_head(p, cx, cy, size, self.life, self.head, dt)
+            if self.face_view is None or not self.face_view.gl_ok:
+                draw_head(p, cx, cy, size, self.life, self.head, getattr(self, "_dt", 0.03))
         p.end()
 
     def mouseReleaseEvent(self, e: QMouseEvent) -> None:  # noqa: N802

@@ -1414,7 +1414,8 @@ async def start_engine(out: IO[str]) -> Engine:
     await engine.apply_persona()
     engine.voice.set_muted(bool(await engine.s.prefs.get(MUTE_PREF, False)))
     engine.voice.speaker.muted = bool(await engine.s.prefs.get(SPEAKER_MUTE_PREF, False))
-    await engine.voice.start()
+    if not os.environ.get("JARVIS_QUIET"):  # quiet runs (checks, snapshots) never open the mic
+        await engine.voice.start()
     engine.game.enabled = engine.voice.prefs().game_mode
     engine.game.start()
     engine.spawn(engine.warm_brain())
