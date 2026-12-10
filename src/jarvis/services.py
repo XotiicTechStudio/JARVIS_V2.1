@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from jarvis import __version__
 from jarvis.config.settings import Settings
@@ -57,6 +58,7 @@ class Services:
     people: PeopleService
     tools: ToolBox | None = None
     timers: pc.Timers | None = None
+    projects: Any = None  # core.projects.Projects: the project planner
 
 
 Progress = Callable[[str, str, bool], None]
@@ -189,6 +191,38 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     web.install(toolbox)
     people_tools.install(toolbox, people)
     from jarvis.core.memory import install_tools as memory_tools
+    from jarvis.core.projects import Projects, summary_text
+
+    async def think(system: str, prompt: str) -> str:
+        """The main brain (local or cloud) for planning: low temperature, room to write."""
+        out = []
+        async for c in models.chat([{"role": "system", "content": system},
+                                    {"role": "user", "content": prompt}],
+                                   source="planner",
+                                   options={"num_ctx": settings.num_ctx, "temperature": 0.3}):
+            out.append(c.content)
+        return "".join(out)
+
+    projects = Projects(settings.files_dir / "Projects", think)
+
+    async def plan_tool(a: dict[str, Any]) -> str:
+        try:
+            return summary_text(await projects.plan(str(a["idea"]), str(a.get("research") or "")))
+        except ValueError as e:
+            return f"Couldn't plan it: {e}"
+
+    from jarvis.core.permissions import Risk as _Risk
+    from jarvis.tools.base import Param as _Param
+    from jarvis.tools.base import Tool as _Tool
+
+    toolbox.add(_Tool("plan_project", "Plan a project the user wants to build or do: goals, steps "
+                      "with time estimates, parts and materials, tools and risks. Saved on the "
+                      "Projects page with a checklist. Search the web first when facts matter "
+                      "and pass what you found as research.", _Risk.SAFE, plan_tool,
+                      {"idea": _Param("string", "The project, in the user's words", max_len=2000),
+                       "research": _Param("string", "Notes from web research (optional)",
+                                          max_len=6000)},
+                      ("idea",), summary=lambda a: f"Plan: {str(a.get('idea'))[:60]}"))
 
     memory_tools(toolbox, memory)
     chat = ChatService(db, models, audit, num_ctx=settings.num_ctx, memory=memory, tools=toolbox,
@@ -198,7 +232,8 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     step("health", "Health checks passed" if not problems
          else f"Health checks: {problems} warning{'s' if problems > 1 else ''}", not problems)
     return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor,
-                    notifications, prefs, models, chat, memory, people, toolbox, timers)
+                    notifications, prefs, models, chat, memory, people, toolbox, timers,
+                    projects)
 
 
 async def stop_services(services: Services) -> None:

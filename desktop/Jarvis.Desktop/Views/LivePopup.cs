@@ -110,6 +110,12 @@ public sealed class LivePopup : Window
                     bmp.StreamSource = new MemoryStream(Convert.FromBase64String(img[pre.Length..]));
                     bmp.EndInit();
                     _one._shot.Source = bmp;
+                    // scroll down the real page at reading speed, like live video
+                    var tt = new TranslateTransform();
+                    _one._shot.RenderTransform = tt;
+                    double h = 350.0 * bmp.PixelHeight / Math.Max(1, bmp.PixelWidth), travel = Math.Max(0, h - 200);
+                    tt.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(0, -travel, TimeSpan.FromSeconds(Math.Max(4, travel / 45)))
+                        { BeginTime = TimeSpan.FromSeconds(0.8) });
                     _one._shotBox.Visibility = Visibility.Visible;
                     _one._arg.Text = data?["url"]?.ToString() ?? _one._arg.Text;
                     _one.Place();

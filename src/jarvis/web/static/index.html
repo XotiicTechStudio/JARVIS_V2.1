@@ -24,6 +24,7 @@
 <nav class="side" id="nav">
   <button data-page="home" class="active"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
   <button data-page="live"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7"/></svg><span>Live</span> <span id="badge-live" class="badge live-dot hidden">●</span></button>
+  <button data-page="projects"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8l1.5 1.5L12 7M8 14l1.5 1.5L12 13M14 8h3M14 14h3"/></svg><span>Projects</span></button>
   <button data-page="chat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg><span>Chat</span></button>
   <button data-page="approvals"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg><span>Approvals</span> <span id="badge-approvals" class="badge hidden">0</span></button>
   <button data-page="memory"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span>Memory</span></button>
@@ -185,6 +186,20 @@
     </div>
   </section>
 
+  <!-- PROJECTS: the project planner -->
+  <section id="page-projects" class="page">
+    <div class="page-head"><h2>Projects</h2><p class="muted">Tell JARVIS what you want to build. He plans it: steps, parts, tools, risks and time, then you tick it off as you go.</p></div>
+    <form id="plan-form" class="panel plan-new">
+      <textarea id="plan-idea" rows="2" maxlength="2000" placeholder="e.g. A wall-mounted arc reactor lamp with an ESP32 and LEDs, about 15 cm across"></textarea>
+      <div class="row"><span id="plan-note" class="muted small-text">He uses your main brain (local or cloud). Big plans take a minute.</span><button class="primary" id="plan-go">Plan it</button></div>
+      <div id="plan-working" class="plan-working hidden"><div class="scanbar"><i></i></div><span>Planning… thinking through steps, parts and risks</span></div>
+    </form>
+    <div class="proj-grid">
+      <div class="panel"><h3>Your projects</h3><ul id="proj-list" class="proj-list"></ul></div>
+      <div class="panel proj-view" id="proj-view"><div class="muted">Pick a project, or plan a new one above.</div></div>
+    </div>
+  </section>
+
   <!-- LIVE: what JARVIS is doing right now (real tool steps, nothing staged) -->
   <section id="page-live" class="page">
     <div class="page-head"><h2>Live</h2><p class="muted">Watch JARVIS work: every search, every page he reads and every tool he uses, as it happens.</p></div>
@@ -198,10 +213,14 @@
       <div class="panel live-view">
         <div class="browser">
           <div class="browser-bar"><i></i><i></i><i></i><div id="lv-url" class="url">jarvis://standby</div><span id="lv-spin" class="spin hidden"></span></div>
+          <div class="rec"><b>● REC</b> <span id="lv-clock">00:00</span></div>
+          <div id="lv-caption" class="caption">Standing by</div>
           <div id="lv-screen" class="screen">
             <div class="standby"><div class="radar"><span></span></div><p>Standing by. Ask him something below and watch.</p></div>
           </div>
         </div>
+        <div class="film-head"><span>Every step</span><button id="lv-follow" class="small on" title="Jump to each new step as it happens">● Follow live</button></div>
+        <div id="lv-film" class="film"></div>
       </div>
       <div class="panel live-side">
         <h3>Ask him to do it on the web</h3>

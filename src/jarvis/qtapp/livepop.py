@@ -50,9 +50,21 @@ class LivePopup(QWidget):
         close.raise_()
         self._lines: list[str] = []
         self._snoozed = False
+        self._page = QPixmap()
+        self._y = 0.0
+        self._pan = QTimer(self)
+        self._pan.timeout.connect(self._scroll)
         self._hide = QTimer(self)
         self._hide.setSingleShot(True)
         self._hide.timeout.connect(self.hide)
+
+    def _scroll(self) -> None:
+        if self._page.isNull() or not self.isVisible():
+            self._pan.stop()
+            return
+        self._y += 1.5
+        top = int(min(max(0.0, self._y), max(0, self._page.height() - 200)))
+        self.shot.setPixmap(self._page.copy(0, top, self._page.width(), 200))
 
     def _snooze(self) -> None:
         self._snoozed = True
@@ -86,8 +98,9 @@ class LivePopup(QWidget):
             if img.startswith(PRE):
                 px = QPixmap()
                 if px.loadFromData(base64.b64decode(img[len(PRE):])):
-                    self.shot.setPixmap(px.scaledToWidth(
-                        350, Qt.TransformationMode.SmoothTransformation))
+                    self._page = px.scaledToWidth(350, Qt.TransformationMode.SmoothTransformation)
+                    self._y = -30.0  # a short look, then read down like live video
+                    self._pan.start(33)
                     self.shot.show()
                     self._place()
         elif name in ("chat.done", "chat.error", "voice.done") and self.isVisible():

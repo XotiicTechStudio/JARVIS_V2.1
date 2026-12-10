@@ -157,6 +157,7 @@ CHANGES = frozenset({
     "chat.set_style", "chat.new", "chat.delete", "models.set", "models.set_fun", "models.set_role",
     "models.refresh", "memory.add", "memory.delete", "voice.set", "game.set",
     "approvals.decide", "notifications.read_all", "cloud.set_key", "cloud.remove",
+    "projects.plan", "projects.tick", "projects.delete",
 })
 
 
@@ -202,6 +203,8 @@ class Engine:
             "chat.send": self.send,
             "memory.search": self.memory_search,
             "memory.map": self.memory_map,
+            "projects.list": self.projects_list, "projects.plan": self.projects_plan,
+            "projects.tick": self.projects_tick, "projects.delete": self.projects_delete,
             "memory.add": self.memory_add,
             "memory.delete": self.memory_delete,
             "voice.status": self.voice_status,
@@ -319,7 +322,8 @@ class Engine:
         async def go() -> None:
             from jarvis.tools.pageshot import shot
 
-            img = await shot(url if "://" in url else "https://" + url)
+            # a tall picture of the page, so the live view can scroll through it like video
+            img = await shot(url if "://" in url else "https://" + url, height=2600)
             if img:
                 self.event("live.shot", {"url": url, "image": img})
 
@@ -1261,6 +1265,36 @@ class Engine:
         return await self.s.memory.add(USER, _str(p, "text", 500),
                                        _str(p, "kind", 20, required=False) or "fact",
                                        pinned=pinned)
+
+    # --- project planner ----------------------------------------------------------------------
+    async def projects_list(self, p: dict[str, Any]) -> Any:
+        return self.s.projects.list()
+
+    async def projects_plan(self, p: dict[str, Any]) -> Any:
+        try:
+            plan = await self.s.projects.plan(_str(p, "idea", 2000))
+        except ValueError as e:
+            raise BadRequest(str(e)) from e
+        await self.s.audit.record(USER, "projects.plan", "ok", {"id": plan["id"]})
+        return plan
+
+    async def projects_tick(self, p: dict[str, Any]) -> Any:
+        done = p.get("done")
+        if not isinstance(done, bool):
+            raise BadRequest("'done' must be true or false")
+        try:
+            return self.s.projects.tick(_str(p, "id", 60), _int(p, "step"), done)
+        except (ValueError, OSError) as e:
+            raise BadRequest(str(e)) from e
+
+    async def projects_delete(self, p: dict[str, Any]) -> None:
+        """The page asks the user first."""
+        pid = _str(p, "id", 60)
+        try:
+            self.s.projects.delete(pid)
+        except ValueError as e:
+            raise BadRequest(str(e)) from e
+        await self.s.audit.record(USER, "projects.delete", "ok", {"id": pid})
 
     async def memory_map(self, p: dict[str, Any]) -> Any:
         from jarvis.core.memory import memory_map

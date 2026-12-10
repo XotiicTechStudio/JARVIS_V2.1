@@ -71,7 +71,7 @@ function show(name) {
   page = name;
   document.querySelectorAll("#nav button[data-page]").forEach((b) => b.classList.toggle("active", b.dataset.page === name));
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
-  ({ chat: loadConversations, approvals: loadApprovals, memory: loadMemory, discord: loadDiscord,
+  ({ projects: loadProjects, chat: loadConversations, approvals: loadApprovals, memory: loadMemory, discord: loadDiscord,
      assistant: loadPersona, system: loadSystem, setup: loadSetup })[name]?.();
 }
 
@@ -764,20 +764,84 @@ function liveStep(d) {
   while (ul.children.length > 60) ul.lastChild.remove();
 }
 
-function liveScreen(node, url, busy) {
+// ---- the player: every step is a scene; new scenes play live, the filmstrip replays any of them
+const SCENES = [];
+let follow = true, recStart = 0, recTimer = 0;
+function tickClock() {
+  const s = Math.floor((Date.now() - recStart) / 1000);
+  $("lv-clock").textContent = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+}
+function startRec() {
+  if (recTimer) return;
+  recStart = Date.now(); recTimer = setInterval(tickClock, 500);
+  document.querySelector(".browser").classList.add("recording");
+}
+function stopRec() {
+  clearInterval(recTimer); recTimer = 0;
+  document.querySelector(".browser").classList.remove("recording");
+}
+function play(scene) {
   const scr = $("lv-screen");
-  scr.replaceChildren(node);
-  $("lv-url").textContent = url;
-  $("lv-spin").classList.toggle("hidden", !busy);
+  cancelAnimationFrame(play._raf); clearInterval(showReading._t);
+  scr.replaceChildren(scene.make());
+  $("lv-url").textContent = scene.url;
+  $("lv-caption").textContent = scene.label;
+  $("lv-spin").classList.toggle("hidden", !scene.busy);
   scr.classList.remove("flash"); void scr.offsetWidth; scr.classList.add("flash");
+  document.querySelectorAll("#lv-film .frame").forEach((f) => f.classList.toggle("on", f._scene === scene));
+}
+function liveScreen(node, url, busy, label, thumb) {
+  // a scene keeps a way to rebuild itself, so it can be replayed from the filmstrip
+  const html = node;
+  const scene = { url, busy, label: label || $("ls-now").textContent || "Working", make: () => html.cloneNode(true) };
+  if (node.dataset && node.dataset.video) scene.make = () => videoNode(node.dataset.video, url);
+  SCENES.push(scene);
+  const f = el("button", "frame");
+  f._scene = scene;
+  if (thumb) { const im = el("img"); im.src = thumb; f.appendChild(im); }
+  f.appendChild(el("span", "", (SCENES.length) + ". " + scene.label));
+  f.addEventListener("click", () => { follow = false; $("lv-follow").classList.remove("on"); play(scene); });
+  const film = $("lv-film"); film.appendChild(f); film.scrollLeft = film.scrollWidth;
+  while (SCENES.length > 80) { SCENES.shift(); film.firstChild.remove(); }
+  startRec();
+  if (follow) play(scene);
+}
+$("lv-follow").addEventListener("click", () => {
+  follow = true; $("lv-follow").classList.add("on");
+  if (SCENES.length) play(SCENES[SCENES.length - 1]);
+});
+
+// a real page as "video": the tall screenshot scrolls at reading speed, a cursor follows the lines
+function videoNode(src, url) {
+  const box = el("div", "shot video");
+  const img = el("img"); img.src = src; img.alt = "JARVIS on " + url;
+  const cur = el("div", "cursor");
+  box.append(img, el("div", "reader-line"), cur, el("div", "shot-tag", "LIVE · " + url));
+  const t0 = performance.now();
+  const step = (now) => {
+    if (!box.isConnected) return;
+    const t = (now - t0) / 1000;
+    const max = Math.max(0, img.offsetHeight - box.offsetHeight);
+    const y = Math.min(max, Math.max(0, (t - 0.8) * 55));  // a short look, then read down
+    img.style.transform = `translateY(${-y}px)`;
+    cur.style.left = (18 + 60 * (0.5 + 0.5 * Math.sin(t * 1.7))) + "%";
+    cur.style.top = (35 + 12 * Math.sin(t * 0.9)) + "%";
+    play._raf = requestAnimationFrame(step);
+  };
+  play._raf = requestAnimationFrame(step);
+  return box;
 }
 
 function showSearching(q) {
   const box = el("div", "searching");
-  box.appendChild(el("div", "q", q));
-  const bar = el("div", "scanbar"); bar.appendChild(el("i")); box.appendChild(bar);
+  const bar = el("div", "searchbox"); const typed = el("span", "typed", ""); bar.append(el("i", "", "⌕"), typed, el("b", "caret"));
+  box.appendChild(bar);
+  const scan = el("div", "scanbar"); scan.appendChild(el("i")); box.appendChild(scan);
   box.appendChild(el("p", "muted", "Asking the web…"));
-  liveScreen(box, "search: " + q, true);
+  liveScreen(box, "search: " + q, true, "Searching: " + q);
+  // type the query in, letter by letter (on the live copy)
+  const live = $("lv-screen").querySelector(".typed");
+  if (live) { let i = 0; const t = setInterval(() => { live.textContent = q.slice(0, ++i); if (i >= q.length) clearInterval(t); }, 35); }
 }
 
 function showResults(q, text) {
@@ -795,7 +859,7 @@ function showResults(q, text) {
     if (it.snip) c.appendChild(el("div", "s", it.snip));
     box.appendChild(c);
   });
-  liveScreen(box, "search: " + q, false);
+  liveScreen(box, "search: " + q, false, "Results: " + q);
 }
 
 function showReading(url, text, busy) {
@@ -813,7 +877,7 @@ function showReading(url, text, busy) {
     let y = 0; clearInterval(showReading._t);
     showReading._t = setInterval(() => { y += 1.2; body.scrollTop = y; if (y > body.scrollHeight) clearInterval(showReading._t); }, 30);
   }
-  liveScreen(box, url, busy);
+  liveScreen(box, url, busy, (busy ? "Opening " : "Reading ") + url);
 }
 
 function showOther(d) {
@@ -823,7 +887,7 @@ function showOther(d) {
   const arg = d.args && Object.values(d.args).join(" · ");
   if (arg) box.appendChild(el("p", "muted", arg));
   if (d.state === "done" && d.result) box.appendChild(el("pre", "res", String(d.result).slice(0, 1200)));
-  liveScreen(box, "tool: " + d.tool, d.state === "running");
+  liveScreen(box, "tool: " + d.tool, d.state === "running", liveWord(d.tool));
 }
 
 function onLiveTool(d) {
@@ -850,6 +914,7 @@ on("chat.tool", onLiveTool);
 on("voice.tool", onLiveTool);
 for (const ev of ["chat.done", "chat.error", "voice.done"]) on(ev, () => {
   $("ls-now").textContent = "Idle"; $("badge-live").classList.add("hidden");
+  setTimeout(stopRec, 4000); $("lv-caption").textContent = "Done";
 });
 
 const WEB_ACTS = {
@@ -885,12 +950,94 @@ $("live-form").addEventListener("submit", async (e) => {
 // a real screenshot of the page he's on (headless Edge/Chrome on this PC): the live picture
 on("live.shot", (d) => {
   if (!d || typeof d.image !== "string" || !d.image.startsWith("data:image/png;base64,")) return;
-  const box = el("div", "shot");
-  const img = el("img"); img.src = d.image; img.alt = "What JARVIS sees on " + (d.url || "the page");
-  box.appendChild(img);
-  box.appendChild(el("div", "reader-line"));
-  box.appendChild(el("div", "shot-tag", "LIVE · " + (d.url || "")));
-  liveScreen(box, d.url || "", false);
-  let y = 0; clearInterval(showReading._t);  // pan down the page like he's reading it
-  showReading._t = setInterval(() => { y += 0.6; img.style.transform = `translateY(${-Math.min(y, Math.max(0, img.offsetHeight - 430))}px)`; }, 30);
+  const holder = el("div"); holder.dataset.video = d.image;
+  liveScreen(holder, d.url || "", false, "On " + (d.url || "the page"), d.image);
 });
+
+
+// ---------------------------------------------------------------- project planner
+let projOpen = null;
+const hoursOf = (p) => p.steps.reduce((a, s) => a + (s.hours || 0), 0);
+const doneOf = (p) => p.steps.filter((s) => s.done).length;
+
+function ring(frac) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg"); svg.setAttribute("viewBox", "0 0 36 36"); svg.classList.add("pring");
+  const bg = document.createElementNS(ns, "circle"); bg.setAttribute("cx", "18"); bg.setAttribute("cy", "18"); bg.setAttribute("r", "15");
+  const fg = bg.cloneNode(); fg.classList.add("fg");
+  fg.setAttribute("stroke-dasharray", `${(frac * 94.2).toFixed(1)} 94.2`);
+  svg.append(bg, fg);
+  return svg;
+}
+
+async function loadProjects() {
+  let list = [];
+  try { list = await call("projects.list"); } catch (e) { toast(e.message); return; }
+  const ul = $("proj-list"); ul.replaceChildren();
+  if (!list.length) ul.appendChild(el("li", "muted", "No projects yet."));
+  list.forEach((p, i) => {
+    const li = el("li", "proj" + (projOpen === p.id ? " on" : "")); li.style.animationDelay = (i * 60) + "ms";
+    li.appendChild(ring(p.steps.length ? doneOf(p) / p.steps.length : 0));
+    const t = el("div"); t.append(el("b", "", p.title), el("span", "muted", `${doneOf(p)}/${p.steps.length} steps · ~${hoursOf(p)} h`));
+    li.appendChild(t);
+    li.addEventListener("click", () => { projOpen = p.id; showProject(p); loadProjects(); });
+    ul.appendChild(li);
+  });
+  const cur = list.find((p) => p.id === projOpen);
+  if (cur) showProject(cur);
+}
+
+function showProject(p) {
+  const v = $("proj-view"); v.replaceChildren();
+  const head = el("div", "proj-head");
+  head.appendChild(ring(p.steps.length ? doneOf(p) / p.steps.length : 0));
+  const ht = el("div"); ht.append(el("h3", "", p.title), el("p", "muted", p.summary));
+  head.appendChild(ht);
+  const del = el("button", "deny small", "Delete");
+  del.addEventListener("click", async () => {
+    if (!confirm("Delete the project “" + p.title + "”?")) return;
+    try { await call("projects.delete", { id: p.id }); projOpen = null; v.replaceChildren(el("div", "muted", "Deleted.")); loadProjects(); } catch (e) { toast(e.message); }
+  });
+  head.appendChild(del);
+  v.appendChild(head);
+  const bar = el("div", "pbar"); const fill = el("i"); fill.style.width = (p.steps.length ? 100 * doneOf(p) / p.steps.length : 0) + "%"; bar.appendChild(fill); v.appendChild(bar);
+  if (p.goals.length) { v.appendChild(el("h4", "", "Goals")); const ul = el("ul", "chips"); p.goals.forEach((g) => ul.appendChild(el("li", "", g))); v.appendChild(ul); }
+  v.appendChild(el("h4", "", `Steps · about ${hoursOf(p)} hours`));
+  const steps = el("ol", "checklist");
+  p.steps.forEach((s, i) => {
+    const li = el("li", s.done ? "done" : ""); li.style.animationDelay = (i * 50) + "ms";
+    const box = el("input"); box.type = "checkbox"; box.checked = !!s.done;
+    box.addEventListener("change", async () => {
+      try { const np = await call("projects.tick", { id: p.id, step: i, done: box.checked }); showProject(np); loadProjects(); }
+      catch (e) { box.checked = !box.checked; toast(e.message); }
+    });
+    const t = el("div"); t.append(el("b", "", s.name), el("span", "muted", (s.hours ? ` · ~${s.hours} h` : "")));
+    if (s.details) t.appendChild(el("p", "", s.details));
+    li.append(box, t); steps.appendChild(li);
+  });
+  v.appendChild(steps);
+  if (p.parts.length) {
+    v.appendChild(el("h4", "", "Parts & materials"));
+    const tb = el("table", "parts"); const hr = el("tr"); ["Part", "Qty", "Note"].forEach((h) => hr.appendChild(el("th", "", h))); tb.appendChild(hr);
+    p.parts.forEach((x) => { const r = el("tr"); r.append(el("td", "", x.name), el("td", "", x.qty), el("td", "muted", x.note)); tb.appendChild(r); });
+    v.appendChild(tb);
+  }
+  const two = el("div", "two");
+  const tl = el("div"); tl.appendChild(el("h4", "", "Tools")); const tu = el("ul"); p.tools.forEach((x) => tu.appendChild(el("li", "", x))); tl.appendChild(tu);
+  const rl = el("div"); rl.appendChild(el("h4", "", "Risks")); const ru = el("ul"); p.risks.forEach((x) => ru.appendChild(el("li", "", x))); rl.appendChild(ru);
+  two.append(tl, rl); v.appendChild(two);
+  if (p.first_step) v.appendChild(el("p", "first", "Start here: " + p.first_step));
+}
+
+$("plan-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const idea = $("plan-idea").value.trim();
+  if (idea.length < 3) return;
+  $("plan-go").disabled = true; $("plan-working").classList.remove("hidden");
+  try {
+    const p = await call("projects.plan", { idea });
+    $("plan-idea").value = ""; projOpen = p.id; await loadProjects();
+  } catch (err) { toast("Couldn't plan it: " + err.message); }
+  $("plan-go").disabled = false; $("plan-working").classList.add("hidden");
+});
+on("changed", (d) => { if (page === "projects" && d && String(d.method || "").startsWith("projects.")) loadProjects(); });
