@@ -237,12 +237,15 @@ function drawAvatar(cv, size, R, online, dt) {
 // The user's own picture (made with `python -m jarvis.avatar`, kept in the data folder) brought
 // to life: breathing, eye glow that follows his voice, blinks, a mouth that opens with his real
 // loudness, a pulsing chest light, hologram scanlines and a little flicker.
-const PF = { img: null, info: null, slice: null, blinkAt: 3, blink: 0, jaw: 0, glitch: 0 };
+// build: 0..1 while the hologram puts itself together (on load, and when he comes back online)
+const PF = { img: null, info: null, slice: null, blinkAt: 3, blink: 0, jaw: 0, glitch: 0,
+  build: 1, wasOnline: true };
+const PF_CALM = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function loadPhotoFace(info) {
   if (!info || !info.available) { PF.img = null; PF.info = null; return; }
   const img = new Image();
-  img.onload = () => { PF.img = img; PF.info = info; PF.slice = null; };
+  img.onload = () => { PF.img = img; PF.info = info; PF.slice = null; PF.build = PF_CALM ? 1 : 0; };
   img.onerror = () => { PF.img = null; };
   img.src = "/avatar/face.png?v=" + encodeURIComponent(info.version || 0);
 }
@@ -373,10 +376,44 @@ function drawPhotoFlat(cv, size, R, online, dt) {
 // with his real voice and the open mouth shows through. Same design as the Windows dock (Face.cs).
 
 const PM = { yaw: 0, pitch: 0, vy: 0, vp: 0, gx: 0, gy: 0, vgx: 0, vgy: 0, ty: 0, tp: 0, next: 0.5,
-  ptrX: 0, ptrY: 0, ptrAt: -1e9, hold: null };
+  ptrX: 0, ptrY: 0, ptrAt: -1e9, glanceUntil: 0, glanceCool: 0, hold: null,
+  mood: "calm", moodUntil: 0, idleSince: performance.now(),
+  m: { tilt: 0, pitch: 0, glow: 1, lid: 1, bounce: 0, warm: 0 } };
+
+// He doesn't stare at the mouse: when it starts moving after a rest he sometimes glances at it
+// for a moment, then goes back to his own thoughts (and won't glance again for a while).
 document.addEventListener("pointermove", (e) => {
-  PM.ptrX = e.clientX; PM.ptrY = e.clientY; PM.ptrAt = performance.now();
+  const now = performance.now();
+  if (now - PM.ptrAt > 2500 && now > PM.glanceCool && Math.random() < 0.4) {
+    PM.glanceUntil = now + 1100 + Math.random() * 1400;
+    PM.glanceCool = now + 9000 + Math.random() * 9000;
+  }
+  PM.ptrX = e.clientX; PM.ptrY = e.clientY; PM.ptrAt = now;
 }, { passive: true });
+
+// moods: how he holds his head, how bright his eyes are, lids, little nods
+const MOODS = {
+  calm:      { tilt: 0,     pitch: 0,     glow: 1,    lid: 1,    bounce: 0,   warm: 0 },
+  happy:     { tilt: 0.07,  pitch: -0.03, glow: 1.3,  lid: 0.8,  bounce: 1,   warm: 1 },
+  curious:   { tilt: 0.13,  pitch: -0.02, glow: 1.15, lid: 1.05, bounce: 0,   warm: 0.3 },
+  focused:   { tilt: 0,     pitch: 0.02,  glow: 1.2,  lid: 0.88, bounce: 0,   warm: 0 },
+  concerned: { tilt: -0.06, pitch: 0.07,  glow: 0.75, lid: 0.85, bounce: 0,   warm: -0.6 },
+  bored:     { tilt: -0.04, pitch: 0.1,   glow: 0.7,  lid: 0.7,  bounce: 0,   warm: -0.3 },
+  surprised: { tilt: 0,     pitch: -0.07, glow: 1.7,  lid: 1.15, bounce: 0,   warm: 0.5 },
+};
+function pmSetMood(name, secs) {
+  if (!MOODS[name]) return;
+  PM.mood = name; PM.moodUntil = performance.now() + secs * 1000; PM.idleSince = performance.now();
+}
+// a feeling from what he says (chat or voice reply text)
+function pmFeel(text) {
+  const s = (text || "").toLowerCase();
+  if (!s.trim()) return;
+  if (/\b(sorry|can't|cannot|couldn't|unfortunately|not done|error|failed|problem)\b/.test(s)) pmSetMood("concerned", 6);
+  else if (/(!|\b(haha|lol|great|awesome|nice|love|glad|perfect|done|ready)\b)/.test(s)) pmSetMood("happy", 6);
+  else if (/\?\s*$/.test(s.trim()) || /\b(hmm|interesting|curious|wonder)\b/.test(s)) pmSetMood("curious", 5);
+  else pmSetMood("calm", 4);
+}
 
 const pfSmooth = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 const pfClamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -391,19 +428,38 @@ function pmSpring(x, v, target, w, dt) {
 function pmUpdate(dt, R, cv) {
   const t = R.t;
   if (PM.hold) return PM.hold;                     // a fixed pose (for checking the look)
+  const now = performance.now(), r = Math.random;
+
+  // his mood: what's happening sets it; with nothing going on he drifts between moods himself
+  if (R.flash > 0.6) pmSetMood("surprised", 0.9);
+  else if (R.think > 0.5 && PM.mood !== "focused") pmSetMood("focused", 1.5);
+  if (["awake", "hearing", "speaking", "thinking"].includes(R.state)) PM.idleSince = now;
+  if (now > PM.moodUntil) {
+    const idle = (now - PM.idleSince) / 1000;
+    if (R.state === "awake" || R.state === "hearing") pmSetMood("focused", 2);
+    else if (idle > 45 && r() < 0.6) pmSetMood("bored", 6 + r() * 8);
+    else { const pick = r(); pmSetMood(pick < 0.2 ? "curious" : pick < 0.32 ? "happy" : "calm", 4 + r() * 7); PM.idleSince = now - idle * 1000; }
+  }
+  const goal = MOODS[PM.mood];
+  for (const k in PM.m) PM.m[k] += (goal[k] - PM.m[k]) * Math.min(1, dt * 2.5);
+  const m = PM.m;
+
   const rect = cv.getBoundingClientRect();
-  if (performance.now() - PM.ptrAt < 3500 && rect.width > 0) {          // follow the pointer
+  if (now < PM.glanceUntil && rect.width > 0) {                         // a glance at the pointer
     const dx = (PM.ptrX - (rect.left + rect.width / 2)) / Math.max(200, window.innerWidth * 0.45);
     const dy = (PM.ptrY - (rect.top + rect.height * 0.38)) / Math.max(200, window.innerHeight * 0.5);
-    PM.ty = pfClamp(dx, -1, 1) * 0.45;
-    PM.tp = pfClamp(dy, -1, 1) * 0.22;
-    PM.next = 1.2;
-  } else if ((PM.next -= dt) <= 0) {                                     // look around by himself
-    const r = Math.random;
+    PM.ty = pfClamp(dx, -1, 1) * 0.4;
+    PM.tp = pfClamp(dy, -1, 1) * 0.2;
+    PM.next = 0.6 + r() * 0.8;
+  } else if ((PM.next -= dt) <= 0) {                                     // his own thoughts
     if (R.think > 0.5) {                           // thinking: up and to one side
       PM.ty = (r() < 0.5 ? -1 : 1) * (0.15 + r() * 0.2); PM.tp = -0.1 - r() * 0.1; PM.next = 0.9 + r() * 1.3;
     } else if (["awake", "hearing", "speaking"].includes(R.state)) {     // facing you
       PM.ty = (r() - 0.5) * 0.14; PM.tp = (r() - 0.5) * 0.08; PM.next = 1 + r() * 1.5;
+    } else if (PM.mood === "bored") {              // slow, low looks
+      PM.ty = (r() - 0.5) * 0.6; PM.tp = 0.05 + r() * 0.12; PM.next = 3 + r() * 4;
+    } else if (PM.mood === "curious") {            // quick looks to the sides
+      PM.ty = (r() < 0.5 ? -1 : 1) * (0.2 + r() * 0.3); PM.tp = (r() - 0.5) * 0.2; PM.next = 0.8 + r() * 1.4;
     } else if (r() < 0.35) {
       PM.ty = (r() - 0.5) * 0.06; PM.tp = (r() - 0.5) * 0.04; PM.next = 2 + r() * 3;
     } else {
@@ -416,9 +472,11 @@ function pmUpdate(dt, R, cv) {
   [PM.pitch, PM.vp] = pmSpring(PM.pitch, PM.vp, PM.tp * 0.8, 4.2, dt);
   const talk = Math.min(1, PF.jaw * 1.5);
   const yaw = PM.yaw + 0.02 * Math.sin(t * 0.31) + 0.03 * talk * Math.sin(t * 1.7);
-  const pitch = PM.pitch + 0.015 * Math.sin(t * 0.23) + 0.035 * talk * Math.sin(t * 5.1) - 0.03 * R.flash;
-  return { yaw, pitch, roll: -0.16 * yaw + 0.02 * Math.sin(t * 0.47),
-    eyeX: pfClamp((PM.gx - PM.yaw) / 0.3, -1, 1), eyeY: pfClamp((PM.gy - PM.pitch) / 0.2, -1, 1) };
+  const pitch = PM.pitch + m.pitch + 0.015 * Math.sin(t * 0.23) + 0.035 * talk * Math.sin(t * 5.1)
+    - 0.03 * R.flash + 0.025 * m.bounce * Math.max(0, Math.sin(t * 5.5)) * (0.4 + talk);
+  return { yaw, pitch, roll: -0.16 * yaw + m.tilt + 0.02 * Math.sin(t * 0.47),
+    eyeX: pfClamp((PM.gx - PM.yaw) / 0.3, -1, 1), eyeY: pfClamp((PM.gy - PM.pitch) / 0.2, -1, 1),
+    glow: m.glow, lid: m.lid, warm: m.warm };
 }
 
 // head shape from the marked eyes and mouth; X is in picture heights (0..aspect), Y 0..1
@@ -492,8 +550,15 @@ function pfBuild(f) {
   const upperLip = [], lowerLip = [];
   for (let i = cL; i <= cR; i++) { upperLip.push(id(i, rM)); lowerLip.push(lower.get(i) ?? id(i, rM)); }
   const count = base.length / PF_STRIDE;
+  // for the build-up: where each point flies in from, and when (top first, a little random)
+  const rnd = new Float32Array(count * 3);
+  for (let k = 0; k < count; k++) {
+    const a = Math.random() * Math.PI * 2, d = 0.25 + Math.random() * 0.55;
+    rnd[k * 3] = Math.cos(a) * d; rnd[k * 3 + 1] = Math.sin(a) * d;
+    rnd[k * 3 + 2] = 0.6 * base[k * PF_STRIDE + 10] + 0.25 * Math.random();
+  }
   return { G, f, base: Float32Array.from(base), count, idx: Uint16Array.from(idx), upperLip, lowerLip,
-    out: new Float32Array(count * 4) };
+    out: new Float32Array(count * 4), rnd, NC, NR, alpha: new Float32Array(count).fill(1) };
 }
 
 // turn one point with the head: returns [X, Y, depth, shade]
@@ -544,17 +609,21 @@ function pgInit() {
       return s;
     };
     const prog = gl.createProgram();
-    gl.attachShader(prog, sh(gl.VERTEX_SHADER, "attribute vec4 a_p;attribute vec2 a_uv;varying vec2 v_uv;varying float v_s;" +
-      "void main(){v_uv=a_uv;v_s=a_p.w;gl_Position=vec4(a_p.xyz,1.0);}"));
+    // a_f: how far this point has built up (fades in, glowing cyan while it arrives)
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, "attribute vec4 a_p;attribute vec2 a_uv;attribute float a_f;" +
+      "varying vec2 v_uv;varying float v_s;varying float v_f;" +
+      "void main(){v_uv=a_uv;v_s=a_p.w;v_f=a_f;gl_Position=vec4(a_p.xyz,1.0);}"));
     gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, "precision mediump float;uniform sampler2D u_t;uniform float u_a;" +
-      "varying vec2 v_uv;varying float v_s;void main(){vec4 c=texture2D(u_t,v_uv);if(c.a<0.02)discard;" +
-      "gl_FragColor=vec4(c.rgb*v_s,c.a)*u_a;}"));
+      "varying vec2 v_uv;varying float v_s;varying float v_f;void main(){vec4 c=texture2D(u_t,v_uv);if(c.a<0.02)discard;" +
+      "vec3 rgb=mix(vec3(0.35,0.85,1.0)*c.a,c.rgb,v_f)*v_s;" +
+      "gl_FragColor=vec4(rgb,c.a)*u_a*v_f;}"));
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("link");
     gl.useProgram(prog);
     PG.loc = { p: gl.getAttribLocation(prog, "a_p"), uv: gl.getAttribLocation(prog, "a_uv"),
-      a: gl.getUniformLocation(prog, "u_a") };
+      f: gl.getAttribLocation(prog, "a_f"), a: gl.getUniformLocation(prog, "u_a") };
     PG.pbuf = gl.createBuffer(); PG.uvbuf = gl.createBuffer(); PG.ibuf = gl.createBuffer();
+    PG.fbuf = gl.createBuffer();
     PG.tex = gl.createTexture();
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -585,6 +654,19 @@ function pgPrepare(img, info) {
     gl.bindBuffer(gl.ARRAY_BUFFER, PG.uvbuf); gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, PG.ibuf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, M.idx, gl.STATIC_DRAW);
     PG.verts = new Float32Array(M.count * 4);
+    PG.fade = new Float32Array(M.count).fill(1);
+    PG.fadeFull = true;
+    gl.bindBuffer(gl.ARRAY_BUFFER, PG.fbuf); gl.bufferData(gl.ARRAY_BUFFER, PG.fade, gl.DYNAMIC_DRAW);
+    try {                                   // how solid the picture is at each point
+      const S = 96, c = document.createElement("canvas"); c.width = c.height = S;
+      const q = c.getContext("2d", { willReadFrequently: true }); q.drawImage(img, 0, 0, S, S);
+      const px = q.getImageData(0, 0, S, S).data;
+      for (let k = 0; k < M.count; k++) {
+        const u = pfClamp(Math.floor(M.base[k * PF_STRIDE + 9] * S), 0, S - 1);
+        const v = pfClamp(Math.floor(M.base[k * PF_STRIDE + 10] * S), 0, S - 1);
+        M.alpha[k] = px[(v * S + u) * 4 + 3] / 255;
+      }
+    } catch (e) { /* a tainted canvas: keep alpha 1 */ }
     PG.mesh = M;
   }
 }

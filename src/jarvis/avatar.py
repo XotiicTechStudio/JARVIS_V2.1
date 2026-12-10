@@ -31,7 +31,7 @@ def _ints(text: str, n: int) -> list[int]:
 def prepare(src: Path, out_dir: Path, crop: list[int] | None, eyes: list[int],
             mouth: list[int], chest: list[int] | None) -> dict[str, Any]:
     """Writes face.png and face.json into out_dir. Coordinates are pixels in the cropped image."""
-    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+    from PIL import Image
 
     if not src.is_file() or src.stat().st_size > MAX_BYTES:
         raise ValueError("the picture is missing or bigger than 30 MB")
@@ -49,13 +49,9 @@ def prepare(src: Path, out_dir: Path, crop: list[int] | None, eyes: list[int],
         if not (0 <= x < w and 0 <= y < h):
             raise ValueError(f"point ({x}, {y}) is outside the cropped {w}x{h} picture")
 
-    # soft edges: an ellipse fading out, plus a longer fade at the bottom
-    mask = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(mask).ellipse((w * 0.06, h * 0.02, w * 0.94, h * 1.25), fill=255)
-    mask = mask.filter(ImageFilter.GaussianBlur(min(w, h) * 0.05))
-    bottom = Image.linear_gradient("L").resize((w, h))      # 0 at the top .. 255 at the bottom
-    bottom = bottom.point(lambda v: 255 if v < 232 else max(0, 255 - (v - 232) * 11))
-    im.putalpha(ImageChops.multiply(mask, bottom))
+    pts = {"eyes": [[eyes[0] / w, eyes[1] / h], [eyes[2] / w, eyes[3] / h]],
+           "mouth": {"x": mouth[0] / w, "y": mouth[1] / h, "w": mouth[2] / w}}
+    im = cutout(im, pts)
 
     scale = min(1.0, MAX_SIDE / max(w, h))
     if scale < 1:
@@ -70,6 +66,57 @@ def prepare(src: Path, out_dir: Path, crop: list[int] | None, eyes: list[int],
     }
     (out_dir / "face.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     return info
+
+
+def cutout(im: Any, pts: dict[str, Any]) -> Any:
+    """Removes the picture's background so only the hologram figure is left: a silhouette of
+    head, neck and shoulders (shaped from the eyes and mouth), and inside it the dark parts go
+    see-through (glowing lines stay, like a real hologram). No AI model needed."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+
+    im = im.convert("RGBA")
+    w, h = im.size
+    (lx, ly), (rx, ry) = pts["eyes"]
+    ex, ey = (lx + rx) / 2 * w, (ly + ry) / 2 * h
+    d = max(8.0, float(np.hypot((rx - lx) * w, (ry - ly) * h)))
+    my = pts["mouth"]["y"] * h
+    sil = Image.new("L", (w, h), 0)
+    g = ImageDraw.Draw(sil)
+    g.ellipse((ex - 1.32 * d, ey - 1.62 * d, ex + 1.32 * d, ey + 1.38 * d), fill=255)  # head
+    chin = my + 0.55 * d
+    shoulder = chin + 0.55 * d
+    g.polygon([(ex - 0.78 * d, ey + 0.6 * d), (ex + 0.78 * d, ey + 0.6 * d),           # neck
+               (ex + 0.86 * d, shoulder), (ex + 2.9 * d, shoulder + 0.9 * d),         # shoulders
+               (ex + 3.4 * d, h), (ex - 3.4 * d, h), (ex - 2.9 * d, shoulder + 0.9 * d),
+               (ex - 0.86 * d, shoulder)], fill=255)
+    sil = sil.filter(ImageFilter.GaussianBlur(d * 0.09))
+
+    px = np.asarray(im, dtype=np.float32) / 255.0
+    bright = px[..., :3].max(axis=2)
+    k = np.clip((bright - 0.06) / (0.40 - 0.06), 0.0, 1.0)
+    glow = k * k * (3 - 2 * k)                       # dark -> clear, lit -> solid
+    fade = np.clip((h - np.arange(h, dtype=np.float32)) / (0.08 * h), 0.0, 1.0)[:, None]
+    alpha = px[..., 3] * (np.asarray(sil, dtype=np.float32) / 255.0) * glow * fade
+    out = (px * 255).astype(np.uint8)
+    out[..., 3] = (alpha * 255).astype(np.uint8)
+    return Image.fromarray(out, "RGBA")
+
+
+def recut(data_dir: Path) -> Path:
+    """Cuts the background out of the face already prepared (keeps face.orig.png first)."""
+    from PIL import Image
+
+    folder = data_dir / "avatar"
+    info = load(data_dir)
+    if info is None:
+        raise ValueError("there is no prepared face to cut out")
+    png, backup = folder / "face.png", folder / "face.orig.png"
+    if not backup.exists():
+        backup.write_bytes(png.read_bytes())
+    with Image.open(backup) as src:
+        cutout(src, info).save(png, optimize=True)
+    return png
 
 
 def load(data_dir: Path) -> dict[str, Any] | None:
@@ -96,10 +143,12 @@ def load(data_dir: Path) -> dict[str, Any] | None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m jarvis.avatar",
                                  description="Make a picture JARVIS's talking face.")
-    ap.add_argument("image", type=Path)
+    ap.add_argument("image", type=Path, nargs="?")
+    ap.add_argument("--recut", action="store_true",
+                    help="cut the background out of the face already prepared")
     ap.add_argument("--crop", help="x0,y0,x1,y1 in the original picture")
-    ap.add_argument("--eyes", required=True, help="lx,ly,rx,ry in the cropped picture")
-    ap.add_argument("--mouth", required=True, help="x,y,width in the cropped picture")
+    ap.add_argument("--eyes", help="lx,ly,rx,ry in the cropped picture")
+    ap.add_argument("--mouth", help="x,y,width in the cropped picture")
     ap.add_argument("--chest", help="x,y,radius of a chest light (optional)")
     ap.add_argument("--data", type=Path, help="data folder (default: this JARVIS's)")
     a = ap.parse_args(argv)
@@ -108,6 +157,11 @@ def main(argv: list[str] | None = None) -> int:
             from jarvis.config.settings import load_settings
 
             a.data = load_settings().data_dir
+        if a.recut:
+            print(f"Cut out the background: {recut(a.data)}")
+            return 0
+        if a.image is None or not a.eyes or not a.mouth:
+            raise ValueError("give the picture, --eyes and --mouth (or --recut)")
         info = prepare(a.image, a.data / "avatar", _ints(a.crop, 4) if a.crop else None,
                        _ints(a.eyes, 4), _ints(a.mouth, 3),
                        _ints(a.chest, 3) if a.chest else None)
