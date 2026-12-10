@@ -1,6 +1,6 @@
 # J.A.R.V.I.S. on macOS and Linux
 
-Status (2026-12-09): **built, not yet tried on a real Mac or Linux PC.** Every part runs and
+Status (2026-12-10): **CI tests and builds pass on real Mac and Linux machines; not yet tried by a person on a Mac or Linux PC.** Every part runs and
 is tested on Windows, the macOS and Linux code paths have unit tests, and the GitHub workflow
 tests and builds on real Mac and Linux machines. The first workflow run is the first real check.
 
@@ -55,8 +55,8 @@ Data lives in `~/.local/share/jarvis`.
 | Volume, music keys | ✔ | ✔ (Music/Spotify) | ✔ (pactl, playerctl) |
 | Lock, sleep, restart/shutdown (needs your OK) | ✔ | ✔ (macOS asks too) | ✔ (loginctl, systemctl) |
 | Hearing PC audio (Discord calls through the PC) | ✔ | needs BlackHole* | ✔ (PulseAudio monitor) |
-| Full PC control (mouse, keyboard, screen) | ✔ | not yet | not yet |
-| Game mode (frees the GPU for games) | ✔ | not yet | not yet |
+| Full PC control (mouse, keyboard, screen) | ✔ | ✔ (Accessibility, Screen Recording) | ✔ (X11 + xdotool) |
+| Game mode (frees the GPU for games) | ✔ | ✔ | ✔ |
 | In-app updates | ✔ | download the new build | download the new build |
 
 \* macOS can't record what it plays without a loopback device such as BlackHole (free). The
