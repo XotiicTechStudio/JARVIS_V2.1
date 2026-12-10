@@ -195,20 +195,39 @@ _FLEETING = re.compile(
     r"(?:is|was|seems|seemed|feels|felt|appears|sounds|got|gets|became|is being|is feeling) "
     r"(?:\w+ )?(?:asking|waiting|holding|trying|wanting|hearing|listening|talking|saying|"
     r"telling|speaking|looking|going|getting|calling|testing|checking|wondering|thinking|"
+    r"expressing|showing|feeling|being|having a|in a|"
     r"impatient|bored|tired|sleepy|happy|sad|angry|mad|annoyed|frustrated|upset|confused|"
     r"busy|here|back|ready|done|okay|ok|fine|good|curious|excited|surprised|joking|kidding|"
     r"serious|sorry|grateful|thankful|interested|unsure|not sure|about to|currently|now|still|"
     r"in a hurry|in the middle)\b"
-    r"|(?:wants|wanted|needs|needed|asked|asks|said|says|mentioned|mentions|requested|requests|"
+    r"|(?:wants|wanted|needs|needed|asked|asks|said|says|requested|requests|"
     r"told|tells|would like|hopes|thinks|thought|agrees|agreed|disagrees|feels|felt|expects|"
-    r"is asking|just|greeted|greets|thanked|thanks|repeated|wonders|called|calls|tried|tries)\b)",
+    r"is asking|just|greeted|greets|thanked|thanks|repeated|wonders|called|calls|tried|tries)\b"
+    # "mentioned a friend named Nathan" is a fact; "mentioned they are hearing them" is not
+    r"|mention(?:ed|s) (?!(?:a|an|his|her|their|having|owning)\b))",
     re.I)
-_ABOUT_ASSISTANT = re.compile(r"\b(?:the assistant|you|your|yours)\b", re.I)
+# lines about JARVIS himself ("you", "the assistant", or "me"/"my" in the brain's own words)
+_ABOUT_ASSISTANT = re.compile(r"\b(?:the assistant|you|your|yours|me|my|i)\b", re.I)
+# "The user is <doing something>" is only kept for lasting activities (projects, school, work)
+_DOING = re.compile(r"^(?:the )?user (?:is|was|has been) (\w+ing)\b", re.I)
+_LASTING_DOING = {"building", "making", "learning", "studying", "working", "developing",
+                  "creating", "coding", "writing", "designing", "training", "saving", "planning",
+                  "living", "running", "streaming", "dating", "raising", "attending"}
+# remarks about the message or the moment, negatives, vague lines, and words never kept
+_NOT_A_FACT = re.compile(
+    r"\b(?:message|messages|language|term|tone|request|requests|slur|slurs|screen|muted|muting|"
+    r"mute|speaking|express|expresses|expressed|expressing|uses|used|using|refers|referred|"
+    r"feelings?|someone|something|anything|nothing|anyone|"
+    r"(?:is|was|did|does|has|have) not|didn't|doesn't|isn't|hasn't|"
+    r"nigg\w*|fuck\w*|shit\w*|bitch\w*|rape\w*|sex\w*|horny|boner|porn\w*|dick|pussy|cock|cum|"
+    r"self-pleasure|masturbat\w*|kill\w*|suicide)\b", re.I)
 
 
 def lasting_fact(line: str) -> bool:
     """True for a fact worth keeping about the user, False for a mood, request or remark."""
-    if _FLEETING.search(line) or _ABOUT_ASSISTANT.search(line):
+    if _FLEETING.search(line) or _ABOUT_ASSISTANT.search(line) or _NOT_A_FACT.search(line):
+        return False
+    if (m := _DOING.match(line)) and m.group(1).lower() not in _LASTING_DOING:
         return False
     words = re.sub(r"^(?:the )?user(?:'s)?\s*", "", line, flags=re.I).split()
     return len(words) >= 2
