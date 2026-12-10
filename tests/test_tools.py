@@ -23,6 +23,8 @@ from jarvis.tools.base import JARVIS, ToolBox
 
 
 class FakeOS(pc.Windows):
+    windows = True  # test the Windows code path on every OS (no real system calls)
+
     def __init__(self) -> None:
         self.did: list[tuple] = []
 
@@ -131,7 +133,8 @@ async def test_power_needs_the_users_click(box) -> None:
     assert ("run", ("shutdown", "/r", "/t", "60")) in fake.did
 
 
-async def test_chat_calls_a_tool_then_answers(tmp_path, services) -> None:
+async def test_chat_calls_a_tool_then_answers(tmp_path, services, monkeypatch) -> None:
+    monkeypatch.setitem(pc.APPS, "notepad", lambda: "notepad.exe")  # same on every OS
     calls = {"n": 0}
 
     def lines(body):

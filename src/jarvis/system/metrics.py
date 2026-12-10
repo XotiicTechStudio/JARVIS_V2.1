@@ -147,7 +147,7 @@ class MetricsSampler:
         per_core = tuple(psutil.cpu_percent(interval=None if self._primed else 0.3, percpu=True))
         self._primed = True
         cpu = sum(per_core) / len(per_core) if per_core else 0.0
-        freq = _try(psutil.cpu_freq)
+        freq = _try(getattr(psutil, "cpu_freq", lambda: None))  # missing on some Macs
         vm = psutil.virtual_memory()
         up = down = None
         net = _try(psutil.net_io_counters)
