@@ -455,6 +455,10 @@ function drawCounts() {
 async function loadDiscordStatus() {
   try { showBot(await call("discord.status")); } catch (e) { toast(e.message); }
 }
+async function ignoreUser(m, on) {
+  if (on && !confirm(`Ignore ${m.name}? He won't hear or answer them until you unignore them.`)) return;
+  try { showBot(await call("discord.ignore", { id: m.id, name: m.name, on })); } catch (e) { toast(e.message); }
+}
 function showBot(s) {
   if (!s || typeof s !== "object") return;
   botState = { ...botState, ...s };
@@ -479,6 +483,19 @@ function showBot(s) {
   if (s.state !== "in-call") ppl.appendChild(el("li", "muted", "Not in a call."));
   else if (!(s.people || []).length) ppl.appendChild(el("li", "muted", "Nobody else here yet."));
   for (const p of s.people || []) ppl.appendChild(el("li", "chip", p));
+  // everyone but you gets an Ignore button (ids stay text: Discord ids are too big for numbers)
+  for (const m of s.members || []) {
+    const li = el("li", "chip"), b = el("button", "mini", "Ignore " + m.name);
+    b.addEventListener("click", () => ignoreUser(m, true));
+    li.appendChild(b); ppl.appendChild(li);
+  }
+  const ign = $("d-ignored"); ign.textContent = "";
+  if (!(s.ignored || []).length) ign.appendChild(el("li", "muted", "Nobody."));
+  for (const m of s.ignored || []) {
+    const li = el("li", "chip", m.name + " "), b = el("button", "mini", "Unignore");
+    b.addEventListener("click", () => ignoreUser(m, false));
+    li.appendChild(b); ign.appendChild(li);
+  }
   const heard = $("d-heard"); heard.textContent = "";
   const h = (s.heard || []).slice(-6).reverse();
   if (!h.length) heard.appendChild(el("li", "muted", "Nothing heard in this call."));

@@ -285,6 +285,8 @@ async def test_discord_text_and_forget(services):
     await e._bot_text(7, "S / #general", "Me", "open chrome", True)
     text, kw = calls[-1]
     assert text == "open chrome" and kw["remember"] is False and "guest" not in kw
+    # nobody controls the PC from Discord, the owner included: web search only
+    assert "web_search" in kw["only_tools"] and "open_app" not in kw["only_tools"]
     cid = e._text_cids[7][0]
     assert await services.prefs.get(TEXT_PREF, None) == [cid]
     said = await e._bot_text(7, "S / #general", "Me", "delete discord data", True)
@@ -362,4 +364,45 @@ async def test_setup_get_ollama_opens_the_official_page(services, monkeypatch):
     r = (await call(e, out, "setup.get_ollama"))["result"]
     assert opened == ["https://ollama.com/download"] and r["url"] == opened[0]
     assert r["linux_command"].startswith("curl -fsSL https://ollama.com/install.sh")
+    await e.close()
+
+
+async def test_people_in_a_discord_call_never_get_pc_tools(services):
+    e, out = make(services)
+    e.voice.update({"pc_guest_tools": True})  # even with the old switch on
+    seen = []
+
+    async def fake_send(cid, text, **kw):
+        seen.append(kw)
+        yield ChatChunk(content="ok")
+
+    services.chat.send = fake_send
+    _ = [c async for c in e._voice_command("Sam: open chrome", guest="Sam", bot_call=True)]
+    _ = [c async for c in e._voice_command("open chrome", guest="someone in the call")]
+    assert seen and all(kw["guest_tools"] is False for kw in seen)
+    await e.close()
+
+
+async def test_test_mode_is_off_after_a_restart_and_ignore_list_is_kept(services):
+    from jarvis.discord_bot.bot import JarvisBot
+    from jarvis.engine import IGNORE_PREF, TEST_PREF
+
+    e, out = make(services)
+    await services.prefs.set(TEST_PREF, True)
+    await services.prefs.set(IGNORE_PREF, {"42": "Spammer"})
+    e.bot = JarvisBot("t", 1, lambda a: "", None, None, lambda n, d: None)
+    e.bot.on_ignored = e._save_ignored
+    await e._load_friend()
+    assert await services.prefs.get(TEST_PREF, None) is False
+    assert not e.voice.mic_paused_in_call and not e.bot.hear_owner
+    assert e.bot.guard.ignored == {42: "Spammer"}
+    r = await e.discord_ignore({"id": "77", "name": "Troll", "on": True})
+    assert {"id": "77", "name": "Troll"} in r["ignored"]
+    assert await services.prefs.get(IGNORE_PREF, None) == {"42": "Spammer", "77": "Troll"}
+    await e.discord_ignore({"id": "42", "on": False})
+    assert await services.prefs.get(IGNORE_PREF, None) == {"77": "Troll"}
+    with pytest.raises(BadRequest):
+        await e.discord_ignore({"id": "1", "on": True})  # the owner can't be ignored
+    with pytest.raises(BadRequest):
+        await e.discord_ignore({"id": "not a number"})
     await e.close()

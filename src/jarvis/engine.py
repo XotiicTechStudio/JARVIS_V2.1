@@ -72,6 +72,7 @@ FRIEND_GUEST = ("{name}, another AI (a Discord bot belonging to a friend of the 
 MUTE_PREF = "voice.mic_muted"  # your mic is ignored (stays muted across restarts)
 OLLAMA_DOWNLOAD = "https://ollama.com/download"
 OLLAMA_LINUX_INSTALL = "curl -fsSL https://ollama.com/install.sh | sh"
+IGNORE_PREF = "discord.ignored"  # user id -> name: people the bot never listens to
 TEST_PREF = "discord.test_mode"  # the bot hears you too (for testing alone)
 FRIEND_PREF = "discord.friend"  # {"id": int, "name": str}: the AI friend's bot
 TEXT_PREF = "discord.text_conversations"  # the bot's live text chats (deleted when idle/asked)
@@ -206,6 +207,7 @@ class Engine:
             "discord.forget": self.discord_forget,
             "discord.activity": self.discord_activity,
             "discord.test_mode": self.discord_test_mode,
+            "discord.ignore": self.discord_ignore,
             "discord.friend": self.discord_friend,
             "persona.get": self.persona_get,
             "persona.set": self.persona_set,
@@ -620,7 +622,7 @@ class Engine:
             if self._voice_cid is None:
                 self._voice_cid = await self.s.chat.new_conversation()
             cid = self._voice_cid
-        allow = bool(guest) and self.voice.prefs().pc_guest_tools
+        allow = False  # people in a call (Discord or heard through the PC) never get PC tools
         async for chunk in self.s.chat.send(cid, text, guest=guest, guest_tools=allow,
                                             voice=True):
             if chunk.extra.get("tool"):
@@ -1007,6 +1009,7 @@ class Engine:
                              self.voice.speaker.synth, emit, on_left=self._forget_bot_call,
                              ask_text=self._bot_text, forget_all=self._forget_text_chats)
         self.bot.ask_friend = self._bot_friend
+        self.bot.on_ignored = self._save_ignored
         self.bot.stats, self.bot.set_mode = self.bot_stats, self.bot_set_mode
         self.bot.set_model = self.bot_set_model
         self.spawn(self._load_friend())
@@ -1068,13 +1071,13 @@ class Engine:
         await self.s.prefs.set(TEXT_PREF, [c for c, _ in self._text_cids.values()])
         place = where.replace("{", "(").replace("}", ")")
         out: list[str] = []
-        if owner:  # you, from your own Discord account: full JARVIS (approvals still apply)
+        # nobody controls the PC from Discord, you included: web search only
+        if owner:
             chunks = self.s.chat.send(cid, text, remember=False, context=OWNER_TEXT.format(
-                where=place))
+                where=place), only_tools=RESEARCH_TOOLS)
         else:
             chunks = self.s.chat.send(cid, f"{name}: {text}",
                                       guest=BOT_TEXT_GUEST.format(where=place),
-                                      guest_tools=self.voice.prefs().pc_guest_tools,
                                       remember=False, only_tools=RESEARCH_TOOLS)
         async for chunk in chunks:
             if chunk.content:
@@ -1155,6 +1158,27 @@ class Engine:
         self.changed("models.set")
         return f"{role} brain is now {name}."
 
+    async def _save_ignored(self, ignored: dict[int, str]) -> None:
+        await self.s.prefs.set(IGNORE_PREF, {str(k): v for k, v in ignored.items()} or None)
+
+    async def discord_ignore(self, p: dict[str, Any]) -> dict[str, Any]:
+        """The owner's ignore list (user only): {id, name, on}. Ignored people in Discord are
+        never heard or answered."""
+        raw = str(p.get("id", "")).strip()
+        if not raw.isdigit() or len(raw) > 20:
+            raise BadRequest("id must be a Discord user id")
+        if self.bot is None:
+            raise LookupError("the Discord bot isn't running")
+        on = bool(p.get("on", True))
+        try:
+            name = p.get("name")
+            label = name.strip()[:60] if isinstance(name, str) and name.strip() else raw
+            await self.bot.set_ignored(int(raw), label, on)
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
+        await self.s.audit.record(USER, "discord.ignore", "ok", {"on": on})
+        return await self.discord_status(p)
+
     async def discord_test_mode(self, p: dict[str, Any]) -> dict[str, Any]:
         """Test mode (user only): the bot hears your voice in the call, and your PC mic waits
         while the bot is in a call so he doesn't answer twice."""
@@ -1169,7 +1193,13 @@ class Engine:
             self.bot.hear_owner = on
 
     async def _load_friend(self) -> None:
-        self._apply_test_mode(bool(await self.s.prefs.get(TEST_PREF, False)))
+        # test mode never survives a restart: by default your PC mic answers on the PC
+        await self.s.prefs.set(TEST_PREF, False)
+        self._apply_test_mode(False)
+        ignored = await self.s.prefs.get(IGNORE_PREF, None)
+        if self.bot is not None and isinstance(ignored, dict):
+            self.bot.guard.ignored = {int(k): str(v)[:60] for k, v in ignored.items()
+                                      if str(k).isdigit()}
         f = await self.s.prefs.get(FRIEND_PREF, None)
         if self.bot is not None and isinstance(f, dict) and isinstance(f.get("id"), int):
             self.bot.set_friend(f["id"], str(f.get("name", ""))[:40])

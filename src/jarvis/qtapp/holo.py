@@ -24,6 +24,7 @@ from PySide6.QtGui import (
 )
 
 RED = (232, 16, 44)
+_RNG = random.Random()  # noqa: S311 (blinks and sparkle, not security)
 
 
 @dataclass
@@ -214,18 +215,18 @@ def draw_head(p: QPainter, cx: float, cy: float, size: float, R: Life, H: Head,
     # life
     H.blink_at -= dt
     if H.blink_at <= 0:
-        H.blink, H.blink_at = 1.0, 2.2 + random.random() * 4
+        H.blink, H.blink_at = 1.0, 2.2 + _RNG.random() * 4
     H.blink = max(0.0, H.blink - dt * 7)
     lid = (1 - H.blink) * 2 if H.blink > 0.5 else H.blink * 2
     opened = 1 - (1 - lid) * (1 if H.blink > 0 else 0)
     H.next_gaze -= dt
     if H.next_gaze <= 0:
-        H.next_gaze = 0.7 + random.random() if think > 0.5 else 1.5 + random.random() * 3
+        H.next_gaze = 0.7 + _RNG.random() if think > 0.5 else 1.5 + _RNG.random() * 3
         if think > 0.5:
-            H.gaze_tx = (-1 if random.random() < 0.5 else 1) * (0.5 + random.random() * 0.4)
-            H.gaze_ty = -0.4 - random.random() * 0.3
+            H.gaze_tx = (-1 if _RNG.random() < 0.5 else 1) * (0.5 + _RNG.random() * 0.4)
+            H.gaze_ty = -0.4 - _RNG.random() * 0.3
         else:
-            H.gaze_tx, H.gaze_ty = (random.random() - 0.5) * 0.6, (random.random() - 0.5) * 0.3
+            H.gaze_tx, H.gaze_ty = (_RNG.random() - 0.5) * 0.6, (_RNG.random() - 0.5) * 0.3
     if R.state in ("awake", "hearing", "speaking"):
         H.gaze_tx *= 0.9
         H.gaze_ty *= 0.9
@@ -239,7 +240,7 @@ def draw_head(p: QPainter, cx: float, cy: float, size: float, R: Life, H: Head,
     S = size * 0.3
     ox, oy = cx - size / 2, cy - size / 2
     cx0, cy0 = ox + size / 2, oy + size * 0.38
-    glitch = (random.random() - 0.5) * 6 if random.random() < 0.012 else 0.0
+    glitch = (_RNG.random() - 0.5) * 6 if _RNG.random() < 0.012 else 0.0
     jaw_open = min(1.0, H.jaw * 1.4)
     hinge = 0.345
     rigid = [False]
@@ -290,8 +291,8 @@ def draw_head(p: QPainter, cx: float, cy: float, size: float, R: Life, H: Head,
     for i in range(3):
         p.setPen(QPen(col(0.75 - i * 0.2), 2 - i * 0.5))
         p.drawEllipse(QPointF(cx0, base_y), S * (0.3 + i * 0.14), S * (0.06 + i * 0.025))
-    if len(H.sparks) < 40 and random.random() < 0.5 + lv:  # rising particles
-        H.sparks.append([(random.random() - 0.5) * S * 0.6, 0.0, 20 + random.random() * 50, 1.0])
+    if len(H.sparks) < 40 and _RNG.random() < 0.5 + lv:  # rising particles
+        H.sparks.append([(_RNG.random() - 0.5) * S * 0.6, 0.0, 20 + _RNG.random() * 50, 1.0])
     for sp in H.sparks:
         sp[1] -= sp[2] * dt
         sp[0] *= 1 + dt * 0.8
@@ -317,7 +318,8 @@ def draw_head(p: QPainter, cx: float, cy: float, size: float, R: Life, H: Head,
         band = math.exp(-((y - scan) ** 2) / 0.012)
         front_pen = QPen(col(0.42 + band * 0.6, band * 0.5), 1.2)
         back_pen = QPen(col(0.08, band * 0.5), 0.7)
-        front, back = [], []
+        front: list[QLineF] = []
+        back: list[QLineF] = []
         for j in range(64):
             a, b = pts[j], pts[j + 1]
             (front if (a[2] + b[2]) / 2 > 0 else back).append(QLineF(a[0], a[1], b[0], b[1]))
@@ -350,8 +352,9 @@ def draw_head(p: QPainter, cx: float, cy: float, size: float, R: Life, H: Head,
     rigid[0] = True  # neck and shoulders don't move with the jaw
     for i in range(7):
         y, w = 0.86 + i * 0.09, 0.27 + i * 0.012
-        poly([project(w * math.cos(j / 32 * math.pi), y, w * 0.9 * math.sin(j / 32 * math.pi) - 0.08)
-              for j in range(33)], col(0.5 - i * 0.05), 1.2)
+        arc_pts = [j / 32 * math.pi for j in range(33)]
+        poly([project(w * math.cos(u), y, w * 0.9 * math.sin(u) - 0.08) for u in arc_pts],
+             col(0.5 - i * 0.05), 1.2)
     for side in (-1, 1):
         pts = []
         for k in range(21):
@@ -367,9 +370,9 @@ def draw_head(p: QPainter, cx: float, cy: float, size: float, R: Life, H: Head,
         ex, ey, ew, eh = side * 0.27, -0.06, 0.13, 0.055 * lid_open
         ring = []
         for k in range(25):
-            a = k / 24 * math.tau
-            x = ex + ew * math.cos(a)
-            y = ey + eh * math.sin(a) * (1.1 if math.sin(a) < 0 else 0.8)
+            ang = k / 24 * math.tau
+            x = ex + ew * math.cos(ang)
+            y = ey + eh * math.sin(ang) * (1.1 if math.sin(ang) < 0 else 0.8)
             ring.append(project(x, y, _surface_z(x, y) + 0.01))
         poly(ring, col(0.95, 0.2), 1.6, close=True, fill=col(0.25 + 0.3 * R.flash))
         if lid_open > 0.3:  # glowing iris that looks around

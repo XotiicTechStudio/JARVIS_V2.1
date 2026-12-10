@@ -493,8 +493,8 @@ class ChatService:
         allowed: set[str] | None = None
         if guest and self.tools is not None:
             allowed = self.tools.guest_names() if guest_tools else set()
-            if only_tools is not None and not guest_tools:
-                allowed = only_tools & set(self.tools.tools)
+        if only_tools is not None and not guest_tools and self.tools is not None:
+            allowed = only_tools & set(self.tools.tools)  # e.g. Discord: web search only
         schemas = ((self.tools.schemas(allowed) or None)
                    if self.tools and self.tools.tools else None)
         # False must be sent, not left out: qwen3 and other thinking models otherwise

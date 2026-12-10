@@ -316,3 +316,4 @@ html.dock-mode, html.dock-mode body, body.dock-mode main, body.dock-mode .page, 
 body.dock-mode .reactor-wrap { background: transparent !important; box-shadow: none !important; border: 0 !important; }
 body.dock-mode .reactor-wrap::before, body.dock-mode .reactor-wrap::after { display: none !important; }
 body.dock-mode .page.active { animation: none; }
+button.mini { padding: 3px 9px; font-size: 11.5px; border-radius: 999px; }

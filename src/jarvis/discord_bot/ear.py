@@ -18,6 +18,7 @@ from typing import Any
 
 import numpy as np
 
+from jarvis.discord_bot.guard import name_spam
 from jarvis.voice.listener import (
     BLOCK,
     JOIN_S,
@@ -183,6 +184,8 @@ class CallEar:
             return
         self.words += 1  # the bot really hears people (decryption works)
         start = end - len(pcm) / 16000
+        if name_spam(text):  # "Jarvis Jarvis Jarvis": dropped, doesn't even cut him off
+            return
         called, request = split_wake(text)
         if sp.pending is not None:
             wait = PC_FOLLOW_S if not sp.pending else JOIN_S

@@ -1,7 +1,9 @@
-"""JARVIS's Discord bot. It follows you: when you (DISCORD_OWNER_ID) join a voice channel in a
-server the bot is in, it joins too, and leaves when you leave. /jarvis-join and /jarvis-leave
-work as well. Everyone else in the channel is heard separately (your own voice is skipped: your
-mic already reaches JARVIS on the PC). "Jarvis, ..." gets an answer spoken into the call.
+"""JARVIS's Discord bot. He joins a voice channel only when told: the app's Join button or
+/jarvis-join. He leaves with /jarvis-leave, the Leave button, or when you (DISCORD_OWNER_ID)
+leave his call. Nobody in Discord can use his PC tools (web search only); ignored people,
+spammers and floods are handled in guard.py. Everyone in the channel is heard separately (your
+own voice is skipped unless test mode is on: your mic already reaches JARVIS on the PC).
+"Jarvis, ..." gets an answer spoken into the call.
 
 Text: @mention him, reply to him, use /jarvis, or DM him (owner only): see text.py.
 Intents: Guilds, Voice States, Guild/DM Messages (no privileged Message Content intent: Discord
@@ -15,7 +17,6 @@ import io
 import logging
 import re
 import time
-from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
@@ -23,6 +24,7 @@ import numpy as np
 
 from jarvis.discord_bot import dave
 from jarvis.discord_bot.ear import CallEar
+from jarvis.discord_bot.guard import IGNORED, MUTED, OVERLOAD, RESTING, SPAM, CallGuard
 from jarvis.discord_bot.text import (
     FRIEND_TURNS,
     Cooldown,
@@ -37,7 +39,7 @@ Ask = Callable[[str, str], AsyncIterator[str]]   # (speaker name, request) -> an
 Synth = Callable[[str], tuple[np.ndarray, int]]  # text -> (float audio, sample rate)
 # (channel id, where e.g. "Server / #general", author name, text, is the owner) -> the answer
 AskText = Callable[[int, str, str, str, bool], Awaitable[str]]
-CROWD_N, CROWD_S = 3, 6.0  # this many requests this fast = too many people at once
+IgnoreSaved = Callable[[dict[int, str]], Awaitable[None]]  # the ignore list changed: save it
 
 
 def to_discord_pcm(audio: np.ndarray, rate: int) -> bytes:
@@ -83,8 +85,10 @@ class JarvisBot:
         self.state = "off"
         self.error = ""
         self._answer: asyncio.Task[None] | None = None
-        self._crowd: deque[float] = deque(maxlen=10)
-        self._crowd_said = 0.0
+        # ignore list, spam and overload limits (see guard.py)
+        self.guard = CallGuard()
+        self.on_ignored: IgnoreSaved | None = None  # set by the engine: saves the ignore list
+        self._said_at: dict[str, float] = {}  # when each warning was last said (no repeats)
         self._speaking = False
 
     # --- status -----------------------------------------------------------------------------
@@ -98,7 +102,12 @@ class JarvisBot:
                           if ch is not None else [],
                 "heard": [f"{n}: {t}" for n, t in self.ear.heard],
                 "decrypted": dave.stats["ok"], "decrypt_failed": dave.stats["fail"],
-                "test_mode": self.hear_owner}
+                "test_mode": self.hear_owner,
+                "ignored": [{"id": str(k), "name": v} for k, v in self.guard.ignored.items()],
+                # ids as text: JavaScript can't hold Discord's 64-bit ids as numbers
+                "members": [{"id": str(m.id), "name": m.display_name}
+                            for m in getattr(ch, "members", [])
+                            if not m.bot and m.id != self.owner_id] if ch is not None else []}
 
     def _set(self, state: str, error: str = "") -> None:
         self.state, self.error = state, error
@@ -140,7 +149,7 @@ class JarvisBot:
                         a["no_user"] += 1
                         return
                     user = bot.vc.guild.get_member(uid) if bot.vc is not None else None
-                if getattr(user, "bot", False):
+                if getattr(user, "bot", False) or bot.guard.is_ignored(uid):
                     return
                 if uid == bot.owner_id and not bot.hear_owner:
                     a["owner"] += 1
@@ -180,6 +189,28 @@ class JarvisBot:
             for p in parts[1:]:
                 await inter.followup.send(p, allowed_mentions=none)
 
+        @tree.command(name="jarvis-ignore", description="JARVIS ignores someone (owner)")
+        @app_commands.describe(who="The person he should not listen to")
+        async def ignore_cmd(inter: discord.Interaction, who: discord.Member) -> None:
+            if inter.user.id != self.owner_id:
+                await inter.response.send_message("Only my owner can do that.", ephemeral=True)
+                return
+            if who.id == self.owner_id:
+                await inter.response.send_message("I can't ignore you.", ephemeral=True)
+                return
+            await self.set_ignored(who.id, who.display_name, True)
+            await inter.response.send_message(f"Ignoring {who.display_name}.", ephemeral=True)
+
+        @tree.command(name="jarvis-unignore", description="JARVIS listens to someone again (owner)")
+        @app_commands.describe(who="The person he should listen to again")
+        async def unignore_cmd(inter: discord.Interaction, who: discord.Member) -> None:
+            if inter.user.id != self.owner_id:
+                await inter.response.send_message("Only my owner can do that.", ephemeral=True)
+                return
+            await self.set_ignored(who.id, who.display_name, False)
+            await inter.response.send_message(f"Listening to {who.display_name} again.",
+                                              ephemeral=True)
+
         @tree.command(name="jarvis-panel", description="JARVIS control panel")
         async def panel_cmd(inter: discord.Interaction) -> None:
             from jarvis.discord_bot.panel import open_panel
@@ -215,7 +246,7 @@ class JarvisBot:
             if self.friend.friend_id is not None and msg.author.id == self.friend.friend_id:
                 await self._from_friend(msg, me.id)
                 return
-            if msg.author.bot:
+            if msg.author.bot or self.guard.is_ignored(msg.author.id):
                 return
             if (msg.author.id == self.owner_id and self.friend.active
                     and re.search(r"\bjarvis\W+stop\b", msg.content or "", re.I)):
@@ -258,19 +289,15 @@ class JarvisBot:
             from jarvis.discord_bot.panel import ensure_icons
 
             self.icons = await ensure_icons(client)
-            self._set("online")
-            owner_ch = self._owner_channel()
-            if owner_ch is not None:
-                await self.join(owner_ch)
+            self._set("online")  # he joins a call only when told (Join button, /jarvis-join)
 
         @client.event
         async def on_voice_state_update(member: Any, before: Any, after: Any) -> None:
             if self.vc is not None and before.channel != after.channel:
                 self.emit("discord.bot", self.status())  # who's in the call changed
             if member.id == self.owner_id and before.channel != after.channel:
-                if after.channel is not None:
-                    await self.join(after.channel)  # follow you
-                elif self.vc is not None:
+                # you left his call: he leaves too (he never joins or follows on his own)
+                if self.vc is not None and before.channel == self.vc.channel:
                     await self.leave()
             elif self.vc is not None and member.id != getattr(client.user, "id", None):
                 if before.channel == self.vc.channel and after.channel != self.vc.channel:
@@ -460,7 +487,7 @@ class JarvisBot:
     async def forget_everything(self) -> None:
         """"Delete Discord data": call audio and what was heard, plus every text chat."""
         self.ear.clear()
-        self._crowd.clear()
+        self.guard.reset()
         self._cool.last.clear()
         if self.on_left is not None:
             with contextlib.suppress(Exception):
@@ -522,7 +549,7 @@ class JarvisBot:
     async def forget(self) -> None:
         """Nothing from a call is kept after leaving: audio, what was heard, the conversation."""
         self.ear.clear()
-        self._crowd.clear()
+        self.guard.reset()
         if self.on_left is not None:
             try:
                 await self.on_left()
@@ -535,8 +562,35 @@ class JarvisBot:
             asyncio.run_coroutine_threadsafe(self.handle(uid, name, text), self.loop)
 
     def _called_from_thread(self, uid: int, name: str) -> None:
-        if self.loop is not None and self._speaking:
+        # someone said his name: he stops to listen, unless they are ignored or spamming
+        if self.loop is not None and self._speaking and not self.guard.quiet(uid):
             self.loop.call_soon_threadsafe(self.stop_talking)
+
+    async def set_ignored(self, user_id: int, name: str, on: bool) -> None:
+        """The owner's ignore list: ignored people are never heard or answered."""
+        if user_id == self.owner_id:
+            raise ValueError("you can't ignore yourself")
+        if on:
+            self.guard.ignored[user_id] = name[:60]
+            self.ear.forget(user_id)
+        else:
+            self.guard.ignored.pop(user_id, None)
+        self.act("call", "info", "JARVIS", f"{'ignoring' if on else 'listening to'} {name}")
+        if self.on_ignored is not None:
+            await self.on_ignored(dict(self.guard.ignored))
+        self.emit("discord.bot", self.status())
+
+    async def _warn(self, key: str, text: str) -> None:
+        """Says a short warning, at most once every 20 s per kind."""
+        now = time.monotonic()
+        if now - self._said_at.get(key, -1e9) < 20:
+            return
+        self._said_at[key] = now
+        self.act("call", "info", "JARVIS", text)
+        try:
+            await self._say_all([text])
+        except Exception:
+            log.exception("couldn't say the warning")
 
     def stop_talking(self) -> None:
         if self.vc is not None and self.vc.is_playing():
@@ -545,19 +599,24 @@ class JarvisBot:
             self._answer.cancel()
 
     async def handle(self, uid: int, name: str, text: str) -> None:
-        """One request: cuts off the answer in progress; a crowd gets told to take turns."""
-        now = time.monotonic()
-        self._crowd.append(now)
+        """One request: cuts off the answer in progress. Ignored people are dropped; someone
+        calling him too often is ignored for a minute; too much at once and he takes a break."""
+        verdict = self.guard.check(uid)
+        if verdict in (IGNORED, MUTED, RESTING):
+            return
+        if verdict == SPAM:
+            self.act("call", "info", "JARVIS", f"{name} called too often: ignored for a minute")
+            self.stop_talking()
+            await self._warn("spam:" + str(uid), f"{name}, slow down. I'll ignore you for a "
+                                                 "minute.")
+            return
+        if verdict == OVERLOAD:
+            self.stop_talking()
+            self.ear.clear()
+            await self._warn("overload", "That's too much at once. Give me a few seconds.")
+            return
         self.emit("discord.heard", {"name": name})
         self.act("call", "in", name, text, self.status()["channel"])
-        if sum(now - t < CROWD_S for t in self._crowd) >= CROWD_N:
-            if now - self._crowd_said > 10:
-                self._crowd_said = now
-                self.stop_talking()
-                self.act("call", "info", "JARVIS", "Too many people talking: asked them to "
-                         "take turns")
-                await self._say_all(["Too many people talking at once. One at a time, please."])
-            return
         self.stop_talking()
         self._answer = asyncio.current_task()  # type: ignore[assignment]
         try:
@@ -568,6 +627,9 @@ class JarvisBot:
         except asyncio.CancelledError:
             log.info("answer to %s cut off", name)
             self.act("call", "info", "JARVIS", f"cut off by {name}")
+        except Exception:  # one bad answer must never stop him for the rest of the call
+            log.exception("call answer failed")
+            self.act("call", "info", "JARVIS", "that answer failed; still listening")
 
     async def _speak_stream(self, chunks: AsyncIterator[str]) -> str:
         buf, said = "", []

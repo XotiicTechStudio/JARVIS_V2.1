@@ -14,6 +14,8 @@ public sealed class DiscordBotPanel : StackPanel
     private readonly TextBlock _state = Ui.Text("", "Body", 13.5, wrap: true);
     private readonly TextBlock _detail = Ui.Text("", "Small", 12, wrap: true);
     private readonly TextBlock _heard = Ui.Text("", "Small", 12, "Muted", wrap: true);
+    // Ignore buttons for people in the call, and the ignored list with Unignore
+    private readonly WrapPanel _ignore = new() { Margin = new Thickness(0, 6, 0, 0) };
     private readonly Button _leave, _join, _stop;
     private readonly StackPanel _modes = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 2) };
     private readonly TextBlock _modeNote = Ui.Text("", "Small", 11, "Muted", wrap: true);
@@ -21,9 +23,9 @@ public sealed class DiscordBotPanel : StackPanel
         "Setup guide (once):" + Environment.NewLine +
         "1. Open discord.com/developers/applications → New Application (name it what you named JARVIS) → Bot → Reset Token → Copy." + Environment.NewLine +
         "2. Paste the token below. It's saved in JARVIS's .env file on this PC, never shown again and never sent anywhere but Discord." + Environment.NewLine +
-        "3. In Discord: Settings → Advanced → Developer Mode on. Right-click your own name → Copy User ID. Paste it below (the bot follows you)." + Environment.NewLine +
+        "3. In Discord: Settings → Advanced → Developer Mode on. Right-click your own name → Copy User ID. Paste it below (only you can ignore people and use owner commands)." + Environment.NewLine +
         "4. Developer Portal → OAuth2 → URL Generator: tick bot + applications.commands, then Connect, Speak, Use Voice Activity. Open the link it makes and add the bot to your server." + Environment.NewLine +
-        "5. Press Save. When you join a voice channel, the bot joins too (or type /jarvis-join).",
+        "5. Press Save. Join a voice channel, then press Join my call (or type /jarvis-join). He never joins on his own.",
         "Small", 11.5, "Muted", wrap: true);
     private readonly PasswordBox _token = new()
     {
@@ -53,6 +55,7 @@ public sealed class DiscordBotPanel : StackPanel
         Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 6), Children = { _join, _leave, _stop } });
         Children.Add(_detail);
         Children.Add(_heard);
+        Children.Add(_ignore);
 
         var styleHead = Ui.Text("How he talks", "Body", 13.5);
         styleHead.Margin = new Thickness(0, 12, 0, 0);
@@ -114,8 +117,8 @@ public sealed class DiscordBotPanel : StackPanel
         clearFriend.Margin = new Thickness(8, 0, 0, 0);
         Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 4), Children = { setFriend, clearFriend } });
         Children.Add(_friendNote);
-        Children.Add(Ui.Text("Text: @mention the bot, reply to it, or use /jarvis. Your own Discord account gets full JARVIS (same as at the PC; approvals still need your click here); everyone else gets answers with web search. Nothing from Discord goes into his memory, and chats are deleted after 5 quiet minutes.", "Small", 11, "Muted", wrap: true));
-        Children.Add(Ui.Text("Each person is heard separately, so people talking at once don't get mixed up. Your own voice is skipped (your mic already reaches JARVIS). The token stays in .env and is never shown here.", "Small", 11, "Muted", wrap: true));
+        Children.Add(Ui.Text("Text: @mention the bot, reply to it, or use /jarvis. In Discord, everyone (you included) can only ask questions and search the web: nobody can use this PC from Discord. Nothing from Discord goes into his memory, and chats are deleted after 5 quiet minutes.", "Small", 11, "Muted", wrap: true));
+        Children.Add(Ui.Text("Each person is heard separately, so people talking at once don't get mixed up. Your own voice is skipped (your mic already reaches JARVIS). Saying only \"Jarvis Jarvis…\" is ignored; anyone who calls him too often is ignored for a minute; if too much comes at once he says so and takes a short break. The token stays in .env and is never shown here.", "Small", 11, "Muted", wrap: true));
         App.Engine.EventReceived += OnEvent;
         Unloaded += (_, _) => App.Engine.EventReceived -= OnEvent;
         Loaded += async (_, _) => { App.Engine.EventReceived -= OnEvent; App.Engine.EventReceived += OnEvent; await Load(); };
@@ -208,7 +211,7 @@ public sealed class DiscordBotPanel : StackPanel
         (_state.Text, _state.Foreground) = state switch
         {
             "in-call" => ($"In the call: {r?["channel"]}", Ui.B("Ok")),
-            "online" => ($"Online as {r?["bot"]}. It joins when you join a voice channel (or use /jarvis-join).", Ui.B("Ok")),
+            "online" => ($"Online as {r?["bot"]}. Press Join my call (or /jarvis-join) to bring him into your call.", Ui.B("Ok")),
             "connecting" => ("Connecting to Discord…", Ui.B("Accent")),
             "error" => ("Problem: " + error, Ui.B("Warn")),
             _ => (configured ? "Off" : "Not set up yet (no DISCORD_TOKEN in .env).", Ui.B("Muted")),
@@ -220,5 +223,38 @@ public sealed class DiscordBotPanel : StackPanel
             : "";
         var heard = r?["heard"]?.AsArray().Select(h => h?.ToString()).ToList() ?? new();
         _heard.Text = heard.Count > 0 ? "Last heard:" + Environment.NewLine + string.Join(Environment.NewLine, heard.TakeLast(5)) : "";
+        ShowIgnore(r);
+    }
+
+    private void ShowIgnore(JsonNode? r)
+    {
+        _ignore.Children.Clear();
+        foreach (var m in r?["members"]?.AsArray() ?? new JsonArray())
+        {
+            string id = m?["id"]?.ToString() ?? "", name = m?["name"]?.ToString() ?? "";
+            if (id.Length == 0) continue;
+            var b = Ui.Button("Ignore " + name, click: async (_, _) =>
+            {
+                if (MessageBox.Show($"Ignore {name}? He won't hear or answer them until you unignore them.", "JARVIS",
+                        MessageBoxButton.YesNo) == MessageBoxResult.Yes) await SetIgnored(id, name, true);
+            }, tip: "He stops hearing and answering this person (voice and messages)");
+            b.Margin = new Thickness(0, 0, 6, 6);
+            _ignore.Children.Add(b);
+        }
+        foreach (var m in r?["ignored"]?.AsArray() ?? new JsonArray())
+        {
+            string id = m?["id"]?.ToString() ?? "", name = m?["name"]?.ToString() ?? "";
+            if (id.Length == 0) continue;
+            var b = Ui.Button("Unignore " + name, click: async (_, _) => await SetIgnored(id, name, false),
+                tip: "He listens to this person again");
+            b.Margin = new Thickness(0, 0, 6, 6);
+            _ignore.Children.Add(b);
+        }
+    }
+
+    private async Task SetIgnored(string id, string name, bool on)
+    {
+        try { await App.Engine.Call("discord.ignore", new JsonObject { ["id"] = id, ["name"] = name, ["on"] = on }); await Load(); }
+        catch (EngineException ex) { _saveNote.Text = ex.Message; }
     }
 }
