@@ -6,6 +6,11 @@ name: Mac and Linux builds
 
 on:
   workflow_dispatch:
+    inputs:
+      linux:
+        description: "Also build Linux"
+        type: boolean
+        default: false
   push:
     branches: [main]
     tags: ["v*"]
@@ -23,7 +28,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-22.04]
+        # Linux waits: built only when started by hand (Actions > Run workflow > linux)
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.linux
+              && '["macos-15", "ubuntu-22.04"]' || '["macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -102,6 +109,7 @@ jobs:
 
   build-linux:
     needs: test
+    if: github.event_name == 'workflow_dispatch' && inputs.linux
     runs-on: ubuntu-22.04  # built on an older system so it runs on newer ones too
     timeout-minutes: 60
     steps:
