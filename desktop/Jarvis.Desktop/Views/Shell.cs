@@ -236,6 +236,16 @@ public static class Shell
 
     public static void OpenSetupGuide() => new SetupGuide().Show();
 
+    /// <summary>Opens the web command center (web view) in the browser, on this running JARVIS.</summary>
+    public static async void OpenWeb()
+    {
+        try { await App.Engine.Call("web.open"); }
+        catch (Exception e) when (e is EngineException or InvalidOperationException or System.IO.IOException)
+        {
+            MessageBox.Show("Couldn't open the web command center: " + e.Message, "J.A.R.V.I.S.");
+        }
+    }
+
     public static void SetOnline(bool online, string text) => OnlineChanged?.Invoke(online, text);
 
     /// <summary>Closes JARVIS and starts it again (to apply a new theme).</summary>
@@ -818,6 +828,7 @@ public sealed class DockWindow : Window
         Add("Chat", () => Shell.Open("chat"));
         Add("Settings", () => Shell.Open("settings"));
         Add("Customize assistant (name, personality, voice)", PersonaPanel.Open);
+        Add("Web command center (opens in your browser)", Shell.OpenWeb);
         Add("Close all modules", Shell.CloseAll);
         menu.Items.Add(new Separator());
         Add("Setup Guide", Shell.OpenSetupGuide);

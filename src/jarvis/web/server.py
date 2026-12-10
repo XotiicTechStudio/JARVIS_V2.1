@@ -22,6 +22,7 @@ import json
 import logging
 import secrets
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,16 @@ class Hub:
     def flush(self) -> None:
         return None
 
+    def reply_to(self, ws: web.WebSocketResponse) -> Callable[[str], None]:
+        """A reply goes only to the page that asked (from any thread)."""
+        def send(line: str) -> None:
+            self.loop.call_soon_threadsafe(self._send_one, ws, line)
+        return send
+
+    def _send_one(self, ws: web.WebSocketResponse, line: str) -> None:
+        if not ws.closed:
+            asyncio.ensure_future(ws.send_str(line)).add_done_callback(_ignore_errors)
+
     def _send(self, line: str) -> None:
         if any(f'"event": "{e}"' in line for e in REPLAY_EVENTS):
             self.replay.append(line)
@@ -79,6 +90,7 @@ class WebServer:
         self.engine: Any = None
         self.data_dir: Path | None = None  # where the face picture lives (the engine's data)
         self.hub: Hub | None = None
+        self._owns_engine = False  # False when attached to the Windows app's running engine
         self._runner: web.AppRunner | None = None
 
     # --- addresses ---------------------------------------------------------------------------
@@ -155,7 +167,7 @@ class WebServer:
                 if msg.type == WSMsgType.TEXT and self.engine is not None:
                     text = msg.data.strip()
                     if text:
-                        self.engine.spawn(self.engine.handle_line(text))
+                        self.engine.spawn(self.engine.handle_line(text, self.hub.reply_to(ws)))
                 elif msg.type == WSMsgType.ERROR:
                     break
         finally:
@@ -187,9 +199,21 @@ class WebServer:
             from jarvis.engine import start_engine
 
             self.engine = await start_engine(self.hub)  # type: ignore[arg-type]
+            self._owns_engine = True
             self.data_dir = self.engine.s.settings.data_dir
 
+    def attach(self, engine: Any) -> None:
+        """Serve an engine that is already running (opened from the app or by voice)."""
+        assert self.hub is not None, "start() first"
+        self.engine = engine
+        self.data_dir = engine.s.settings.data_dir
+        engine.taps.append(self.hub)
+
     async def stop(self) -> None:
+        if self.engine is not None and not self._owns_engine:
+            with contextlib.suppress(ValueError, AttributeError):
+                self.engine.taps.remove(self.hub)
+            self.engine = None
         if self.engine is not None:
             from jarvis.engine import stop_engine
 

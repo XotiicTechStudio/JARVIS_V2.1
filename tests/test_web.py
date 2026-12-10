@@ -24,9 +24,13 @@ class FakeEngine:
         self.tasks.add(t)
         t.add_done_callback(self.tasks.discard)
 
-    async def handle_line(self, line: str) -> None:
+    async def handle_line(self, line: str, reply: Any = None) -> None:
         msg = json.loads(line)
-        self.out.write(json.dumps({"id": msg["id"], "result": {"echo": msg["method"]}}) + "\n")
+        text = json.dumps({"id": msg["id"], "result": {"echo": msg["method"]}})
+        if reply is not None:
+            reply(text)
+        else:
+            self.out.write(text + "\n")
 
 
 async def _server() -> WebServer:
@@ -106,3 +110,50 @@ async def test_socket_round_trip() -> None:
             await ws2.close()
     finally:
         await srv.stop()
+
+
+class RunningEngine(FakeEngine):
+    """The Windows app's engine, already running when the command center is opened."""
+
+    def __init__(self, tmp: Any) -> None:
+        super().__init__(None)
+        self.taps: list[Any] = []
+        self.s = type("S", (), {"settings": type("T", (), {"data_dir": tmp})()})()
+
+
+async def test_attached_to_the_running_engine(tmp_path: Any) -> None:
+    eng = RunningEngine(tmp_path)
+    srv = WebServer()
+    await srv.start(with_engine=False)
+    srv.attach(eng)
+    assert srv.hub in eng.taps and srv.data_dir == tmp_path
+    try:
+        async with _session() as s:
+            await s.get(srv.launch_url)
+            a = await s.ws_connect(srv.origin + "/ws", headers={"Origin": srv.origin})
+            b = await s.ws_connect(srv.origin + "/ws", headers={"Origin": srv.origin})
+            await a.send_str(json.dumps({"id": 1, "method": "status", "params": {}}))
+            msg = await asyncio.wait_for(a.receive(), 5)
+            assert json.loads(msg.data) == {"id": 1, "result": {"echo": "status"}}
+            with pytest.raises(asyncio.TimeoutError):  # a reply goes only to the page that asked
+                await asyncio.wait_for(b.receive(), 0.5)
+            for tap in eng.taps:  # events reach every page
+                tap.write(json.dumps({"event": "voice.state", "data": {"state": "idle"}}) + "\n")
+            for ws in (a, b):
+                msg = await asyncio.wait_for(ws.receive(), 5)
+                assert json.loads(msg.data)["event"] == "voice.state"
+            await a.close()
+            await b.close()
+    finally:
+        await srv.stop()
+    assert eng.taps == [] and srv.engine is None  # closing the page server leaves JARVIS running
+
+
+def test_open_web_view_phrases() -> None:
+    from jarvis.engine import OPEN_WEB
+
+    for said in ("Jarvis open webview", "open the web view", "open your web command center",
+                 "show me the command center", "launch the web app"):
+        assert OPEN_WEB.search(said), said
+    for said in ("open chrome", "what is a web view", "open youtube"):
+        assert not OPEN_WEB.search(said), said

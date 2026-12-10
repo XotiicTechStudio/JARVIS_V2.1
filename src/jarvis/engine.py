@@ -73,6 +73,10 @@ MUTE_PREF = "voice.mic_muted"  # your mic is ignored (stays muted across restart
 TEST_PREF = "discord.test_mode"  # the bot hears you too (for testing alone)
 FRIEND_PREF = "discord.friend"  # {"id": int, "name": str}: the AI friend's bot
 TEXT_PREF = "discord.text_conversations"  # the bot's live text chats (deleted when idle/asked)
+# "open (the) web view / webview / web command center / web app" - your own voice only
+OPEN_WEB = re.compile(r"\b(open|show|start|launch|pull up)\b.{0,20}"
+                      r"\b(web ?view|web (command )?center|command center|"
+                      r"web (app|page|ui|interface))\b", re.IGNORECASE)
 FORGET_DISCORD = re.compile(
     r"\b(delete|erase|wipe|clear|forget|remove)\b.{0,30}\bdiscord\b.{0,20}"
     r"\b(data|chats?|messages?|history|memory|memories|stuff|everything)\b", re.I)
@@ -153,6 +157,8 @@ class Engine:
     def __init__(self, services: Services, out: IO[str]) -> None:
         self.s = services
         self.out = out
+        self.taps: list[IO[str]] = []  # extra event listeners (the web command center)
+        self._web: Any = None
         self._write = threading.Lock()
         self._closed_pipe = False
         self._tasks: set[asyncio.Task[None]] = set()
@@ -205,6 +211,7 @@ class Engine:
             "updates.download": self.updates_download,
             "updates.install": self.updates_install,
             "avatar.info": self.avatar_info,
+            "web.open": self.web_open,
             "voice.download": self.voice_download,
             "game.status": self.game_status,
             "pc.full_control": self.full_control,
@@ -240,8 +247,16 @@ class Engine:
         ]
 
     # --- wire ---------------------------------------------------------------------------
-    def emit(self, obj: dict[str, Any]) -> None:
+    def emit(self, obj: dict[str, Any], reply: Callable[[str], None] | None = None) -> None:
+        """Events go to the app and every tap; a reply goes only to whoever asked."""
         line = json.dumps(obj, ensure_ascii=False, default=str)
+        if reply is not None:
+            with contextlib.suppress(Exception):
+                reply(line)
+            return
+        for tap in list(self.taps):
+            with contextlib.suppress(Exception):
+                tap.write(line + "\n")
         with self._write:
             if self._closed_pipe:
                 return
@@ -262,7 +277,7 @@ class Engine:
     def changed(self, method: str) -> None:
         self.event("changed", {"area": method.split(".")[0], "method": method})
 
-    async def handle_line(self, line: str) -> None:
+    async def handle_line(self, line: str, reply: Callable[[str], None] | None = None) -> None:
         rid: Any = None
         try:
             if len(line) > MAX_LINE:
@@ -278,13 +293,14 @@ class Engine:
             if not isinstance(params, dict):
                 raise BadRequest("params must be an object")
             result = await self.handlers[method](params | {"_id": rid})
-            self.emit({"id": rid, "result": to_json(result)})
+            self.emit({"id": rid, "result": to_json(result)}, reply)
             if method in CHANGES:  # every open window showing this reloads it
                 self.changed(method)
         except Exception as exc:  # every failure becomes an error reply, never a crash
             if not isinstance(exc, (BadRequest, PermissionError, ValueError, LookupError)):
                 log.exception("engine request failed")
-            self.emit({"id": rid, "error": {"type": type(exc).__name__, "message": str(exc)}})
+            self.emit({"id": rid, "error": {"type": type(exc).__name__, "message": str(exc)}},
+                      reply)
 
     def spawn(self, coro: Awaitable[None]) -> None:
         task = asyncio.ensure_future(coro)
@@ -557,6 +573,14 @@ class Engine:
         audio (a Discord call), so no tools and no memory."""
         if not guest and FORGET_DISCORD.search(text):  # only your own voice can do this
             yield await self._forget_discord()
+            return
+        if not guest and not bot_call and OPEN_WEB.search(text):
+            try:
+                await self.open_command_center()
+                yield "Opening the web command center in your browser."
+            except Exception:  # noqa: BLE001 - say so instead of failing silently
+                log.exception("could not open the web command center")
+                yield "I couldn't open the web command center, sorry."
             return
         if bot_call:  # the Discord bot's call: its own conversation, deleted when it leaves
             import time
@@ -1218,7 +1242,29 @@ class Engine:
             await self.bot.leave()
         return await self.discord_status(p)
 
+    async def web_open(self, p: dict[str, Any]) -> dict[str, Any]:
+        return {"url": await self.open_command_center()}
+
+    async def open_command_center(self) -> str:
+        """Starts the web command center on this running JARVIS (127.0.0.1 only, a new key each
+        start) and opens it in the default browser."""
+        import webbrowser
+
+        from jarvis.web.server import WebServer
+
+        if self._web is None:
+            web = WebServer()
+            await web.start(with_engine=False)
+            web.attach(self)
+            self._web = web
+        await asyncio.to_thread(webbrowser.open, self._web.launch_url)
+        return str(self._web.origin)
+
     async def close(self) -> None:
+        if self._web is not None:
+            with contextlib.suppress(Exception):
+                await self._web.stop()
+            self._web = None
         if self.bot is not None:
             with contextlib.suppress(Exception):
                 await self.bot.close()
@@ -1252,6 +1298,17 @@ async def start_engine(out: IO[str]) -> Engine:
 
     services = await start_services(settings, progress=progress)
     engine = Engine(services, out)
+    if services.tools is not None:  # so typed chat can open it too
+        from jarvis.tools.base import Risk, Tool
+
+        async def open_web(a: dict[str, Any]) -> str:
+            await engine.open_command_center()
+            return "Opened the web command center (web view) in the browser."
+
+        services.tools.add(Tool("open_command_center",
+                                "Open JARVIS's own web command center (the 'web view') in the "
+                                "browser on this PC.", Risk.MONITOR, open_web,
+                                summary=lambda a: "Open the web command center"))
     hello = await engine.hello({})
     engine.event("ready", hello)
     await engine.apply_persona()

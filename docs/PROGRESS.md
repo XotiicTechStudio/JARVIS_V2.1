@@ -330,3 +330,12 @@
   SHA-256 24532271e749681f978b8e6786568c80aea06d43d504d82505b93e4b4a4519b0.
 - Packed engine tested: reports 0.3.4 and finds the face in D:\JARVIS Files\App\data\avatar.
 - Publishing to JARVIS-Releases waits for the user's OK.
+
+## 2026-12-10: open the web command center from the app or by voice
+- Say "Jarvis, open web view" (also "open the command center / web app"), or type it in chat, or
+  use the dock's More menu "Web command center" or the tray "Open web command center".
+- It opens on the JARVIS that is already running (no second copy fighting over the mic): the
+  engine starts the page server on 127.0.0.1 with a new key, pages get every event, and a reply
+  goes only to the page that asked. Closing JARVIS closes it.
+- `run-web.bat` still opens it on its own (without the Windows app).
+- Tests 265 passed (attached mode, reply routing, voice phrases), ruff + mypy clean, dock builds.
