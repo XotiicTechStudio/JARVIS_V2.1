@@ -1,6 +1,6 @@
 **J.A.R.V.I.S. v0.3.5 is out for Windows** 🔴
 
-- **Discord control panel:** Join my call, Leave, Stop talking, and pick how he talks (Normal, Funny, Unfiltered) right from the Discord page.
+- **Discord:** only questions and web search (nobody can use your PC), joins only when told, ignores spam and people you mute. **Control panel:** Join my call, Leave, Stop talking, and pick how he talks (Normal, Funny, Unfiltered) right from the Discord page.
 - **Cleaner memory:** he only remembers lasting facts about you, not moods or one-off remarks.
 - **Safer power controls:** sleep, restart and shut down only when you ask in plain words, and you still click to approve.
 - **Faster replies,** and he stops repeating the same lines.
