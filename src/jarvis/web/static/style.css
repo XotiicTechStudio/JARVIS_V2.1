@@ -221,3 +221,57 @@ label.check input { accent-color: var(--accent); width: 17px; height: 17px; }
   main { padding: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ---- Same look as the Windows app: glowing red frames with bracket corners ---- */
+:root { --frame: rgba(255, 72, 96, .78); --frame-glow: rgba(232, 16, 44, .5); --bracket: #ffd0d6; }
+body::before { background:
+    radial-gradient(1100px 700px at 75% 15%, rgba(200, 10, 35, .28), transparent 65%),
+    radial-gradient(800px 600px at 10% 100%, rgba(140, 6, 24, .3), transparent 60%),
+    repeating-linear-gradient(115deg, transparent 0 140px, rgba(255, 60, 80, .035) 140px 141px),
+    linear-gradient(180deg, #12040a, #060206); }
+#grid-bg { opacity: .35; }
+body { grid-template-columns: 236px 1fr; }
+
+/* framed side menu */
+.side { margin: 12px 0 12px 12px; border: 1.5px solid var(--frame); border-radius: 14px; position: relative;
+  background: linear-gradient(180deg, rgba(40, 6, 12, .78), rgba(14, 3, 6, .82)); box-shadow: 0 0 22px var(--frame-glow), inset 0 0 24px rgba(232,16,44,.08); }
+.side button.active { background: linear-gradient(90deg, #ff1f3d, #c20b25); color: #fff; border-color: #ff6b7e;
+  box-shadow: 0 0 18px rgba(255, 31, 61, .6); }
+.side button.active::before { display: none; }
+.side button.active .ico { stroke: #fff; filter: none; }
+
+/* panels and stat tiles */
+.panel, .stat { border: 1.5px solid var(--frame); border-radius: 12px;
+  background: linear-gradient(180deg, rgba(48, 8, 15, .72), rgba(16, 3, 7, .8));
+  box-shadow: 0 0 20px var(--frame-glow), inset 0 0 26px rgba(232, 16, 44, .07); }
+.panel::before, .stat::before { content: ""; position: absolute; inset: -5px; pointer-events: none; border-radius: 14px; padding: 0;
+  -webkit-mask: none; mask: none;
+  background:
+    linear-gradient(var(--bracket), var(--bracket)) top left / 22px 2px no-repeat,
+    linear-gradient(var(--bracket), var(--bracket)) top left / 2px 22px no-repeat,
+    linear-gradient(var(--bracket), var(--bracket)) top right / 22px 2px no-repeat,
+    linear-gradient(var(--bracket), var(--bracket)) top right / 2px 22px no-repeat,
+    linear-gradient(var(--bracket), var(--bracket)) bottom left / 22px 2px no-repeat,
+    linear-gradient(var(--bracket), var(--bracket)) bottom left / 2px 22px no-repeat,
+    linear-gradient(var(--bracket), var(--bracket)) bottom right / 22px 2px no-repeat,
+    linear-gradient(var(--bracket), var(--bracket)) bottom right / 2px 22px no-repeat;
+  filter: drop-shadow(0 0 4px #ff3a55); opacity: .85; }
+.stat { position: relative; }
+.panel h3 { color: #fff; font-size: 13px; letter-spacing: 1.2px; text-shadow: 0 0 10px rgba(255, 60, 85, .7); }
+.stat span { color: #ffb3bd; }
+.stat b { font-size: 24px; text-shadow: 0 0 12px rgba(255, 60, 85, .55); }
+.bot-hero { background: linear-gradient(120deg, rgba(90, 10, 22, .75), rgba(16, 3, 7, .8) 60%); }
+
+/* big glowing page titles, like the app */
+.page-head h2 { font-size: 30px; color: #ffe3e7; text-shadow: 0 0 14px rgba(255, 40, 70, .75), 0 0 2px #fff; }
+.page-head p { color: #ffc2ca; opacity: .85; }
+
+/* buttons: framed like the app's */
+button { border-color: rgba(255, 90, 110, .55); background: rgba(40, 6, 12, .55); }
+button:hover { background: rgba(232, 16, 44, .28); border-color: #ff6b7e; box-shadow: 0 0 12px rgba(232,16,44,.45); }
+button.primary { background: linear-gradient(180deg, #ff2442, #d10f2a); border-color: #ff8090; }
+.top { background: rgba(14, 3, 6, .78); }
+.chip { border-color: rgba(255, 90, 110, .45); color: #ffc2ca; }
+input, textarea, select { background: rgba(10, 2, 4, .6); border-color: rgba(255, 90, 110, .3); }
+.side + main { padding-top: 18px; }
+@media (max-width: 900px) { .side { margin: 0; border-radius: 0; } }
