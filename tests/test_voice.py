@@ -696,11 +696,12 @@ def test_playback_never_clips_and_mac_gets_its_own_rate(monkeypatch):
     from jarvis.voice import tts
 
     loud = np.sin(np.linspace(0, 200, 22050)).astype(np.float32) * 1.6
+    monkeypatch.setattr(tts.sys, "platform", "win32")
     out, rate = tts.fit_output(loud, 22050, 48000)
     assert np.max(np.abs(out)) <= 0.97 + 1e-6
     monkeypatch.setattr(tts.sys, "platform", "darwin")
     out, rate = tts.fit_output(loud, 22050, 48000)
     assert rate == 48000 and abs(len(out) - 48000) <= 2
-    assert np.max(np.abs(out)) <= 1.0
+    assert np.max(np.abs(out)) <= 0.97 + 1e-6  # also after resampling (it overshoots)
     monkeypatch.setattr(tts.sys, "platform", "win32")
     assert tts.fit_output(loud, 22050, 48000)[1] == 22050  # Windows as before
