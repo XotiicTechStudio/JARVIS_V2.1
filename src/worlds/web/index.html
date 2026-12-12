@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Market World · Worlds</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo"></span><div><b>STOCK MARKET WORLD</b><small>Worlds · made by XotiicTech</small></div></div>
+  <div class="pills">
+    <span class="pill paper" title="Every order is simulated. There is no live broker in this app.">PAPER TRADING</span>
+    <span class="pill" id="feedPill">No data feed</span>
+    <span class="pill" id="connPill">connecting…</span>
+  </div>
+  <div class="acct" id="acct"></div>
+  <button class="kill" id="killBtn" title="Stops every new order at once">KILL SWITCH</button>
+</header>
+<div class="banner" id="banner" hidden></div>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="city" class="on">City</button>
+  <button data-tab="dash">Dashboard</button>
+  <button data-tab="setup">Setup Card</button>
+  <button data-tab="strategies">Strategies</button>
+  <button data-tab="charts">Charts</button>
+  <button data-tab="trades">Trades</button>
+  <button data-tab="perf">Performance</button>
+  <button data-tab="backtest">Backtest</button>
+  <button data-tab="data">Market Data</button>
+</nav>
+
+<main>
+  <section id="tab-city" class="tab on">
+    <div class="city-wrap">
+      <canvas id="city"></canvas>
+      <div class="city-hint" id="cityHint"></div>
+    </div>
+    <aside class="feed-log"><h3>Thoughts <small>real events only</small></h3><ol id="log"></ol></aside>
+  </section>
+
+  <section id="tab-dash" class="tab">
+    <div class="tiles" id="dashTiles"></div>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <section id="tab-setup" class="tab">
+    <div class="setup">
+      <form id="setupForm" autocomplete="off">
+        <div class="row"><label>Bot<select id="sBot"></select></label>
+          <label>Start from a template<select id="sTpl"><option value="">—</option></select></label></div>
+        <div class="row"><label>Name<input id="sName" maxlength="40" required></label>
+          <label>Symbol<input id="sSymbol" maxlength="10" required></label>
+          <label>Timeframe<select id="sTf"><option>1Min</option><option>5Min</option></select></label></div>
+        <div class="row"><label>Strategy<select id="sKind"></select></label>
+          <label>Style<select id="sStyle"><option value="scalp">Scalp (quick target)</option><option value="trend">Trend (trailing stop)</option><option value="both">Both</option></select></label>
+          <label>Risk profile<select id="sProfile"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label></div>
+        <p class="rule" id="sRule"></p>
+        <div class="toggles">
+          <label class="tg"><input type="checkbox" id="sAuto"><span>Automatic trading <small>(paper orders; off = watch only)</small></span></label>
+          <label class="tg"><input type="checkbox" id="sTrend"><span>Trend filter</span></label>
+          <label class="tg"><input type="checkbox" id="sChop"><span>Chop filter</span></label>
+          <label class="tg"><input type="checkbox" id="sSession"><span>Regular hours only</span></label>
+          <label class="tg"><input type="checkbox" id="sShort"><span>Allow shorts <small>(borrows shares)</small></span></label>
+        </div>
+        <div class="nums" id="sNums"></div>
+        <div class="row"><label class="wide">Notes<input id="sNotes" maxlength="500"></label></div>
+        <div class="actions"><button type="submit" class="primary" id="sSave">Save bot</button>
+          <button type="button" id="sNew">New bot</button><span class="msg" id="sMsg"></span></div>
+      </form>
+      <aside class="profile-box"><h3>What the risk profile means</h3><table id="sProfileTable"></table>
+        <p class="small">These limits are enforced in code on every order. A signal is never an order: the risk manager approves each one.</p></aside>
+    </div>
+  </section>
+
+  <section id="tab-strategies" class="tab"><div id="stratList" class="strat-list"></div></section>
+
+  <section id="tab-charts" class="tab">
+    <div class="chart-head"><select id="cBot"></select><span class="small" id="cInfo"></span></div>
+    <canvas id="chart"></canvas>
+    <div class="tip" id="chartTip" hidden></div>
+  </section>
+
+  <section id="tab-trades" class="tab">
+    <div class="filters"><select id="tBot"></select>
+      <select id="tPeriod"><option value="all">All time</option><option value="today">Today</option><option value="week">7 days</option><option value="month">30 days</option></select>
+      <a id="tCsv" class="btn" href="/api/trades?format=csv">Export CSV</a></div>
+    <div class="table-wrap"><table class="grid" id="tTable"></table></div>
+  </section>
+
+  <section id="tab-perf" class="tab">
+    <div class="filters"><select id="pBot"></select>
+      <select id="pPeriod"><option value="all">All time</option><option value="today">Today</option><option value="week">7 days</option><option value="month">30 days</option></select></div>
+    <div class="tiles" id="pTiles"></div>
+    <canvas id="equity" class="equity"></canvas>
+    <div class="days" id="pDays"></div>
+    <p class="small" id="pNote"></p>
+  </section>
+
+  <section id="tab-backtest" class="tab">
+    <div class="filters"><input id="bCsv" placeholder="CSV of recorded bars on this PC, e.g. D:\data\qqq_1min.csv" class="wide">
+      <select id="bBot"></select><input id="bCash" type="number" value="10000" min="100" step="100">
+      <button class="primary" id="bRun">Run backtest</button></div>
+    <p class="small">Backtests replay recorded bars through the same engine the bots use: next-bar fills, slippage, stop-first when a bar touches both. Past results are not a promise of future results.</p>
+    <div id="bOut"></div>
+  </section>
+
+  <section id="tab-data" class="tab">
+    <div class="panel">
+      <h3>Replay recorded data</h3>
+      <p class="small">Load 1-minute bars from CSV files (columns ts,open,high,low,close,volume; ts in ISO 8601 with a timezone). They replay as <b>paper-replay</b>, never as live data. Live market data needs Alpaca paper keys (not set up).</p>
+      <div class="filters"><input id="dSym" placeholder="Symbol" value="QQQ" maxlength="10">
+        <input id="dPath" class="wide" placeholder="D:\data\qqq_1min.csv">
+        <label class="small">Speed <input id="dSpeed" type="number" value="60" min="0" max="100000"></label>
+        <button class="primary" id="dLoad">Load</button></div>
+      <div id="dInfo" class="small"></div>
+    </div>
+    <div class="panel">
+      <h3>Paper account</h3>
+      <div class="filters"><label class="small">Starting cash <input id="dCash" type="number" min="100" step="100"></label><button id="dCashBtn">Save</button></div>
+      <p class="small">Cash = starting cash + every recorded paper trade's realized P/L.</p>
+    </div>
+  </section>
+</main>
+
+<dialog id="confirm"><form method="dialog"><p id="confirmText"></p>
+  <div class="actions"><button value="no">Cancel</button><button value="yes" class="danger">Yes</button></div></form></dialog>
+
+<script src="/static/city.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
