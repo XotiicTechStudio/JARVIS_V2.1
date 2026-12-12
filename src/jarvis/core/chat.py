@@ -283,6 +283,7 @@ def context_window(history: list[MessageView], text: str,
 
 
 # --- short-term memory ------------------------------------------------------------------
+DISCORD_MODEL_PREF = "discord.model"  # the Discord brain's own model ("" = main)
 SHORT_TERM_PREF = "memory.short_term"
 SHORT_TERM_HOURS = 12   # how long he keeps what you asked recently (other chats, voice)
 SHORT_TERM_KEEP = 30    # at most this many recent requests
@@ -413,6 +414,7 @@ class ChatService:
         self.tools = tools
         self.memory = memory
         self.num_ctx = num_ctx
+        self.model_pref = ""  # a prefs key with this chat's own model (the Discord brain)
         # Rough budget: ~3 characters per token, keeping room for the system prompt and reply.
         self.history_chars = max(2000, (num_ctx - 1500) * 3)
         self._learning: set[asyncio.Task[list[str]]] = set()
@@ -533,6 +535,10 @@ class ChatService:
         fun = self.router.fun_model
         if (style["unfiltered"] or style["funny"]) and fun and self.router.installed(fun):
             return fun
+        if self.model_pref:
+            own = str(await self.router.prefs.get(self.model_pref, "") or "")
+            if own and self.router.installed(own):
+                return own
         return self.router.model
 
     async def build_messages(self, conversation_id: int, model: str | None = None,

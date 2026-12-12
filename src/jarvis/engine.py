@@ -31,6 +31,7 @@ from typing import IO, Any
 from jarvis import MAKER, WEBSITE, __version__
 from jarvis.config.settings import load_settings
 from jarvis.core.actors import USER
+from jarvis.core.chat import DISCORD_MODEL_PREF
 from jarvis.core.events import ApprovalDecided, ApprovalRequested
 from jarvis.core.notifications import NotificationPosted
 from jarvis.core.presence import PresenceChanged
@@ -798,9 +799,9 @@ class Engine:
 
             self._bot_last = time.monotonic()
             if self._bot_cid is None:
-                self._bot_cid = await self.s.chat.new_conversation()
+                self._bot_cid = await self._dchat.new_conversation()
                 # remembered, so a crash mid-call can't leave it behind (see start_discord_bot)
-                await self.s.prefs.set(CALL_PREF, self._bot_cid)
+                await self._track(CALL_PREF, self._bot_cid)
             cid = self._bot_cid
         elif guest:  # calls get their own conversation, apart from yours
             import time
@@ -816,8 +817,13 @@ class Engine:
                 self._voice_cid = await self.s.chat.new_conversation()
             cid = self._voice_cid
         allow = False  # people in a call (Discord or heard through the PC) never get PC tools
-        async for chunk in self.s.chat.send(cid, text, guest=guest, guest_tools=allow,
-                                            voice=True):
+        from jarvis.discord_bot.text import RESEARCH_TOOLS
+
+        chat = self._dchat if bot_call else self.s.chat  # Discord: the Discord brain
+        # a Discord call may search the web (like Discord text chats), nothing else
+        async for chunk in chat.send(cid, text, guest=guest, guest_tools=allow, voice=True,
+                                     remember=not bot_call,
+                                     only_tools=RESEARCH_TOOLS if bot_call else None):
             if chunk.extra.get("tool"):
                 self.event("voice.tool", {"conversation_id": cid, **chunk.extra})
                 self._live_shot(chunk.extra)
@@ -1633,7 +1639,7 @@ class Engine:
         """The bot left: the call's conversation goes (messages and all)."""
         cid, self._bot_cid = self._bot_cid, None
         if cid is not None:
-            await self.s.chat.delete(cid)
+            await self._dchat.delete(cid)
             self.changed("chat.delete")
             log.info("call left: its conversation was deleted")
         await self.s.prefs.set(CALL_PREF, None)
@@ -1653,14 +1659,13 @@ class Engine:
                 if now - last > TEXT_IDLE_S:
                     del self._text_cids[ch]
                     with contextlib.suppress(Exception):
-                        await self.s.chat.delete(old)
+                        await self._dchat.delete(old)
                     gone = True
             if self._bot_cid is not None and now - self._bot_last > TEXT_IDLE_S:
                 await self._forget_bot_call()
                 gone = False
             if gone:
-                await self.s.prefs.set(TEXT_PREF, [c for c, _ in self._text_cids.values()]
-                                       or None)
+                await self._track(TEXT_PREF, [c for c, _ in self._text_cids.values()] or None)
                 self.changed("chat.delete")
 
     async def _bot_text(self, channel_id: int, where: str, name: str, text: str,
@@ -1678,19 +1683,19 @@ class Engine:
             return await self._forget_discord()
         now = time.monotonic()
         if channel_id not in self._text_cids:
-            cid = await self.s.chat.new_conversation()
+            cid = await self._dchat.new_conversation()
         else:
             cid = self._text_cids[channel_id][0]
         self._text_cids[channel_id] = (cid, now)
-        await self.s.prefs.set(TEXT_PREF, [c for c, _ in self._text_cids.values()])
+        await self._track(TEXT_PREF, [c for c, _ in self._text_cids.values()])
         place = where.replace("{", "(").replace("}", ")")
         out: list[str] = []
         # nobody controls the PC from Discord, you included: web search only
         if owner:
-            chunks = self.s.chat.send(cid, text, remember=False, context=OWNER_TEXT.format(
+            chunks = self._dchat.send(cid, text, remember=False, context=OWNER_TEXT.format(
                 where=place), only_tools=RESEARCH_TOOLS)
         else:
-            chunks = self.s.chat.send(cid, f"{name}: {text}",
+            chunks = self._dchat.send(cid, f"{name}: {text}",
                                       guest=BOT_TEXT_GUEST.format(where=place),
                                       remember=False, only_tools=RESEARCH_TOOLS)
         async for chunk in chunks:
@@ -1711,15 +1716,15 @@ class Engine:
         from jarvis.discord_bot.text import RESEARCH_TOOLS
 
         if channel_id not in self._text_cids:
-            cid = await self.s.chat.new_conversation()
+            cid = await self._dchat.new_conversation()
             self._text_cids[channel_id] = (cid, time.monotonic())
-            await self.s.prefs.set(TEXT_PREF, [c for c, _ in self._text_cids.values()])
+            await self._track(TEXT_PREF, [c for c, _ in self._text_cids.values()])
         cid = self._text_cids[channel_id][0]
         safe = name.replace("{", "(").replace("}", ")")
         place = where.replace("{", "(").replace("}", ")")
         msg = text if text.startswith("(") else f"{safe}: {text}"
         out: list[str] = []
-        async for chunk in self.s.chat.send(cid, msg,
+        async for chunk in self._dchat.send(cid, msg,
                                             guest=FRIEND_GUEST.format(name=safe, where=place),
                                             remember=False, only_tools=RESEARCH_TOOLS):
             if chunk.content:
@@ -1741,6 +1746,7 @@ class Engine:
         p = await self._persona()
         return {"version": __version__, "name": p.name, "voice": p.voice, "mode": mode,
                 "online": m["online"], "main": m["main"], "fun": m["fun"],
+                "discord": str(await self.s.prefs.get(DISCORD_MODEL_PREF, "") or ""),
                 "coder": m["coder"], "vision": m["vision"], "loaded": loaded,
                 "installed": [x["name"] for x in m["installed"]]}
 
@@ -1768,8 +1774,11 @@ class Engine:
             self.spawn(self.warm_brain())
         elif role in ("coder", "vision"):
             await self.models_set_role({"role": role, "name": name})
+        elif role == "discord":  # the Discord brain's own model
+            await self.s.prefs.set(DISCORD_MODEL_PREF, name)
+            await self.s.audit.record(USER, "discord.model", "ok", {"model": name})
         else:
-            raise BadRequest("role must be main, fun, coder or vision")
+            raise BadRequest("role must be main, fun, coder, vision or discord")
         self.changed("models.set")
         return f"{role} brain is now {name}."
 
@@ -1848,15 +1857,33 @@ class Engine:
             self.bot.set_friend(fid, name or "AI friend")
         return {"friend": {"id": str(fid), "name": name or "AI friend"}}
 
+    @property
+    def _dchat(self) -> Any:
+        """The Discord brain: its own chat database (discord.db), apart from your chats."""
+        return self.s.discord_chat or self.s.chat
+
+    @property
+    def _split(self) -> bool:
+        return self.s.discord_chat is not None and self.s.discord_chat is not self.s.chat
+
+    async def _track(self, key: str, value: Any) -> None:
+        """Leftover tracking for Discord chats kept in YOUR database (the old way). With the
+        Discord brain's own database everything in it is wiped at start instead."""
+        if not self._split:
+            await self.s.prefs.set(key, value)
+
     async def _forget_text_chats(self) -> None:
         cids = [c for c, _ in self._text_cids.values()]
         self._text_cids.clear()
-        left = await self.s.prefs.get(TEXT_PREF, None)
-        if isinstance(left, list):
-            cids += [c for c in left if isinstance(c, int)]
         for cid in set(cids):
             with contextlib.suppress(Exception):
-                await self.s.chat.delete(cid)
+                await self._dchat.delete(cid)
+        # chats an older version left in your database (ids saved in prefs)
+        left = await self.s.prefs.get(TEXT_PREF, None)
+        for cid in left if isinstance(left, list) else []:
+            if isinstance(cid, int):
+                with contextlib.suppress(Exception):
+                    await self.s.chat.delete(cid)
         await self.s.prefs.set(TEXT_PREF, None)
 
     async def _forget_discord(self) -> str:
@@ -1886,12 +1913,16 @@ class Engine:
     async def _delete_leftover_call(self) -> None:
         """A call conversation left by a crash or power cut is deleted at the next start."""
         cid = await self.s.prefs.get(CALL_PREF, None)
-        if isinstance(cid, int):
+        if isinstance(cid, int):  # tracked in your own database (older version)
             with contextlib.suppress(Exception):
                 await self.s.chat.delete(cid)
                 log.info("deleted a call conversation left from last time")
         await self.s.prefs.set(CALL_PREF, None)
         await self._forget_text_chats()  # text chats left from last time
+        if self._split:  # nothing in the Discord brain's database outlives a restart
+            for c in await self._dchat.conversations(limit=10_000):
+                with contextlib.suppress(Exception):
+                    await self._dchat.delete(c.id)
 
     async def discord_status(self, p: dict[str, Any]) -> dict[str, Any]:
         owner = str(self.s.settings.discord_owner_id or "")  # not secret; the token never leaves

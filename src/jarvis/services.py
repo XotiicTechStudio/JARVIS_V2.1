@@ -13,7 +13,7 @@ from jarvis.config.settings import Settings
 from jarvis.core import people as people_tools
 from jarvis.core.actors import SYSTEM
 from jarvis.core.approvals import ApprovalQueue
-from jarvis.core.chat import ChatService
+from jarvis.core.chat import DISCORD_MODEL_PREF, ChatService
 from jarvis.core.event_bus import EventBus
 from jarvis.core.events import ApprovalDecided, ApprovalRequested
 from jarvis.core.memory import MemoryService
@@ -59,6 +59,10 @@ class Services:
     tools: ToolBox | None = None
     timers: pc.Timers | None = None
     projects: Any = None  # core.projects.Projects: the project planner
+    # the Discord brain: its own database file (discord.db), so Discord chats never mix with
+    # yours; same persona and app knowledge, no access to your memory
+    discord_chat: ChatService | None = None
+    discord_db: Database | None = None
 
 
 Progress = Callable[[str, str, bool], None]
@@ -227,13 +231,18 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     memory_tools(toolbox, memory)
     chat = ChatService(db, models, audit, num_ctx=settings.num_ctx, memory=memory, tools=toolbox,
                        people=people)
+    discord_db = Database(settings.data_dir / "discord.db")
+    await asyncio.to_thread(discord_db.migrate)
+    discord_chat = ChatService(discord_db, models, audit, num_ctx=settings.num_ctx,
+                               tools=toolbox)
+    discord_chat.model_pref = DISCORD_MODEL_PREF
     step("monitor", "System monitor live")
     problems = (not check.ok) + (not st.ready)
     step("health", "Health checks passed" if not problems
          else f"Health checks: {problems} warning{'s' if problems > 1 else ''}", not problems)
     return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor,
                     notifications, prefs, models, chat, memory, people, toolbox, timers,
-                    projects)
+                    projects, discord_chat, discord_db)
 
 
 async def stop_services(services: Services) -> None:
@@ -245,4 +254,6 @@ async def stop_services(services: Services) -> None:
         await services.audit.record(SYSTEM, "app.stop", "info")
     finally:
         services.db.close()
+        if services.discord_db is not None:
+            services.discord_db.close()
         log.info("JARVIS stopped")

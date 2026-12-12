@@ -116,7 +116,9 @@ class Panel(discord.ui.View):
             self.add_item(b)
         models = self.stats["installed"][:25]
         for row, role, current, label in ((1, "main", self.stats["main"], "Main brain"),
-                                          (2, "fun", self.stats["fun"], "Fun brain")):
+                                          (2, "fun", self.stats["fun"], "Fun brain"),
+                                          (4, "discord", self.stats.get("discord", ""),
+                                           "Discord brain")):
             if not models:
                 continue
             sel: Any = discord.ui.Select(placeholder=f"{label}: {current or 'same as main'}"[:100],

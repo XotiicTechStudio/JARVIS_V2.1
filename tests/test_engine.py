@@ -225,11 +225,11 @@ async def test_bot_call_is_deleted_when_it_leaves(services):
     from jarvis.engine import CALL_PREF
 
     e, out = make(services)
-    cid = await services.chat.new_conversation()
+    cid = await services.discord_chat.new_conversation()
     e._bot_cid = cid
     await services.prefs.set(CALL_PREF, cid)
     await e._forget_bot_call()
-    assert all(c.id != cid for c in await services.chat.conversations())
+    assert all(c.id != cid for c in await services.discord_chat.conversations())
     assert await services.prefs.get(CALL_PREF, None) is None
     # a call left behind by a crash is deleted at the next start
     left = await services.chat.new_conversation()
@@ -278,7 +278,9 @@ async def test_discord_text_and_forget(services):
         calls.append((text, kw))
         yield ChatChunk(content="hi there")
 
-    services.chat.send = fake_send
+    dchat = services.discord_chat
+    assert dchat is not None and dchat is not services.chat  # the Discord brain
+    dchat.send = fake_send
     assert await e._bot_text(7, "S / #general", "Sam", "hello", False) == "hi there"
     text, kw = calls[-1]
     assert text == "Sam: hello" and kw["remember"] is False and "web_search" in kw["only_tools"]
@@ -288,10 +290,33 @@ async def test_discord_text_and_forget(services):
     # nobody controls the PC from Discord, the owner included: web search only
     assert "web_search" in kw["only_tools"] and "open_app" not in kw["only_tools"]
     cid = e._text_cids[7][0]
-    assert await services.prefs.get(TEXT_PREF, None) == [cid]
+    # kept in the Discord brain's own database: never in your chat list, nothing tracked
+    assert [c.id for c in await dchat.conversations()] == [cid]
+    assert not await services.chat.conversations()
+    assert await services.prefs.get(TEXT_PREF, None) is None
     said = await e._bot_text(7, "S / #general", "Me", "delete discord data", True)
     assert "deleted" in said and not e._text_cids
-    assert all(c.id != cid for c in await services.chat.conversations())
+    assert not await dchat.conversations()
+
+
+async def test_discord_brain_own_model_and_wiped_at_start(services):
+    from jarvis.core.chat import DISCORD_MODEL_PREF
+
+    e, out = make(services)
+    dchat, r = services.discord_chat, services.models
+    assert dchat is not None
+    r.installed = lambda name: name in ("main:8b", "discord:4b")  # type: ignore[method-assign]
+    r.model = "main:8b"
+    assert await dchat.brain() == "main:8b"           # no own model: the main brain
+    await services.prefs.set(DISCORD_MODEL_PREF, "discord:4b")
+    assert await dchat.brain() == "discord:4b" and await services.chat.brain() == "main:8b"
+    await services.prefs.set(DISCORD_MODEL_PREF, "gone:1b")  # not installed: main brain
+    assert await dchat.brain() == "main:8b"
+    left = await dchat.new_conversation()             # a chat left by a crash
+    mine = await services.chat.new_conversation()
+    await e._delete_leftover_call()
+    assert not await dchat.conversations()
+    assert [c.id for c in await services.chat.conversations()] == [mine] and left
 
 
 async def test_discord_friend_setting(services):
@@ -316,7 +341,7 @@ async def test_friend_reply_has_no_pc_tools(services):
         seen.append((text, kw))
         yield ChatChunk(content="Nice! What about you?")
 
-    services.chat.send = fake_send
+    services.discord_chat.send = fake_send
     said = await e._bot_friend(5, "S / #ai", "Friday", "hi jarvis", False)
     text, kw = seen[-1]
     assert said == "Nice! What about you?" and text == "Friday: hi jarvis"
@@ -376,7 +401,7 @@ async def test_people_in_a_discord_call_never_get_pc_tools(services):
         seen.append(kw)
         yield ChatChunk(content="ok")
 
-    services.chat.send = fake_send
+    services.discord_chat.send = fake_send
     _ = [c async for c in e._voice_command("Sam: open chrome", guest="Sam", bot_call=True)]
     _ = [c async for c in e._voice_command("open chrome", guest="someone in the call")]
     assert seen and all(kw["guest_tools"] is False for kw in seen)
