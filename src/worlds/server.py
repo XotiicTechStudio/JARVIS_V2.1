@@ -1,0 +1,521 @@
+"""The Worlds API + dashboard server. Runs only on this PC (127.0.0.1).
+
+Auth: one secret token, from $WORLDS_TOKEN or the file `api_token` in the Worlds data folder
+(made on first run). It is never written to logs. The browser signs in once through
+/open?key=<token> (sets an httponly SameSite=Strict cookie, then the URL drops the key); programs
+like JARVIS send `Authorization: Bearer <token>`. Cookie-signed requests that change things must
+also send the header `X-Worlds: 1` (blocks cross-site form posts). The Host header must be ours
+(blocks DNS-rebinding pages).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import csv
+import hmac
+import io
+import json
+import os
+import secrets
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from aiohttp import web
+
+from worlds import bots as botcfg
+from worlds.feed import ReplayFeed
+from worlds.store import data_dir
+from worlds.supervisor import Supervisor
+from worlds.trading import indicators as ind
+from worlds.trading.backtest import run as run_backtest
+from worlds.trading.metrics import summarize
+from worlds.trading.models import Trade, load_csv
+from worlds.trading.risk import PROFILES
+from worlds.trading.strategies import RULES
+
+COOKIE = "worlds_session"
+STATIC = Path(__file__).parent / "web"
+Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
+
+
+def load_token(folder: Path | None = None) -> str:
+    env = os.environ.get("WORLDS_TOKEN", "").strip()
+    if env:
+        if len(env) < 24:
+            raise ValueError("WORLDS_TOKEN must be at least 24 characters")
+        return env
+    folder = folder or data_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "api_token"
+    if path.is_file():
+        tok = path.read_text(encoding="utf-8").strip()
+        if len(tok) >= 24:
+            return tok
+    tok = secrets.token_urlsafe(32)
+    path.write_text(tok, encoding="utf-8")
+    with contextlib.suppress(OSError):
+        path.chmod(0o600)
+    return tok
+
+
+class BadRequest(Exception):
+    pass
+
+
+def _json_error(status: int, msg: str) -> web.Response:
+    return web.json_response({"error": msg}, status=status)
+
+
+def _trade_from_row(r: dict[str, Any]) -> Trade:
+    return Trade(
+        r["bot"],
+        r["symbol"],
+        r["direction"],
+        r["qty"],
+        r["entry_price"],
+        datetime.fromisoformat(r["entry_ts"]),
+        r["exit_price"],
+        datetime.fromisoformat(r["exit_ts"]),
+        r["fees"],
+        r["exit_reason"],
+        r["entry_reason"],
+        r["mode"],
+    )
+
+
+class WorldsServer:
+    def __init__(self, sup: Supervisor, token: str, host: str = "127.0.0.1", port: int = 0) -> None:
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            raise ValueError("the Worlds server only runs on this PC (127.0.0.1)")
+        self.sup, self.token, self.host, self.port = sup, token, host, port
+        self._runner: web.AppRunner | None = None
+
+    @property
+    def origin(self) -> str:
+        return f"http://{self.host}:{self.port}"
+
+    @property
+    def launch_url(self) -> str:
+        return f"{self.origin}/open?key={self.token}"
+
+    # --- security ---------------------------------------------------------------------------
+    def _own_host(self, request: web.Request) -> bool:
+        return request.host in (
+            f"{self.host}:{self.port}",
+            f"127.0.0.1:{self.port}",
+            f"localhost:{self.port}",
+        )
+
+    def _auth(self, request: web.Request) -> str:
+        """'bearer', 'cookie' or '' (not signed in)."""
+        h = request.headers.get("Authorization", "")
+        if h.startswith("Bearer ") and hmac.compare_digest(h[7:].strip(), self.token):
+            return "bearer"
+        c = request.cookies.get(COOKIE, "")
+        if c and hmac.compare_digest(c, self.token):
+            return "cookie"
+        return ""
+
+    @web.middleware
+    async def guard(self, request: web.Request, handler: Handler) -> web.StreamResponse:
+        if not self._own_host(request):
+            return _json_error(403, "wrong host")
+        path = request.path
+        if path in ("/open", "/api/health"):
+            return await handler(request)
+        how = self._auth(request)
+        if not how:
+            if path.startswith("/api/"):
+                return _json_error(401, "sign in: open the link `python -m worlds` printed")
+            return web.Response(
+                text="Open the Worlds from the link `python -m worlds` printed.", status=403
+            )
+        if (
+            request.method not in ("GET", "HEAD")
+            and how == "cookie"
+            and request.headers.get("X-Worlds") != "1"
+        ):
+            return _json_error(403, "missing X-Worlds header")
+        try:
+            return await handler(request)
+        except BadRequest as e:
+            return _json_error(400, str(e))
+        except ValueError as e:
+            return _json_error(400, str(e))
+        except KeyError as e:
+            return _json_error(404, str(e).strip("'\""))
+
+    async def _body(self, request: web.Request) -> dict[str, Any]:
+        if request.content_length and request.content_length > 256_000:
+            raise BadRequest("request too large")
+        try:
+            data = await request.json()
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise BadRequest("send JSON") from None
+        if not isinstance(data, dict):
+            raise BadRequest("send a JSON object")
+        return data
+
+    # --- pages ------------------------------------------------------------------------------
+    async def open_page(self, request: web.Request) -> web.StreamResponse:
+        if not hmac.compare_digest(request.query.get("key", ""), self.token):
+            raise web.HTTPForbidden(
+                text="That link is wrong or old. Use the one `python -m worlds` printed."
+            )
+        resp = web.HTTPFound("/")
+        resp.set_cookie(COOKIE, self.token, httponly=True, samesite="Strict", path="/")
+        raise resp
+
+    async def index(self, request: web.Request) -> web.StreamResponse:
+        return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+
+    async def static(self, request: web.Request) -> web.StreamResponse:
+        name = request.match_info["name"]
+        path = (STATIC / name).resolve()
+        if path.parent != STATIC.resolve() or not path.is_file():
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "no-store"})
+
+    # --- read -------------------------------------------------------------------------------
+    async def health(self, request: web.Request) -> web.Response:
+        return web.json_response({"ok": True, "service": "worlds", "trading": "paper"})
+
+    async def state(self, request: web.Request) -> web.Response:
+        return web.json_response(self.sup.state())
+
+    async def profiles(self, request: web.Request) -> web.Response:
+        return web.json_response({k: p.describe() for k, p in PROFILES.items()})
+
+    async def strategies(self, request: web.Request) -> web.Response:
+        return web.json_response(
+            {
+                "rules": {k: v[1] for k, v in RULES.items()},
+                "templates": botcfg.TEMPLATES,
+                "ranges": {
+                    **botcfg.RANGES,
+                    **{f"params.{k}": v for k, v in botcfg.PARAM_RANGES.items()},
+                },
+            }
+        )
+
+    def _since(self, period: str) -> str | None:
+        now = datetime.now(UTC)
+        if period == "today":
+            return self.sup.book.day.isoformat() if self.sup.book.day else now.date().isoformat()
+        days = {"week": 7, "month": 30}.get(period)
+        if days:
+            return (now - timedelta(days=days)).isoformat()
+        if period in ("all", ""):
+            return None
+        raise BadRequest("period must be today, week, month or all")
+
+    async def trades(self, request: web.Request) -> web.StreamResponse:
+        q = request.query
+        rows = self.sup.store.trades(
+            bot=q.get("bot") or None,
+            since=self._since(q.get("period", "all")),
+            limit=int(q.get("limit", "1000")) if q.get("limit", "").isdigit() else 1000,
+        )
+        if q.get("format") == "csv":
+            buf = io.StringIO()
+            if rows:
+                w = csv.DictWriter(buf, fieldnames=list(rows[0]))
+                w.writeheader()
+                w.writerows(rows)
+            return web.Response(
+                text=buf.getvalue(),
+                content_type="text/csv",
+                headers={"Content-Disposition": 'attachment; filename="trades.csv"'},
+            )
+        return web.json_response(rows)
+
+    async def performance(self, request: web.Request) -> web.Response:
+        q = request.query
+        rows = self.sup.store.trades(
+            bot=q.get("bot") or None, since=self._since(q.get("period", "all")), limit=10_000
+        )
+        trades = [_trade_from_row(r) for r in reversed(rows)]  # oldest first
+        start = self.sup.start_cash()
+        eq = start
+        curve: list[tuple[datetime, float]] = []
+        daily: dict[str, float] = {}
+        for t in trades:
+            eq += t.pnl
+            curve.append((t.exit_ts, round(eq, 2)))
+            d = t.exit_ts.date().isoformat()
+            daily[d] = round(daily.get(d, 0.0) + t.pnl, 2)
+        m = summarize(trades, curve)
+        by_bot: dict[str, float] = {}
+        for t in trades:
+            by_bot[t.bot] = round(by_bot.get(t.bot, 0.0) + t.pnl, 2)
+        return web.json_response(
+            {
+                "metrics": m,
+                "daily": daily,
+                "by_bot": by_bot,
+                "curve": [[t.isoformat(), v] for t, v in curve[-2000:]],
+                "unrealized": round(self.sup.book.unrealized(), 2),
+                "note": "Paper trading. Realized P/L only counts closed trades.",
+            }
+        )
+
+    async def events(self, request: web.Request) -> web.Response:
+        q = request.query
+        after = int(q["after"]) if q.get("after", "").isdigit() else 0
+        return web.json_response(
+            self.sup.store.events(bot=q.get("bot") or None, after=after, limit=300)
+        )
+
+    async def stream(self, request: web.Request) -> web.StreamResponse:
+        resp = web.StreamResponse(
+            headers={"Content-Type": "text/event-stream", "Cache-Control": "no-store"}
+        )
+        await resp.prepare(request)
+        q = self.sup.subscribe()
+        try:
+            while True:
+                try:
+                    e = await asyncio.wait_for(q.get(), 15)
+                    await resp.write(f"data: {json.dumps(e)}\n\n".encode())
+                except TimeoutError:
+                    await resp.write(b": ping\n\n")
+        except (ConnectionResetError, asyncio.CancelledError):
+            pass
+        finally:
+            self.sup.unsubscribe(q)
+        return resp
+
+    async def chart(self, request: web.Request) -> web.Response:
+        r = self.sup.runners.get(request.match_info["bot"])
+        if r is None:
+            raise KeyError("no such bot")
+        lim = request.query.get("limit", "240")
+        n = max(10, min(int(lim), 600)) if lim.isdigit() else 240
+        return web.json_response(
+            _chart_payload(list(r.history), self.sup.store.trades(bot=r.cfg.id, limit=200), n)
+        )
+
+    # --- write ------------------------------------------------------------------------------
+    async def create_bot(self, request: web.Request) -> web.Response:
+        return web.json_response(self.sup.create_bot(await self._body(request)), status=201)
+
+    async def update_bot(self, request: web.Request) -> web.Response:
+        return web.json_response(
+            self.sup.update_bot(request.match_info["bot"], await self._body(request))
+        )
+
+    async def delete_bot(self, request: web.Request) -> web.Response:
+        self.sup.delete_bot(request.match_info["bot"])
+        return web.json_response({"deleted": True})
+
+    async def control(self, request: web.Request) -> web.Response:
+        bot, action = request.match_info["bot"], request.match_info["action"]
+        s = self.sup
+        acts: dict[str, Callable[[], dict[str, Any]]] = {
+            "start": lambda: s.start(bot),
+            "stop": lambda: s.stop(bot),
+            "pause": lambda: s.pause(bot, True),
+            "resume": lambda: s.pause(bot, False),
+            "kill": lambda: s.kill_bot(bot, True),
+            "unkill": lambda: s.kill_bot(bot, False),
+        }
+        if action not in acts:
+            raise BadRequest("unknown action")
+        return web.json_response(acts[action]())
+
+    async def kill(self, request: web.Request) -> web.Response:
+        on = (await self._body(request)).get("on")
+        if not isinstance(on, bool):
+            raise BadRequest("'on' must be true or false")
+        self.sup.kill_all(on)
+        return web.json_response(self.sup.state())
+
+    async def resume(self, request: web.Request) -> web.Response:
+        self.sup.resume()
+        return web.json_response(self.sup.state())
+
+    async def account(self, request: web.Request) -> web.Response:
+        amount = (await self._body(request)).get("start_cash")
+        if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+            raise BadRequest("start_cash must be a number")
+        self.sup.set_start_cash(float(amount))
+        return web.json_response(self.sup.state())
+
+    async def feed(self, request: web.Request) -> web.Response:
+        """Load recorded bars (CSV files on this PC) as a replay feed."""
+        d = await self._body(request)
+        files, speed = d.get("files"), d.get("speed", 60)
+        if not isinstance(files, dict) or not files or len(files) > 20:
+            raise BadRequest("files must map up to 20 symbols to CSV paths")
+        if (
+            isinstance(speed, bool)
+            or not isinstance(speed, (int, float))
+            or not 0 <= speed <= 100_000
+        ):
+            raise BadRequest("speed must be 0-100000")
+        if any(r.running for r in self.sup.runners.values()):
+            raise BadRequest("stop every bot before changing the data feed")
+        paths: dict[str, Path] = {}
+        for sym, p in files.items():
+            if not isinstance(sym, str) or not botcfg.SYMBOL.fullmatch(sym.upper()):
+                raise BadRequest(f"bad symbol {sym!r}")
+            path = Path(str(p)).expanduser()
+            if path.suffix.lower() != ".csv" or not path.is_file():
+                raise BadRequest(f"{path} is not a CSV file")
+            paths[sym.upper()] = path
+        self.sup.feed = await asyncio.to_thread(ReplayFeed, paths, float(speed))
+        self.sup.note("*", "info", f"replay feed loaded: {self.sup.feed.info.source} at {speed:g}x")
+        return web.json_response(self.sup.state())
+
+    async def backtest(self, request: web.Request) -> web.Response:
+        d = await self._body(request)
+        path = Path(str(d.get("csv", ""))).expanduser()
+        if path.suffix.lower() != ".csv" or not path.is_file():
+            raise BadRequest("csv must be a CSV file on this PC")
+        bot = d.get("bot")
+        if isinstance(bot, str):
+            cfg = self.sup.runners[bot].cfg
+        else:
+            cfg = botcfg.from_dict(bot or {"name": "backtest", "symbol": "QQQ"})
+        cash = d.get("start_cash", 10_000)
+        if (
+            isinstance(cash, bool)
+            or not isinstance(cash, (int, float))
+            or not 100 <= cash <= 10_000_000
+        ):
+            raise BadRequest("start_cash must be 100-10,000,000")
+
+        def work() -> dict[str, Any]:
+            bars = load_csv(path)
+            res = run_backtest(
+                bars,
+                cfg.strategy,
+                symbol=cfg.symbol,
+                bot=cfg.id,
+                profile=PROFILES[cfg.profile],
+                start_cash=float(cash),
+                allow_short=cfg.strategy.allow_short,
+            )
+            step = max(1, len(res.curve) // 1500)
+            return {
+                "metrics": res.metrics,
+                "notes": res.notes,
+                "profile": res.profile.describe(),
+                "trades": [
+                    {
+                        "direction": t.direction,
+                        "qty": t.qty,
+                        "entry_price": t.entry_price,
+                        "entry_ts": t.entry_ts.isoformat(),
+                        "exit_price": t.exit_price,
+                        "exit_ts": t.exit_ts.isoformat(),
+                        "pnl": round(t.pnl, 2),
+                        "fees": t.fees,
+                        "exit_reason": t.exit_reason,
+                        "entry_reason": t.entry_reason,
+                    }
+                    for t in res.trades
+                ],
+                "events": [e.as_dict() for e in res.events[-400:]],
+                "curve": [[t.isoformat(), v] for t, v in res.curve[::step]],
+                "bars": len(bars),
+                "from": bars[0].ts.isoformat(),
+                "to": bars[-1].ts.isoformat(),
+                "mode": "backtest",
+            }
+
+        return web.json_response(await asyncio.to_thread(work))
+
+    # --- app --------------------------------------------------------------------------------
+    def app(self) -> web.Application:
+        app = web.Application(middlewares=[self.guard], client_max_size=512_000)
+        g, p = app.router.add_get, app.router.add_post
+        g("/open", self.open_page)
+        g("/", self.index)
+        g("/static/{name}", self.static)
+        g("/api/health", self.health)
+        g("/api/state", self.state)
+        g("/api/profiles", self.profiles)
+        g("/api/strategies", self.strategies)
+        g("/api/trades", self.trades)
+        g("/api/performance", self.performance)
+        g("/api/events", self.events)
+        g("/api/stream", self.stream)
+        g("/api/bots/{bot}/chart", self.chart)
+        p("/api/bots", self.create_bot)
+        app.router.add_put("/api/bots/{bot}", self.update_bot)
+        app.router.add_delete("/api/bots/{bot}", self.delete_bot)
+        p("/api/bots/{bot}/{action}", self.control)
+        p("/api/kill", self.kill)
+        p("/api/resume", self.resume)
+        p("/api/account", self.account)
+        p("/api/feed", self.feed)
+        p("/api/backtest", self.backtest)
+        return app
+
+    async def start(self) -> None:
+        self._runner = web.AppRunner(self.app(), access_log=None)
+        await self._runner.setup()
+        site = web.TCPSite(self._runner, self.host, self.port)
+        await site.start()
+        if self.port == 0:
+            sock = site._server.sockets[0]  # type: ignore[union-attr]
+            self.port = sock.getsockname()[1]
+
+    async def stop(self) -> None:
+        await self.sup.shutdown()
+        if self._runner:
+            await self._runner.cleanup()
+
+
+def _chart_payload(bars: list[Any], trades: list[dict[str, Any]], n: int = 240) -> dict[str, Any]:
+    """Indicators are computed on the bot's whole history (what it saw), then the last n shown."""
+    if not bars:
+        return {
+            "bars": [],
+            "ema9": [],
+            "ema21": [],
+            "ema50": [],
+            "vwap": [],
+            "rsi": [],
+            "markers": [],
+        }
+    closes = [b.close for b in bars]
+    cut = max(0, len(bars) - n)
+    t0 = bars[cut].ts.isoformat()
+    markers = []
+    for t in trades:
+        if t["entry_ts"] >= t0:
+            markers.append(
+                {
+                    "ts": t["entry_ts"],
+                    "price": t["entry_price"],
+                    "kind": "entry",
+                    "text": f"{t['direction']} {t['qty']}: {t['entry_reason']}",
+                }
+            )
+        if t["exit_ts"] >= t0:
+            markers.append(
+                {
+                    "ts": t["exit_ts"],
+                    "price": t["exit_price"],
+                    "kind": "exit",
+                    "text": f"{t['exit_reason']} {t['pnl']:+.2f}",
+                }
+            )
+
+    def r(xs: list[float | None]) -> list[float | None]:
+        return [None if x is None else round(x, 4) for x in xs[cut:]]
+
+    return {
+        "bars": [[b.ts.isoformat(), b.open, b.high, b.low, b.close, b.volume] for b in bars[cut:]],
+        "ema9": r(ind.ema(closes, 9)),
+        "ema21": r(ind.ema(closes, 21)),
+        "ema50": r(ind.ema(closes, 50)),
+        "vwap": r(ind.vwap(bars)),
+        "rsi": r(ind.rsi(closes, 14)),
+        "markers": markers,
+    }

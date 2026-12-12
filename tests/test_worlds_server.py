@@ -1,0 +1,133 @@
+"""Worlds API server: sign-in rules, host check, bot API, replay, trades, performance, backtest."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import aiohttp
+import pytest
+
+from test_trading import synth
+from test_worlds import write_csv
+from worlds.server import WorldsServer, load_token
+from worlds.store import Store
+from worlds.supervisor import Supervisor
+
+TOKEN = "t" * 40
+
+
+@pytest.fixture
+async def srv(tmp_path: Path):
+    s = WorldsServer(Supervisor(Store(tmp_path / "w.db")), TOKEN)
+    await s.start()
+    yield s
+    await s.stop()
+
+
+def auth() -> dict[str, str]:
+    return {"Authorization": f"Bearer {TOKEN}"}
+
+
+async def test_token_file_is_made_once(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("WORLDS_TOKEN", raising=False)
+    a = load_token(tmp_path)
+    assert len(a) >= 24 and load_token(tmp_path) == a
+    monkeypatch.setenv("WORLDS_TOKEN", "short")
+    with pytest.raises(ValueError):
+        load_token(tmp_path)
+
+
+async def test_sign_in_rules(srv: WorldsServer):
+    async with aiohttp.ClientSession() as s:
+        r = await s.get(srv.origin + "/api/health")
+        assert r.status == 200 and (await r.json())["trading"] == "paper"
+        assert (await s.get(srv.origin + "/api/state")).status == 401
+        assert (await s.get(srv.origin + "/")).status == 403
+        r = await s.get(srv.origin + "/api/state", headers={**auth(), "Host": "evil.example:80"})
+        assert r.status == 403  # DNS-rebinding page
+        assert (
+            await s.get(srv.origin + "/api/state", headers={"Authorization": "Bearer nope"})
+        ).status == 401
+        assert (await s.get(srv.origin + "/api/state", headers=auth())).status == 200
+        assert (await s.get(srv.origin + "/open?key=wrong")).status == 403
+
+    jar = aiohttp.CookieJar(unsafe=True)
+    async with aiohttp.ClientSession(cookie_jar=jar) as s:
+        r = await s.get(srv.launch_url)
+        assert r.status == 200 and str(r.url).endswith("/")  # redirected, key gone from the URL
+        assert (await s.get(srv.origin + "/api/state")).status == 200
+        # cookie + change without the X-Worlds header: refused (cross-site form posts)
+        assert (await s.post(srv.origin + "/api/kill", json={"on": True})).status == 403
+        r = await s.post(srv.origin + "/api/kill", json={"on": False}, headers={"X-Worlds": "1"})
+        assert r.status == 200
+
+
+async def test_bot_api_replay_trades_and_performance(srv: WorldsServer, tmp_path: Path):
+    csv_path = write_csv(tmp_path / "qqq.csv", synth(3, seed=11))
+    body = {
+        "name": "QQQ",
+        "symbol": "QQQ",
+        "auto_trade": True,
+        "profile": "medium",
+        "strategy": {"kind": "ema_crossover", "trend_filter": False, "chop_filter": False},
+    }
+    async with aiohttp.ClientSession(headers=auth()) as s:
+        o = srv.origin
+        r = await s.post(o + "/api/bots", json={**body, "symbol": "bad symbol"})
+        assert r.status == 400 and "ticker" in (await r.json())["error"]
+        r = await s.post(o + "/api/bots", json=body)
+        assert r.status == 201 and (await r.json())["status"] == "stopped"
+        r = await s.post(o + "/api/bots/qqq/start")
+        assert r.status == 400 and "feed" in (await r.json())["error"]
+        r = await s.post(o + "/api/feed", json={"files": {"QQQ": str(tmp_path / "nope.csv")}})
+        assert r.status == 400
+        r = await s.post(o + "/api/feed", json={"files": {"QQQ": str(csv_path)}, "speed": 0})
+        assert r.status == 200 and (await r.json())["feed"]["mode"] == "paper-replay"
+        assert (await s.post(o + "/api/bots/qqq/start")).status == 200
+        task = srv.sup.runners["qqq"].task
+        assert task is not None
+        await asyncio.wait_for(task, 60)
+        trades = await (await s.get(o + "/api/trades?bot=qqq")).json()
+        assert trades and all(t["mode"] == "paper" for t in trades)
+        csv_text = await (await s.get(o + "/api/trades?format=csv")).text()
+        assert csv_text.splitlines()[0].startswith("id,bot,symbol")
+        assert len(csv_text.splitlines()) == len(trades) + 1
+        perf = await (await s.get(o + "/api/performance?period=all")).json()
+        assert perf["metrics"]["trades"] == len(trades)
+        assert perf["metrics"]["net_pnl"] == pytest.approx(sum(t["pnl"] for t in trades), abs=0.05)
+        assert (await s.get(o + "/api/performance?period=year")).status == 400
+        chart = await (await s.get(o + "/api/bots/qqq/chart?limit=120")).json()
+        assert len(chart["bars"]) == 120 and len(chart["ema50"]) == 120
+        assert (await s.post(o + "/api/bots/qqq/explode")).status == 400
+        assert (await s.post(o + "/api/bots/ghost/start")).status == 404
+        st = await (await s.post(o + "/api/kill", json={"on": True})).json()
+        assert st["global_kill"] is True and st["live_trading"] is False
+        r = await s.request("DELETE", o + "/api/bots/qqq")
+        assert r.status == 200
+
+
+async def test_backtest_endpoint(srv: WorldsServer, tmp_path: Path):
+    csv_path = write_csv(tmp_path / "qqq.csv", synth(3, seed=11))
+    bot = {
+        "name": "BT",
+        "symbol": "QQQ",
+        "profile": "medium",
+        "strategy": {"kind": "ema_crossover", "trend_filter": False, "chop_filter": False},
+    }
+    async with aiohttp.ClientSession(headers=auth()) as s:
+        r = await s.post(srv.origin + "/api/backtest", json={"csv": str(csv_path), "bot": bot})
+        assert r.status == 200
+        res = await r.json()
+        assert res["mode"] == "backtest" and res["metrics"]["trades"] == len(res["trades"])
+        assert res["bars"] == 390 * 3 and res["notes"]
+        r = await s.post(
+            srv.origin + "/api/backtest", json={"csv": "C:/Windows/win.ini", "bot": bot}
+        )
+        assert r.status == 400
+
+
+async def test_static_files_stay_in_their_folder(srv: WorldsServer):
+    async with aiohttp.ClientSession(headers=auth()) as s:
+        assert (await s.get(srv.origin + "/static/..%2Fserver.py")).status == 404
+        assert (await s.get(srv.origin + "/static/nope.js")).status == 404

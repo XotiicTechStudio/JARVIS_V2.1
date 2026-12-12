@@ -10,8 +10,8 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from test_trading import synth
 
+from test_trading import synth
 from worlds import bots
 from worlds.feed import FeedInfo, ReplayFeed, resample
 from worlds.store import Store
