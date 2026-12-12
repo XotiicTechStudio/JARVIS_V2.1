@@ -14,6 +14,12 @@ from worlds.store import Store
 KID, SEC = "PKTESTKEY1234567890", "s" * 40
 
 
+@pytest.fixture(autouse=True)
+def _live_unlocked(monkeypatch):
+    """These tests check the live rules themselves, so live is unlocked for them only."""
+    monkeypatch.setenv("WORLDS_ALLOW_LIVE", "1")
+
+
 class FakeAlpaca:
     def __init__(self) -> None:
         self.cash = 5000.0
@@ -188,3 +194,19 @@ def test_mode_rules(tmp_path: Path):
     desk.keys.save("live", KID, SEC)
     with pytest.raises(ValueError, match="close the open"):
         desk.set_mode("live")
+
+
+def test_real_money_is_locked_unless_unlocked_on_this_pc(tmp_path: Path, monkeypatch):
+    from worlds import live
+
+    monkeypatch.delenv(live.LIVE_SWITCH, raising=False)
+    st = Store(tmp_path / "w.db")
+    desk = BrokerDesk(st, tmp_path, lambda *a: None)
+    desk.keys.save("live", KID, SEC)
+    with pytest.raises(ValueError, match="locked"):
+        desk.set_mode("live")
+    st.set("broker_mode", "live")                      # an old saved live mode
+    assert BrokerDesk(st, tmp_path, lambda *a: None).mode == "off"
+    monkeypatch.setenv(live.LIVE_SWITCH, "1")
+    desk.set_mode("live")
+    assert desk.mode == "live"

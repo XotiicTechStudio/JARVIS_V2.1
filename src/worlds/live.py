@@ -39,6 +39,15 @@ from worlds.trading.engine import Book
 from worlds.trading.models import Fill, Side
 
 MODES = ("off", "alpaca-paper", "live")
+LIVE_SWITCH = "WORLDS_ALLOW_LIVE"
+LIVE_LOCKED = (f"Real-money trading is locked in this build. To unlock it on this PC only, set the "
+               f"environment variable {LIVE_SWITCH}=1 and restart the Worlds. Paper and "
+               "simulated trading work without it.")
+
+
+def live_allowed() -> bool:
+    """Real money is off unless the owner unlocked it on this PC (never by default)."""
+    return os.environ.get(LIVE_SWITCH) == "1"
 LABEL = {"off": "simulated", "alpaca-paper": "Alpaca paper", "live": "LIVE (real money)"}
 PHRASE = "REAL MONEY"
 KEY_ID = re.compile(r"[A-Z0-9]{16,40}")
@@ -226,6 +235,8 @@ class BrokerDesk:
         self.keys = KeyStore(folder)
         self.note = note
         self.mode: str = store.get("broker_mode", "off")
+        if self.mode == "live" and not live_allowed():
+            self.mode = "off"  # locked build: a saved live mode falls back to simulated
         if self.mode not in MODES:
             self.mode = "off"
         self.arm_state: dict[str, Any] | None = store.get("live_arm")
@@ -297,6 +308,8 @@ class BrokerDesk:
             )
         if mode != "off" and self.keys.get(mode) is None:
             raise ValueError(f"save your {LABEL[mode]} keys first")
+        if mode == "live" and not live_allowed():
+            raise ValueError(LIVE_LOCKED)
         self.mode = mode
         self.store.set("broker_mode", mode)
         if mode != "live":
@@ -304,6 +317,8 @@ class BrokerDesk:
         self.note("*", "broker", f"broker mode: {LABEL[mode]}")
 
     async def arm(self, phrase: Any, max_order: Any, max_capital: Any, max_daily_loss: Any) -> None:
+        if not live_allowed():
+            raise ValueError(LIVE_LOCKED)
         if self.mode != "live":
             raise ValueError("switch the mode to live first")
         if phrase != PHRASE:

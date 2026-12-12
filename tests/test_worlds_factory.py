@@ -187,3 +187,23 @@ async def test_factory_api(tmp_path: Path) -> None:
             assert r.status == 401
     finally:
         await srv.stop()
+
+
+async def test_agent_hq_is_its_own_page_not_on_the_stock_page(tmp_path: Path) -> None:
+    st = Store(tmp_path / "w.db")
+    srv = WorldsServer(Supervisor(st), TOKEN)
+    await srv.start()
+    try:
+        o = srv.origin
+        async with aiohttp.ClientSession() as s:
+            r = await s.get(f"{o}/open?key={TOKEN}&to=agents", allow_redirects=False)
+            assert r.status == 302 and r.headers["Location"] == "/agents"
+            r = await s.get(f"{o}/open?key={TOKEN}&to=https://evil.example", allow_redirects=False)
+            assert r.headers["Location"] == "/"                 # only our own pages
+            hq = await (await s.get(f"{o}/agents", headers=H)).text()
+            assert "AGENT HQ" in hq and "factory.js" in hq
+            stock = await (await s.get(f"{o}/", headers=H)).text()
+            assert "factory" not in stock.lower() and "Agent HQ" not in stock
+            assert (await s.get(f"{o}/agents")).status in (401, 403)   # needs sign-in
+    finally:
+        await srv.stop()

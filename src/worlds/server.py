@@ -205,9 +205,14 @@ class WorldsServer:
             raise web.HTTPForbidden(
                 text="That link is wrong or old. Use the one `python -m worlds` printed."
             )
-        resp = web.HTTPFound("/")
+        to = "/agents" if request.query.get("to") == "agents" else "/"   # only our own pages
+        resp = web.HTTPFound(to)
         resp.set_cookie(COOKIE, self.token, httponly=True, samesite="Strict", path="/")
         raise resp
+
+    async def agents_page(self, request: web.Request) -> web.StreamResponse:
+        """Agent HQ: the builders' warehouse (project factory), apart from the trading city."""
+        return web.FileResponse(STATIC / "agents.html", headers={"Cache-Control": "no-store"})
 
     async def index(self, request: web.Request) -> web.StreamResponse:
         return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
@@ -802,6 +807,7 @@ class WorldsServer:
         g, p = app.router.add_get, app.router.add_post
         g("/open", self.open_page)
         g("/", self.index)
+        g("/agents", self.agents_page)
         g("/static/{name:.+}", self.static)
         g("/api/health", self.health)
         g("/api/state", self.state)
