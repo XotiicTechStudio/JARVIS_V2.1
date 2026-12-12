@@ -144,3 +144,29 @@ def test_mac_dock_beams_out_and_in_when_he_moves_pc(qtbot) -> None:
     transfer.play_arrive(dock, "Main PC")
     qtbot.waitUntil(dock.isVisible, timeout=3000)
     assert "Main PC" in dock.status.text()
+
+
+def test_mac_live_stream_plays_a_search_like_windows(qtbot) -> None:
+    """The Mac Live window shows the same scenes: typed search, results page, captions, done."""
+    import os
+
+    from jarvis.qtapp.livepop import LivePopup, parse_results
+
+    live = LivePopup()
+    qtbot.addWidget(live)
+    live.on_event("chat.tool", {"tool": "web_search", "state": "running",
+                                "args": {"query": "best 3d printer"}})
+    assert live.isVisible() and live.stage.kind == "search"
+    assert live.url.text().startswith("https://html.duckduckgo.com/html/?q=best+3d+printer")
+    text = "1. Result one\n   https://example.com/a\n   Snippet one.\n"
+    assert parse_results(text) == [("Result one", "https://example.com/a", "Snippet one.")]
+    live.on_event("chat.tool", {"tool": "web_search", "state": "done", "result": text})
+    assert live.stage.kind == "results" and live.stage.results
+    live.on_event("chat.chunk", {"text": "Here is what I found."})
+    assert live.caption.isVisible() and "found" in live.caption.text()
+    live.stage.t0 -= 2  # cards fully faded in
+    out = os.environ.get("JARVIS_QT_SNAP")
+    if out:
+        live.grab().save(os.path.join(out, "mac_live_results.png"))
+    live.on_event("chat.done", {})
+    assert live.now.text() == "Done"

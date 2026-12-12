@@ -495,3 +495,12 @@
   bot-config cases = 59 passed. Checked in the browser on a synthetic replay (city, cards, chart,
   trades, performance, kill switch, backtest); fixed a city crash when its tab was hidden and showed
   market times in New York time.
+
+## 2026-12-11: Live view as a live stream (Windows, Mac, web)
+- Engine: web searches now get a real screenshot of the results page (headless Edge/Chrome), as well as pages he reads or opens. `live.shot` carries `kind` (search/page). Test added.
+- Windows exe: the Live pop-up was rebuilt as a small stream: LIVE tag, REC clock, browser address bar, 16:9 screen with scenes (search typed into a search page, white results page, real page screenshots scrolling like video with a reading cursor, other tools), captions of what he says, and the latest steps. Checked with `--snapshot` (live-search.png, live-results.png).
+- Mac app: the same stream, painted with QPainter (qtapp/livepop.py). Test added.
+- Web: the Live tab opens by itself when he starts working (a checkbox turns this off; never in the dock). Added a facecam of his hologram, live subtitles, a LIVE tag, and a white search/results page that looks like a real browser. Checked in the browser with sample events.
+- Where no browser exists for screenshots, the stream shows the lifelike search and results pages built from his real results (the user's choice, 2026-12-11).
+- Not yet tried during a real voice session on the installed exe; the exe needs rebuilding and installing.
+- The user decided: after this, JARVIS code and features first, UI later.

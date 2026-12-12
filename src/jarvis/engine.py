@@ -315,22 +315,36 @@ class Engine:
         self.emit({"event": name, "data": to_json(data)})
 
     def _live_shot(self, extra: dict[str, Any]) -> None:
-        """Live view: a real screenshot of the page he's reading or opening (headless Edge /
-        Chrome already on this PC), sent as a `live.shot` event."""
-        if extra.get("state") != "running" or extra.get("tool") not in (
-                "read_webpage", "open_website"):
+        """Live view: a real screenshot of what he's looking at (headless Edge / Chrome already on
+        this PC), sent as a `live.shot` event: the results page when he searches the web, the
+        page itself when he reads or opens one."""
+        if extra.get("state") != "running":
             return
-        url = str((extra.get("args") or {}).get("url") or "")
-        if not url:
+        tool, args = extra.get("tool"), extra.get("args") or {}
+        if tool == "web_search":
+            from urllib.parse import quote_plus
+
+            from jarvis.tools.web import SEARCH_URL
+
+            query = str(args.get("query") or "").strip()[:300]
+            if not query:
+                return
+            url, kind, height = f"{SEARCH_URL}?q={quote_plus(query)}", "search", 1800
+        elif tool in ("read_webpage", "open_website"):
+            url, kind, height = str(args.get("url") or ""), "page", 2600
+            if not url:
+                return
+        else:
             return
 
         async def go() -> None:
             from jarvis.tools.pageshot import shot
 
             # a tall picture of the page, so the live view can scroll through it like video
-            img = await shot(url if "://" in url else "https://" + url, height=2600)
+            img = await shot(url if "://" in url else "https://" + url, height=height)
             if img:
-                self.event("live.shot", {"url": url, "image": img})
+                self.event("live.shot", {"url": url, "image": img, "kind": kind,
+                                         "tool": str(tool)})
 
         self.spawn(go())
 

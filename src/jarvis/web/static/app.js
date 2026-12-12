@@ -186,6 +186,9 @@ function frame(now) {
     if (view === "face" && PF.img) drawPhotoAvatar(cv, size, R, online, dt);
     else if (view === "face") drawAvatar(cv, size, R, online, dt);
     else drawReactor(cv, size, false);
+  } else if (page === "live") {  // his face as the stream's facecam, talking with his real voice
+    const cam = $("lv-cam");
+    if (PF.img) drawPhotoAvatar(cam, 150, R, online, dt); else drawAvatar(cam, 150, R, online, dt);
   }
   drawReactor($("brand-reactor"), 28, true);
   requestAnimationFrame(frame);
@@ -832,13 +835,15 @@ function videoNode(src, url) {
   return box;
 }
 
+const SEARCH_AT = "https://html.duckduckgo.com/html/?q=";  // where his searches really go
 function showSearching(q) {
   const box = el("div", "searching");
+  box.appendChild(el("div", "webmark", "Search"));
   const bar = el("div", "searchbox"); const typed = el("span", "typed", ""); bar.append(el("i", "", "⌕"), typed, el("b", "caret"));
   box.appendChild(bar);
   const scan = el("div", "scanbar"); scan.appendChild(el("i")); box.appendChild(scan);
   box.appendChild(el("p", "muted", "Asking the web…"));
-  liveScreen(box, "search: " + q, true, "Searching: " + q);
+  liveScreen(box, SEARCH_AT + encodeURIComponent(q), true, "Searching: " + q);
   // type the query in, letter by letter (on the live copy)
   const live = $("lv-screen").querySelector(".typed");
   if (live) { let i = 0; const t = setInterval(() => { live.textContent = q.slice(0, ++i); if (i >= q.length) clearInterval(t); }, 35); }
@@ -846,7 +851,8 @@ function showSearching(q) {
 
 function showResults(q, text) {
   const box = el("div", "results");
-  box.appendChild(el("div", "q", "Results for “" + q + "”"));
+  box.appendChild(el("div", "q", "⌕  " + q));
+  box.appendChild(el("div", "tabs", "All News Images Videos"));
   const items = [];
   const re = /^\s*(\d+)\.\s+(.+)\n\s+(\S+)\n\s+(.*)$/gm;
   let m;
@@ -859,7 +865,7 @@ function showResults(q, text) {
     if (it.snip) c.appendChild(el("div", "s", it.snip));
     box.appendChild(c);
   });
-  liveScreen(box, "search: " + q, false, "Results: " + q);
+  liveScreen(box, SEARCH_AT + encodeURIComponent(q), false, "Results: " + q);
 }
 
 function showReading(url, text, busy) {
@@ -890,10 +896,30 @@ function showOther(d) {
   liveScreen(box, "tool: " + d.tool, d.state === "running", liveWord(d.tool));
 }
 
+// The Live page opens by itself when he starts working (unless switched off; never in the dock)
+const AUTOJUMP_KEY = "jarvis.liveAutojump";
+$("lv-autojump").checked = localStorage.getItem(AUTOJUMP_KEY) !== "0";
+$("lv-autojump").addEventListener("change", (e) => localStorage.setItem(AUTOJUMP_KEY, e.target.checked ? "1" : "0"));
+function liveOnAir(on) { $("lv-onair").classList.toggle("hidden", !on); }
+
+// live captions: what he says, as he says it
+let subsText = "", subsTimer = 0;
+function liveSubs(chunk) {
+  subsText = (subsText + chunk).replace(/\s+/g, " ");
+  const s = subsText.trim();
+  $("lv-subs").textContent = s.length > 140 ? "…" + s.slice(-140) : s;
+  $("lv-subs").classList.toggle("hidden", !s);
+  clearTimeout(subsTimer);
+}
+for (const ev of ["chat.chunk", "voice.chunk"]) on(ev, (d) => { if (d && d.text) liveSubs(String(d.text)); });
+
 function onLiveTool(d) {
   if (!d || !d.tool) return;
   const a = d.args || {};
+  if (d.state === "running" && !DOCK && page !== "live" && $("lv-autojump").checked) show("live");
   if (d.state === "running") {
+    liveOnAir(true);
+    if (!recTimer) { subsText = ""; $("lv-subs").classList.add("hidden"); }
     LIVE.tools++; $("ls-tools").textContent = LIVE.tools;
     $("ls-now").textContent = liveWord(d.tool);
     $("badge-live").classList.remove("hidden");
@@ -914,6 +940,8 @@ on("chat.tool", onLiveTool);
 on("voice.tool", onLiveTool);
 for (const ev of ["chat.done", "chat.error", "voice.done"]) on(ev, () => {
   $("ls-now").textContent = "Idle"; $("badge-live").classList.add("hidden");
+  liveOnAir(false);
+  subsTimer = setTimeout(() => { subsText = ""; $("lv-subs").classList.add("hidden"); }, 6000);
   setTimeout(stopRec, 4000); $("lv-caption").textContent = "Done";
 });
 
@@ -951,7 +979,8 @@ $("live-form").addEventListener("submit", async (e) => {
 on("live.shot", (d) => {
   if (!d || typeof d.image !== "string" || !d.image.startsWith("data:image/png;base64,")) return;
   const holder = el("div"); holder.dataset.video = d.image;
-  liveScreen(holder, d.url || "", false, "On " + (d.url || "the page"), d.image);
+  const label = d.kind === "search" ? "Looking at the search results" : "On " + (d.url || "the page");
+  liveScreen(holder, d.url || "", false, label, d.image);
 });
 
 

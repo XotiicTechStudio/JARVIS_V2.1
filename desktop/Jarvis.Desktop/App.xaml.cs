@@ -154,6 +154,11 @@ public partial class App : Application
         dock.HoldTransfer(0.9, 0.55, 0.6);  // unfolding on arrival
         await Task.Delay(200);
         Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-transfer-unfold");
+        await Views.LivePopup.SnapshotScenes((root, name) =>
+        {
+            root.Measure(new Size(root.ActualWidth, double.PositiveInfinity));
+            Snapshot.Save(root, root.ActualWidth, root.DesiredSize.Height, name);
+        });
         dock.HoldTransfer(null);
         await Task.Delay(3200);
         Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-face");

@@ -642,6 +642,27 @@ async def test_jarvis_arrives_and_leaves_on_request_from_a_linked_pc(services, t
     assert (await e.link_status({}))["away"]["to"] == "Main PC"
 
 
+async def test_live_view_screenshots_searches_and_pages(services, monkeypatch):
+    """Live view: a web search shows the real results page, reading shows the real page."""
+    e, out = make(services)
+    asked = []
+
+    async def fake_shot(url, width=1280, height=800):
+        asked.append((url, height))
+        return "data:image/png;base64,AAAA"
+
+    monkeypatch.setattr("jarvis.tools.pageshot.shot", fake_shot)
+    e._live_shot({"tool": "web_search", "state": "running", "args": {"query": "rtx 5070 price"}})
+    e._live_shot({"tool": "read_webpage", "state": "running", "args": {"url": "example.com"}})
+    e._live_shot({"tool": "web_search", "state": "done", "args": {"query": "x"}})  # no shot
+    e._live_shot({"tool": "get_time", "state": "running", "args": {}})              # no shot
+    await asyncio.gather(*e._tasks)
+    assert asked[0][0].startswith("https://html.duckduckgo.com/html/?q=rtx+5070+price")
+    assert asked[1][0] == "https://example.com" and len(asked) == 2
+    shots = [m["data"] for m in lines(out) if m.get("event") == "live.shot"]
+    assert [s["kind"] for s in shots] == ["search", "page"]
+
+
 async def test_mode_switch_by_voice_or_chat_updates_every_window(services):
     """Good/Bad mode changed any way (here: as if said by voice) is announced at once."""
     from jarvis.core.actors import USER

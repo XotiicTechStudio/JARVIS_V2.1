@@ -202,7 +202,8 @@
 
   <!-- LIVE: what JARVIS is doing right now (real tool steps, nothing staged) -->
   <section id="page-live" class="page">
-    <div class="page-head"><h2>Live</h2><p class="muted">Watch JARVIS work: every search, every page he reads and every tool he uses, as it happens.</p></div>
+    <div class="page-head"><h2>Live</h2><p class="muted">Watch JARVIS work: every search, every page he reads and every tool he uses, as it happens.</p>
+      <label class="follow-toggle" title="When he starts a search or a tool, this page opens by itself"><input type="checkbox" id="lv-autojump"> Jump here when he starts working</label></div>
     <div class="live-stats">
       <div class="lstat"><span>Searches</span><b id="ls-search">0</b></div>
       <div class="lstat"><span>Pages read</span><b id="ls-read">0</b></div>
@@ -214,6 +215,9 @@
         <div class="browser">
           <div class="browser-bar"><i></i><i></i><i></i><div id="lv-url" class="url">jarvis://standby</div><span id="lv-spin" class="spin hidden"></span></div>
           <div class="rec"><b>● REC</b> <span id="lv-clock">00:00</span></div>
+          <div class="onair hidden" id="lv-onair">● LIVE</div>
+          <div class="facecam" title="JARVIS, live"><canvas id="lv-cam" width="150" height="150"></canvas><span>J.A.R.V.I.S.</span></div>
+          <div id="lv-subs" class="subs hidden"></div>
           <div id="lv-caption" class="caption">Standing by</div>
           <div id="lv-screen" class="screen">
             <div class="standby"><div class="radar"><span></span></div><p>Standing by. Ask him something below and watch.</p></div>
@@ -234,8 +238,8 @@
         </div>
         <form id="live-form" class="row"><input id="live-text" maxlength="2000" placeholder="What should he look up?" autocomplete="off"><button class="primary">Go</button></form>
         <div id="live-answer" class="answer live-answer"></div>
-        <h3 class="sub">Timeline</h3>
-        <ul id="live-steps" class="timeline"></ul>
+        <h3 class="sub">Live feed</h3>
+        <ul id="live-steps" class="timeline stream-chat"></ul>
       </div>
     </div>
   </section>

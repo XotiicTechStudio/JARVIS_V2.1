@@ -373,6 +373,14 @@ button.mini { padding: 3px 9px; font-size: 11.5px; border-radius: 999px; }
 .browser { position: relative; }
 .rec { position: absolute; right: 12px; top: 46px; z-index: 3; font: 600 11px ui-monospace, monospace; padding: 3px 9px; border-radius: 10px; background: rgba(0,0,0,.6); opacity: .35; }
 .browser.recording .rec { opacity: 1; } .browser.recording .rec b { color: #ff3b52; animation: blink 1s infinite; }
+.onair { position: absolute; left: 12px; top: 46px; z-index: 3; font: 700 11px ui-monospace, monospace; padding: 3px 9px; border-radius: 4px; background: #e8102c; color: #fff; box-shadow: 0 0 14px rgba(232,16,44,.6); animation: blink 1.4s infinite; }
+.facecam { position: absolute; right: 14px; bottom: 58px; z-index: 4; width: 150px; height: 150px; border-radius: 12px; overflow: hidden; background: radial-gradient(circle at 50% 40%, rgba(232,16,44,.25), rgba(0,0,0,.85) 70%); border: 1px solid rgba(255,77,99,.6); box-shadow: 0 0 22px rgba(232,16,44,.35); }
+.facecam canvas { width: 150px; height: 150px; display: block; }
+.facecam span { position: absolute; left: 6px; bottom: 5px; font: 600 10px ui-monospace, monospace; padding: 1px 6px; border-radius: 4px; background: rgba(0,0,0,.7); }
+.subs { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); z-index: 3; width: min(70%, 620px); padding: 7px 14px; border-radius: 8px; background: rgba(0,0,0,.78); font-size: 15px; line-height: 1.35; text-align: center; color: #fff; text-shadow: 0 1px 2px #000; }
+.follow-toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 12.5px; opacity: .85; cursor: pointer; }
+.stream-chat li { animation: chatIn .35s ease-out; }
+@keyframes chatIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 .caption { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 3; max-width: 80%; padding: 6px 14px; border-radius: 16px; background: rgba(0,0,0,.72); border: 1px solid rgba(255,77,99,.45); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; backdrop-filter: blur(4px); }
 .shot.video img { transition: none; will-change: transform; }
 .cursor { position: absolute; width: 18px; height: 18px; border-radius: 50%; border: 2px solid #fff; background: rgba(255,77,99,.45); box-shadow: 0 0 14px #ff4d63; transform: translate(-50%, -50%); transition: left .25s linear, top .25s linear; z-index: 2; }
@@ -411,3 +419,19 @@ button.mini { padding: 3px 9px; font-size: 11.5px; border-radius: 999px; }
 .first { margin-top: 14px; padding: 10px 12px; border-left: 3px solid #2ee08a; background: rgba(46,224,138,.07); border-radius: 6px; }
 .proj-view .chips { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .proj-view .chips li { padding: 3px 10px; border-radius: 12px; border: 1px solid rgba(255,77,99,.4); background: rgba(255,77,99,.08); font-size: 12.5px; }
+
+/* Live: the search and results scenes look like a real web page (white, like a browser shows) */
+.screen:has(> .searching), .screen:has(> .results) { background: #fff; color: #202124; }
+.screen:has(> .searching)::before, .screen:has(> .results)::before { display: none; }
+.searching .webmark { font-size: 34px; font-weight: 300; letter-spacing: .5px; color: #202124; }
+.searching .searchbox { border: 1px solid #dfe1e5; box-shadow: 0 1px 6px rgba(32,33,36,.28); }
+.searching .muted { color: #5f6368; }
+.results .q { display: inline-block; padding: 6px 16px; border: 1px solid #dfe1e5; border-radius: 20px; font-size: 14px; min-width: 50%; }
+.results .tabs { margin: 8px 0 4px 6px; font-size: 12px; color: #5f6368; word-spacing: 14px; border-bottom: 1px solid #ebebeb; padding-bottom: 6px; }
+.results .card { background: none; border-left: 0; padding: 6px 4px; margin-top: 6px; }
+.results .t { font-weight: 400; font-size: 17px; color: #1a0dab; }
+.results .u { color: #0d652d; font-family: inherit; font-size: 12px; }
+.results .s { color: #4d5156; opacity: 1; }
+.screen:has(> .results) { padding-top: 40px; }
+.follow-toggle { white-space: nowrap; margin-top: 6px; }
+.follow-toggle input { width: auto; margin: 0; }
