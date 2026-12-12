@@ -100,6 +100,14 @@ def test_split_wake_finds_name_anywhere() -> None:
     assert split_wake("What's the weather?")[0] is False
 
 
+def test_close_mishearings_of_the_name_count_only_when_the_detector_was_sure() -> None:
+    from jarvis.voice.listener import near_name
+    assert near_name("Garvis, open YouTube.") == (True, "open YouTube")
+    assert near_name("open chrome jarviss") == (True, "open chrome")
+    for no in ("Charvis is here", "Travis said hi", "service please", "what's the weather"):
+        assert near_name(no)[0] is False, no
+
+
 VOICE = Path("data/voice")
 needs_models = pytest.mark.skipif(not (VOICE / "stt/base.en/model.bin").is_file()
                                   or not (VOICE / "tts/en_GB-alan-medium.onnx").is_file(),
@@ -705,3 +713,29 @@ def test_playback_never_clips_and_mac_gets_its_own_rate(monkeypatch):
     assert np.max(np.abs(out)) <= 0.97 + 1e-6  # also after resampling (it overshoots)
     monkeypatch.setattr(tts.sys, "platform", "win32")
     assert tts.fit_output(loud, 22050, 48000)[1] == 22050  # Windows as before
+
+
+def test_a_sure_wake_with_a_misheard_name_is_answered_and_a_miss_is_logged(caplog) -> None:
+    import logging
+
+    import numpy as np
+
+    from jarvis.voice import listener as L
+
+    heard: list[str] = []
+    li = L.Listener(VOICE, lambda s: None, heard.append)
+    rec = L.CommandRecorder(noise_floor=100)
+    rec.add(np.full(1280, 3000, np.int16))
+    li.transcribe = lambda audio, careful=False: "Garvis, open YouTube."  # type: ignore
+    li._finish(rec, sure=True, follow=False)
+    assert heard == ["open YouTube"]
+
+    li.transcribe = lambda audio, careful=False: "Garvis, open YouTube."  # type: ignore
+    li._finish(rec, sure=False, follow=False)   # not sure: a near-miss doesn't count
+    assert heard == ["open YouTube"]
+
+    li.transcribe = lambda audio, careful=False: "open the door"  # type: ignore
+    with caplog.at_level(logging.INFO, logger="jarvis.voice.listener"):
+        li._finish(rec, sure=True, follow=False)
+    assert heard == ["open YouTube"]
+    assert "the name wasn't in the words: 'open the door'" in caplog.text

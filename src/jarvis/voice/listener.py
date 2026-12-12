@@ -74,6 +74,21 @@ def worth_answering(text: str) -> bool:
     return len(words) >= 2 and not all(w.startswith(("ha", "lol", "lmao", "heh")) for w in words)
 
 
+def near_name(text: str) -> tuple[bool, str]:
+    """A close mishearing of the name ("Garvis", "Jarviss") as one word: only used when the
+    wake-word detector was already sure, so it can't turn random speech into a request.
+    Strict enough that "Charvis" and "Travis" don't count."""
+    from difflib import SequenceMatcher
+
+    words = re.findall(r"[A-Za-z']+|[^A-Za-z']+", text)
+    for i, w in enumerate(words):
+        lw = w.lower().strip("'")
+        if len(lw) >= 4 and SequenceMatcher(None, lw, CALL_NAME).ratio() >= 0.8:
+            rest = "".join(words[:i] + words[i + 1:])
+            return True, re.sub(r"\s+", " ", rest).strip(" ,.!?")
+    return False, text.strip()
+
+
 def split_wake(text: str) -> tuple[bool, str]:
     """('Jarvis, open Chrome.') -> (True, 'open Chrome.'). The name may also come mid-sentence
     ('open Chrome, Jarvis'): then the rest of the sentence is the command."""
@@ -742,8 +757,13 @@ class Listener:
         called, request = split_wake(text)
         if follow:
             called, request = True, (request if called else text.strip(" ,.!?"))
+        if not called and sure:  # the detector was sure: a close mishearing of the name counts
+            called, request = near_name(text)
         if not called:  # sound-alikes ("Charvis") can score high: the name must be in the words
-            log.debug("speech without the name: ignored")
+            if sure and source == "mic":  # your own mic only (never call guests' words)
+                log.info("wake word detected but the name wasn't in the words: %r", text[:80])
+            else:
+                log.debug("speech without the name: ignored")
             if sure:
                 self.on_state("listening")
             return  # not for JARVIS: stay quiet

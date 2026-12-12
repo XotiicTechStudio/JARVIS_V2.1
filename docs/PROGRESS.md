@@ -516,3 +516,8 @@
 - Tests: tests/test_agents.py (15) + tests/test_agent_world.py (3).
 - Next: a simple Agent World screen in the Worlds dashboard (minimal, the user wants code first), long-term agent memory, approvals for risky tools, JARVIS control of the World.
 - JARVIS knows what was added to him (the user's ask): his instructions now include a short "your app" section (Linked PCs and sending him between PCs, Live view, web command center, Approvals, the Worlds) and "New in 0.3.6", with a rule that he only claims an action a tool did. A test fails if the version goes up without updating his what's-new line.
+
+## 2026-12-11: voice: "thinking then nothing" + missed "Jarvis"
+- "Thinking then back to listening": the log shows every command at 20:29 failed with "Ollama is not running". I had stopped an Ollama I started for the Agent World test, and JARVIS was using it. Ollama is running again; rule saved never to stop it.
+- Missed "Jarvis": when the wake detector is sure, a close mishearing of the name ("Garvis", "Jarviss") now counts (strict similarity, so "Charvis"/"Travis" don't). When the detector is sure but the name isn't in the words, the words are now logged (own mic only) so the next miss can be diagnosed. 3 tests.
+- Found: "He hears sound from this computer" is on, so he transcribes everything the PC plays (videos, games). It's meant for Discord calls and adds CPU load and mic confusion when speakers are on. Asked the user whether to turn it off.
