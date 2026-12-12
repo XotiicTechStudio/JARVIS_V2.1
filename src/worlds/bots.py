@@ -53,6 +53,8 @@ class BotConfig:
     )
     timeframe: str = "1Min"
     notes: str = ""
+    # send this bot's orders to the broker (Alpaca paper or live) as well; off = simulated only
+    broker_orders: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -139,6 +141,9 @@ def from_dict(d: Any) -> BotConfig:
     notes = d.get("notes", "")
     if not isinstance(notes, str) or len(notes) > 500:
         raise ValueError("notes must be text up to 500 characters")
+    broker_orders = d.get("broker_orders", False)
+    if not isinstance(broker_orders, bool):
+        raise ValueError("broker_orders must be true or false")
     return BotConfig(
         bot_id,
         name,
@@ -148,6 +153,7 @@ def from_dict(d: Any) -> BotConfig:
         auto,
         tf,
         notes,
+        broker_orders,
     )
 
 

@@ -144,3 +144,57 @@ async def test_static_files_stay_in_their_folder(srv: WorldsServer):
         r = await s.get(srv.origin + "/static/vendor/three/addons/controls/OrbitControls.js")
         assert r.status == 200
         assert (await s.get(srv.origin + "/static/vendor/..%2F..%2Fserver.py")).status == 404
+
+
+async def test_paper_test_replays_recent_days_and_broker_api(tmp_path: Path, monkeypatch):
+    from worlds.feed import LiveYahooFeed
+    from worlds.live import BrokerDesk
+
+    bars = synth(5)
+
+    async def fake_warmup(self, symbol):
+        return bars
+
+    monkeypatch.setattr(LiveYahooFeed, "warmup", fake_warmup)
+    sup = Supervisor(Store(tmp_path / "w.db"))
+    sup.attach_desk(BrokerDesk(sup.store, tmp_path, sup.note))
+    s = WorldsServer(sup, TOKEN)
+    await s.start()
+    try:
+        async with aiohttp.ClientSession(headers=auth()) as c:
+            o = s.origin
+            assert (await c.post(o + "/api/papertest", json={"kind": "nope"})).status == 400
+            r = await c.post(o + "/api/papertest", json={"kind": "recent", "speed": 100000})
+            st = await r.json()
+            assert r.status == 200 and st["feed"]["mode"] == "paper-replay"
+            assert set(st["started"]) == {"qqq", "qqq-og", "qqq-trend"}
+            assert all(
+                b["config"]["auto_trade"] and not b["config"]["broker_orders"] for b in st["bots"]
+            )
+            assert (
+                await c.post(o + "/api/papertest", json={"kind": "recent"})
+            ).status == 400  # bots running
+            b = await (await c.get(o + "/api/broker")).json()
+            assert b["mode"] == "off" and not b["armed"] and b["keys"]["live"] is None
+            assert st["live_trading"] is False
+            # live can't be picked without keys, can't be armed when not live, keys are validated
+            assert (await c.post(o + "/api/broker/mode", json={"mode": "live"})).status == 400
+            assert (
+                await c.post(
+                    o + "/api/broker/arm",
+                    json={
+                        "phrase": "REAL MONEY",
+                        "max_order": 1,
+                        "max_capital": 1,
+                        "max_daily_loss": 1,
+                    },
+                )
+            ).status == 400
+            assert (
+                await c.post(
+                    o + "/api/broker/keys", json={"mode": "live", "key_id": "x", "secret": "y"}
+                )
+            ).status == 400
+            assert (await c.post(o + "/api/broker/close-all", json={})).status == 400
+    finally:
+        await s.stop()

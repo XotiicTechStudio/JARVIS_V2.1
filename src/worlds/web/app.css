@@ -151,3 +151,35 @@ dialog::backdrop { background: #000a; }
 .c3-tape i { font-style: normal; font-weight: 800; } .c3-tape i.pos { color: var(--good); } .c3-tape i.neg { color: var(--bad); }
 @keyframes c3scroll { to { transform: translateX(-50%); } }
 .city-hint { bottom: 70px; font-weight: 600; }
+
+/* --- Paper Test, Real Trading, Guide --------------------------------------------------------- */
+.pill.live { background: #dc143c; color: #fff; border-color: #ff5c7a; animation: livepulse 1.4s infinite; }
+@keyframes livepulse { 50% { box-shadow: 0 0 22px #dc143ccc; } }
+.pt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin: 14px 0; }
+.pt-grid .tile { background: #12040899; border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.pt-grid .tile span { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--cyan); }
+.broker-banner { border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin-bottom: 14px; background: var(--panel); }
+.broker-banner.warn { border-color: #ffb54788; }
+.broker-banner.live { border-color: #ff2a4f; background: linear-gradient(90deg, #5a0818cc, #1c060bcc); box-shadow: var(--glow); }
+.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.modes button { text-align: left; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+.modes button small { color: var(--muted); font-size: 12px; }
+.modes button.on { border-color: var(--accent); background: #3a0812; box-shadow: var(--glow); }
+.modes button.danger b { color: #ff5c7a; }
+#tab-broker label.small { display: flex; flex-direction: column; gap: 3px; }
+#bkRules li { margin: 4px 0; }
+.guide { max-width: 860px; margin: 0 auto; line-height: 1.6; font-size: 15px; }
+.guide header { padding: 22px 0 8px; }
+.guide h1 { font-size: 34px; margin: 0 0 6px; color: #ff5c7a; text-shadow: var(--glow); }
+.guide h2 { color: #ff8095; border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-top: 34px; }
+.guide nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.guide nav a { color: var(--text); text-decoration: none; border: 1px solid var(--line); border-radius: 20px; padding: 4px 12px; font-size: 13px; }
+.guide nav a:hover { border-color: var(--accent); }
+.guide section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 4px 22px 16px; margin: 14px 0; }
+.guide .warn-box { border: 1px solid #ffb54788; background: #2a1a0688; border-radius: 12px; padding: 12px 16px; }
+.guide dl.cheat { display: grid; grid-template-columns: 170px 1fr; gap: 6px 14px; }
+.guide dl.cheat dt { font-weight: 600; color: #ff8095; }
+.guide dl.cheat dd { margin: 0; }
+.modes button.danger { background: #1c060b; color: var(--text); border-color: #ff2a4f55; }
+.modes button.danger.on { background: #5a0818; border-color: #ff2a4f; }
+#tab-broker button:disabled { opacity: .45; cursor: not-allowed; }

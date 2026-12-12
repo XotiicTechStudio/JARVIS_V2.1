@@ -18,6 +18,7 @@ import webbrowser
 from pathlib import Path
 
 from worlds.feed import Feed, LiveYahooFeed, ReplayFeed
+from worlds.live import BrokerDesk
 from worlds.server import WorldsServer, load_token
 from worlds.store import Store, data_dir
 from worlds.supervisor import Supervisor
@@ -57,11 +58,12 @@ def main(argv: list[str] | None = None) -> int:
     else:  # default: real (delayed) 1-minute bars, still paper trading
         feed = LiveYahooFeed()
     sup = Supervisor(store, feed)
+    sup.attach_desk(BrokerDesk(store, folder, sup.note))  # Alpaca orders: off until you set it up
     server = WorldsServer(sup, load_token(folder), port=args.port)
 
     async def run() -> None:
         await server.start()
-        print(f"Worlds running (paper trading only). Data: {folder}")
+        print(f"Worlds running. Data: {folder}")
         print(f"Open: {server.launch_url}")  # printed to your console only, never logged
         if not args.no_browser:
             webbrowser.open(server.launch_url)

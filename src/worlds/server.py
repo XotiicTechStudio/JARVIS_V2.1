@@ -30,6 +30,7 @@ from worlds.agents.models import TEMPLATES
 from worlds.agents.store import AgentStore
 from worlds.agents.world import AgentWorld
 from worlds.feed import LiveYahooFeed, ReplayFeed
+from worlds.live import AlpacaError
 from worlds.store import data_dir
 from worlds.supervisor import Supervisor
 from worlds.trading import indicators as ind
@@ -96,14 +97,20 @@ def _trade_from_row(r: dict[str, Any]) -> Trade:
 
 
 class WorldsServer:
-    def __init__(self, sup: Supervisor, token: str, host: str = "127.0.0.1", port: int = 0,
-                 agents: AgentWorld | None = None) -> None:
+    def __init__(
+        self,
+        sup: Supervisor,
+        token: str,
+        host: str = "127.0.0.1",
+        port: int = 0,
+        agents: AgentWorld | None = None,
+    ) -> None:
         if host not in ("127.0.0.1", "localhost", "::1"):
             raise ValueError("the Worlds server only runs on this PC (127.0.0.1)")
         self.sup, self.token, self.host, self.port = sup, token, host, port
         self.agents = agents or AgentWorld(
-            AgentStore(sup.store.db), sup.store.path.parent / "agents",
-            sup.store.get, sup.store.set)
+            AgentStore(sup.store.db), sup.store.path.parent / "agents", sup.store.get, sup.store.set
+        )
         self._runner: web.AppRunner | None = None
 
     @property
@@ -362,6 +369,118 @@ class WorldsServer:
         self.sup.set_start_cash(float(amount))
         return web.json_response(self.sup.state())
 
+    # --- real broker (Alpaca paper / live) ---------------------------------------------------
+    def _desk(self) -> Any:
+        if self.sup.desk is None:
+            raise BadRequest("broker orders aren't set up in this server")
+        return self.sup.desk
+
+    async def broker_status(self, request: web.Request) -> web.Response:
+        return web.json_response(self._desk().status())
+
+    async def broker_account(self, request: web.Request) -> web.Response:
+        mode = request.query.get("mode", "")
+        if mode not in ("alpaca-paper", "live"):
+            raise BadRequest("mode must be alpaca-paper or live")
+        try:
+            return web.json_response(await self._desk().account_view(mode))
+        except AlpacaError as e:
+            raise BadRequest(f"Alpaca: {e}") from e
+
+    async def broker_keys(self, request: web.Request) -> web.Response:
+        d = await self._body(request)
+        mode, kid, sec = d.get("mode"), d.get("key_id"), d.get("secret")
+        if not isinstance(kid, str) or not isinstance(sec, str) or not isinstance(mode, str):
+            raise BadRequest("send mode, key_id and secret")
+        desk = self._desk()
+        desk.keys.save(mode, kid, sec)
+        self.sup.note("*", "broker", f"{mode} keys saved")  # never the keys themselves
+        try:
+            acct = await desk.account_view(mode)
+            check = {"ok": True, "status": acct["status"], "cash": acct["cash"]}
+        except AlpacaError as e:
+            check = {"ok": False, "error": str(e)}
+        return web.json_response({**desk.status(), "check": check})
+
+    async def broker_forget(self, request: web.Request) -> web.Response:
+        mode = (await self._body(request)).get("mode")
+        desk = self._desk()
+        if mode == desk.mode and mode != "off":
+            raise BadRequest("switch the mode off before removing its keys")
+        desk.keys.forget(str(mode))
+        return web.json_response(desk.status())
+
+    async def broker_mode(self, request: web.Request) -> web.Response:
+        self._desk().set_mode((await self._body(request)).get("mode"))
+        return web.json_response(self.sup.state())
+
+    async def broker_arm(self, request: web.Request) -> web.Response:
+        d = await self._body(request)
+        try:
+            await self._desk().arm(
+                d.get("phrase"), d.get("max_order"), d.get("max_capital"), d.get("max_daily_loss")
+            )
+        except AlpacaError as e:
+            raise BadRequest(f"Alpaca: {e}") from e
+        return web.json_response(self.sup.state())
+
+    async def broker_disarm(self, request: web.Request) -> web.Response:
+        self._desk().disarm("turned off by you")
+        return web.json_response(self.sup.state())
+
+    async def broker_close_all(self, request: web.Request) -> web.Response:
+        if (await self._body(request)).get("confirm") is not True:
+            raise BadRequest("send confirm: true")
+        await self._desk().close_all()
+        return web.json_response(self.sup.state())
+
+    async def broker_trades(self, request: web.Request) -> web.Response:
+        mode = request.query.get("mode") or None
+        return web.json_response(self.sup.store.broker_trades(mode=mode, limit=500))
+
+    async def papertest(self, request: web.Request) -> web.Response:
+        """One click: the QQQ, QQQ OG and QQQ TREND bots trade simulated money, either on today's
+        live market ("live") or on a fast replay of the last 5 real trading days ("recent", for
+        when the market is closed). Never sends broker orders."""
+        d = await self._body(request)
+        kind, speed = d.get("kind"), d.get("speed", 300)
+        if kind not in ("live", "recent"):
+            raise BadRequest("kind must be live or recent")
+        if (
+            isinstance(speed, bool)
+            or not isinstance(speed, (int, float))
+            or not 1 <= speed <= 100_000
+        ):
+            raise BadRequest("speed must be 1-100000")
+        if any(r.running for r in self.sup.runners.values()):
+            raise BadRequest("stop every bot before starting a paper test")
+        if kind == "live":
+            self.sup.feed = LiveYahooFeed()
+        else:
+            bars = await LiveYahooFeed().warmup("QQQ")
+            if len(bars) < 100:
+                raise BadRequest("couldn't get recent market data (check the internet connection)")
+            days = sorted({b.ts.date() for b in bars})
+            self.sup.feed = ReplayFeed.from_bars(
+                {"QQQ": bars}, float(speed), f"QQQ, {len(days)} real trading days, {len(bars)} bars"
+            )
+        started = []
+        for key, tpl in botcfg.TEMPLATES.items():
+            cfg = {**tpl, "id": key, "auto_trade": True, "broker_orders": False}
+            if key in self.sup.runners:
+                self.sup.update_bot(key, {"auto_trade": True, "broker_orders": False})
+            else:
+                self.sup.create_bot({**cfg, "profile": "low"})
+            self.sup.start(key)
+            started.append(key)
+        what = (
+            "live market (delayed)" if kind == "live" else f"last real trading days at {speed:g}x"
+        )
+        self.sup.note(
+            "*", "info", f"PAPER TEST started on the {what}: {', '.join(started)} (simulated money)"
+        )
+        return web.json_response({**self.sup.state(), "started": started})
+
     async def speed(self, request: web.Request) -> web.Response:
         """Change how fast the replay plays (market seconds per real second), while it runs."""
         d = await self._body(request)
@@ -498,8 +617,9 @@ class WorldsServer:
 
     async def run_start(self, request: web.Request) -> web.Response:
         b = await self._body(request)
-        return web.json_response({"id": await self.agents.start_run(b.get("goal"),
-                                                                    b.get("agents"))})
+        return web.json_response(
+            {"id": await self.agents.start_run(b.get("goal"), b.get("agents"))}
+        )
 
     async def run_list(self, request: web.Request) -> web.Response:
         return web.json_response(self.agents.store.runs())
@@ -561,6 +681,16 @@ class WorldsServer:
         p("/api/account", self.account)
         p("/api/feed", self.feed)
         p("/api/speed", self.speed)
+        p("/api/papertest", self.papertest)
+        g("/api/broker", self.broker_status)
+        g("/api/broker/account", self.broker_account)
+        g("/api/broker/trades", self.broker_trades)
+        p("/api/broker/keys", self.broker_keys)
+        p("/api/broker/forget", self.broker_forget)
+        p("/api/broker/mode", self.broker_mode)
+        p("/api/broker/arm", self.broker_arm)
+        p("/api/broker/disarm", self.broker_disarm)
+        p("/api/broker/close-all", self.broker_close_all)
         p("/api/backtest", self.backtest)
         g("/api/agents", self.agent_list)
         g("/api/agents/templates", self.agent_templates)

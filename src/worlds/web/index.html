@@ -10,7 +10,7 @@
 <header class="top">
   <div class="brand"><span class="logo"></span><div><b>STOCK MARKET WORLD</b><small>Worlds · made by XotiicTech</small></div></div>
   <div class="pills">
-    <span class="pill paper" title="Every order is simulated. There is no live broker in this app.">PAPER TRADING</span>
+    <span class="pill paper" id="modePill" title="Every order is simulated unless Real Trading is set up and armed.">PAPER TRADING</span>
     <span class="pill" id="feedPill">No data feed</span>
     <span class="pill" id="connPill">connecting…</span>
   </div>
@@ -29,6 +29,9 @@
   <button data-tab="perf">Performance</button>
   <button data-tab="backtest">Backtest</button>
   <button data-tab="data">Market Data</button>
+  <button data-tab="papertest">Paper Test</button>
+  <button data-tab="broker">Real Trading</button>
+  <button data-tab="guide">Guide for Dummies</button>
 </nav>
 
 <main>
@@ -63,6 +66,7 @@
           <label class="tg"><input type="checkbox" id="sChop"><span>Chop filter</span></label>
           <label class="tg"><input type="checkbox" id="sSession"><span>Regular hours only</span></label>
           <label class="tg"><input type="checkbox" id="sShort"><span>Allow shorts <small>(borrows shares)</small></span></label>
+          <label class="tg"><input type="checkbox" id="sBroker"><span>Send orders to the broker <small>(Alpaca paper or live, set on Real Trading; shorts never go)</small></span></label>
         </div>
         <div class="nums" id="sNums"></div>
         <div class="row"><label class="wide">Notes<input id="sNotes" maxlength="500"></label></div>
@@ -109,12 +113,17 @@
   <section id="tab-data" class="tab">
     <div class="panel">
       <h3>Replay recorded data</h3>
-      <p class="small">Load 1-minute bars from CSV files (columns ts,open,high,low,close,volume; ts in ISO 8601 with a timezone). They replay as <b>paper-replay</b>, never as live data. Live market data needs Alpaca paper keys (not set up).</p>
+      <p class="small">Load 1-minute bars from CSV files (columns ts,open,high,low,close,volume; ts in ISO 8601 with a timezone). They replay as <b>paper-replay</b>, never as live data.</p>
       <div class="filters"><input id="dSym" placeholder="Symbol" value="QQQ" maxlength="10">
         <input id="dPath" class="wide" placeholder="D:\data\qqq_1min.csv">
         <label class="small">Speed <input id="dSpeed" type="number" value="60" min="0" max="100000"></label>
         <button class="primary" id="dLoad">Load</button></div>
       <div id="dInfo" class="small"></div>
+    </div>
+    <div class="panel">
+      <h3>Live market data</h3>
+      <p class="small">Real 1-minute bars from Yahoo Finance (free, delayed up to about a minute). Bars only arrive while the US market is open (9:30 AM to 4 PM New York time, Monday to Friday).</p>
+      <button class="primary" id="dLive">Use live market data</button> <span id="dLiveInfo" class="small"></span>
     </div>
     <div class="panel">
       <h3>Paper account</h3>
@@ -124,11 +133,72 @@
   </section>
 </main>
 
+<section id="tab-papertest" class="tab">
+  <div class="panel">
+    <h3>Full paper test</h3>
+    <p>One click sets up the three QQQ bots (QQQ, QQQ OG, QQQ TREND) on the <b>low</b> risk profile with automatic <b>simulated</b> trading, starts them and takes you to the City so you can watch them work. No broker orders are sent, whatever Real Trading is set to.</p>
+    <div class="pt-grid">
+      <div class="tile"><span>Market open</span><p>Trade today's live market as it happens (prices delayed up to a minute). Best test: it's exactly what real trading would see.</p><button class="primary" id="ptLive">Start live paper test</button></div>
+      <div class="tile"><span>Market closed</span><p>Replay the last 5 real trading days of QQQ, sped up so you can watch a whole day in about a minute and a half.</p>
+        <label class="small">Speed <select id="ptSpeed"><option value="60">60x (1 bar / second)</option><option value="300" selected>300x</option><option value="1000">1000x</option></select></label>
+        <button class="primary" id="ptRecent">Start replay test</button></div>
+    </div>
+    <p class="small" id="ptMsg"></p>
+    <p class="small">Stop the test any time with each bot's Stop button (Dashboard) or the kill switch. Results go to Trades and Performance like any paper trade.</p>
+  </div>
+</section>
+
+<section id="tab-broker" class="tab">
+  <div class="broker-banner" id="bkBanner"></div>
+  <div class="setup">
+    <div>
+      <div class="panel"><h3>1 · Where orders go</h3>
+        <div class="modes" id="bkModes">
+          <button data-mode="off"><b>Simulated</b><small>Built-in paper trading. Nothing leaves this PC. (default)</small></button>
+          <button data-mode="alpaca-paper"><b>Alpaca paper</b><small>Fake money at a real broker: real order handling, no risk.</small></button>
+          <button data-mode="live" class="danger"><b>Alpaca LIVE</b><small>REAL MONEY. Needs arming every trading day.</small></button>
+        </div>
+        <p class="small">Only bots with <b>Send orders to the broker</b> ticked on their Setup Card send orders.</p>
+      </div>
+      <div class="panel"><h3>2 · Alpaca keys</h3>
+        <p class="small">Make a free account at alpaca.markets, open the <b>Paper</b> dashboard, and create API keys. Live keys come from the <b>Live</b> dashboard after your account is approved and funded. Keys are stored only on this PC (in the Worlds data folder) and never shown again.</p>
+        <div class="filters"><select id="bkKeyMode"><option value="alpaca-paper">Paper keys</option><option value="live">Live keys</option></select>
+          <input id="bkKeyId" placeholder="API key ID" autocomplete="off" maxlength="40">
+          <input id="bkSecret" type="password" placeholder="Secret key" autocomplete="off" maxlength="100">
+          <button class="primary" id="bkSaveKeys">Save and test</button></div>
+        <p class="small" id="bkKeys"></p>
+      </div>
+      <div class="panel" id="bkArmPanel"><h3>3 · Arm live trading (today only)</h3>
+        <p class="small">Set how much real money the bots may use today. These are hard limits enforced in code.</p>
+        <div class="filters">
+          <label class="small">Per order ($)<input id="bkOrder" type="number" min="1" step="1" value="100"></label>
+          <label class="small">Total capital ($)<input id="bkCapital" type="number" min="1" step="1" value="500"></label>
+          <label class="small">Stop after losing ($)<input id="bkLoss" type="number" min="1" step="1" value="25"></label></div>
+        <div class="filters"><input id="bkPhrase" placeholder="Type REAL MONEY to arm" autocomplete="off" maxlength="20">
+          <button class="kill" id="bkArm">Arm live trading</button> <button id="bkDisarm">Disarm</button></div>
+        <p class="small" id="bkMsg"></p>
+      </div>
+    </div>
+    <aside>
+      <div class="panel"><h3>Broker account</h3><div id="bkAccount" class="small">Pick a mode with saved keys to see the account.</div>
+        <button id="bkRefresh">Refresh</button></div>
+      <div class="panel"><h3>Open broker positions</h3><div id="bkPositions" class="small"></div>
+        <button class="kill" id="bkCloseAll">Close all broker positions now</button></div>
+      <div class="panel"><h3>Safety rules (enforced in code)</h3><ul id="bkRules" class="small"></ul></div>
+      <div class="panel"><h3>Broker trades</h3><div class="table-wrap"><table class="grid" id="bkTrades"></table></div></div>
+    </aside>
+  </div>
+</section>
+
+<section id="tab-guide" class="tab"><article class="guide" id="guide"></article></section>
+
 <dialog id="confirm"><form method="dialog"><p id="confirmText"></p>
   <div class="actions"><button value="no">Cancel</button><button value="yes" class="danger">Yes</button></div></form></dialog>
 
 <script type="importmap">{"imports": {"three": "/static/vendor/three/three.module.min.js", "three/addons/": "/static/vendor/three/addons/"}}</script>
 <script type="module" src="/static/city3d.js"></script>
 <script defer src="/static/app.js"></script>
+<script defer src="/static/broker.js"></script>
+<script defer src="/static/guide.js"></script>
 </body>
 </html>

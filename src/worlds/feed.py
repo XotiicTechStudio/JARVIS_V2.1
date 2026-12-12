@@ -88,6 +88,19 @@ class ReplayFeed:
         names = ", ".join(p.name for p in files.values())
         self.info = FeedInfo("CSV replay", "paper-replay", False, names)
 
+    @classmethod
+    def from_bars(cls, bars: dict[str, list[Bar]], speed: float, source: str) -> ReplayFeed:
+        """A replay of bars already in memory (e.g. the last few real trading days)."""
+        f = cls.__new__(cls)
+        if speed < 0:
+            raise ValueError("speed can't be negative")
+        f.speed = speed
+        f._bars = {k.upper(): v for k, v in bars.items() if len(v) >= 2}
+        if not f._bars:
+            raise ValueError("not enough recorded bars to replay")
+        f.info = FeedInfo("recent real bars (Yahoo Finance)", "paper-replay", False, source)
+        return f
+
     def symbols(self) -> list[str]:
         return sorted(self._bars)
 
@@ -119,7 +132,9 @@ class LiveYahooFeed:
 
     def __init__(self, poll: float = 15.0, fetch: Any = None) -> None:
         self.info = FeedInfo(
-            "Yahoo Finance (free, unofficial)", "paper-live", True,
+            "Yahoo Finance (free, unofficial)",
+            "paper-live",
+            True,
             "real 1-minute bars, delayed up to about a minute",
         )
         self.poll = poll

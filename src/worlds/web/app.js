@@ -44,6 +44,7 @@ $("tabs").addEventListener("click", e => {
   if (tab === "perf") loadPerf();
   if (tab === "charts") loadChart();
   if (tab === "city") City.redraw();
+  if (tab === "broker" && window.Broker) Broker.load();
 });
 function go(name) { document.querySelector(`#tabs button[data-tab="${name}"]`).click(); }
 
@@ -65,6 +66,10 @@ function render() {
   $("feedPill").textContent = f ? `${f.mode.toUpperCase()} · ${f.source}${f.realtime ? "" : " · not live"}` : "No data feed";
   $("feedPill").className = "pill" + (f ? "" : " bad");
   const k = $("killBtn");
+  const bk = S.broker, mp = $("modePill");
+  mp.textContent = S.live_trading ? "LIVE · REAL MONEY" : bk?.mode === "live" ? "LIVE MODE · NOT ARMED" : bk?.mode === "alpaca-paper" ? "ALPACA PAPER" : "PAPER TRADING";
+  mp.classList.toggle("live", !!S.live_trading);
+  if (window.Broker) Broker.state(S);
   k.textContent = S.global_kill ? "KILL SWITCH ON" : "KILL SWITCH"; k.classList.toggle("on", S.global_kill);
   const ban = $("banner");
   if (S.global_kill || S.halt) {
@@ -106,7 +111,7 @@ function renderCards() {
         <dt>Position</dt><dd>${p ? `${p.direction} ${p.qty} @ ${p.entry.toFixed(2)} · stop ${p.stop.toFixed(2)}` : "none"}</dd>
         <dt>Last signal</dt><dd title="${esc(sig?.text)}">${sig ? time(sig.ts) + " " + esc(sig.text.slice(0, 46)) : "—"}</dd>
         <dt>Risk</dt><dd>${esc(c.profile)} (${b.profile.risk_per_trade_pct}%/trade, ${b.profile.max_daily_loss_pct}% day)</dd>
-        <dt>Automatic trading</dt><dd>${c.auto_trade ? "on (paper)" : "off: watch only"}</dd>
+        <dt>Automatic trading</dt><dd>${c.auto_trade ? "on (paper)" : "off: watch only"}${c.broker_orders ? " · broker orders on" : ""}</dd>
         ${b.error ? `<dt>Error</dt><dd class="neg">${esc(b.error)}</dd>` : ""}
         ${b.finished ? `<dt>Note</dt><dd>${esc(b.finished)}</dd>` : ""}
       </dl>
@@ -212,7 +217,7 @@ function fillForm(c) {
   const s = { ...DEFAULTS, trend_filter: true, chop_filter: true, session_only: true, allow_short: false, kind: "ema50_cross", style: "both", ...(c.strategy || {}) };
   $("sName").value = c.name || ""; $("sSymbol").value = c.symbol || ""; $("sTf").value = c.timeframe || "1Min";
   $("sKind").value = s.kind; $("sStyle").value = s.style; $("sProfile").value = c.profile || "low";
-  $("sAuto").checked = !!c.auto_trade; $("sTrend").checked = s.trend_filter; $("sChop").checked = s.chop_filter;
+  $("sAuto").checked = !!c.auto_trade; $("sBroker").checked = !!c.broker_orders; $("sTrend").checked = s.trend_filter; $("sChop").checked = s.chop_filter;
   $("sSession").checked = s.session_only; $("sShort").checked = s.allow_short; $("sNotes").value = c.notes || "";
   NUMS.forEach(([k]) => $("n_" + k).value = s[k]);
   showRule(); showProfile();
@@ -228,7 +233,7 @@ function readForm() {
     session_only: $("sSession").checked, allow_short: $("sShort").checked };
   NUMS.forEach(([k]) => { const v = $("n_" + k).value; if (v !== "") strategy[k] = Number(v); });
   return { name: $("sName").value.trim(), symbol: $("sSymbol").value.trim().toUpperCase(), timeframe: $("sTf").value,
-    profile: $("sProfile").value, auto_trade: $("sAuto").checked, notes: $("sNotes").value, strategy };
+    profile: $("sProfile").value, auto_trade: $("sAuto").checked, broker_orders: $("sBroker").checked, notes: $("sNotes").value, strategy };
 }
 $("setupForm").addEventListener("submit", async e => {
   e.preventDefault();

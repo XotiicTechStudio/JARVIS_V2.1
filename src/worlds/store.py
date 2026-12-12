@@ -15,7 +15,7 @@ from typing import Any
 
 from worlds.trading.models import Trade
 
-SCHEMA = 1
+SCHEMA = 2
 
 
 def data_dir() -> Path:
@@ -58,6 +58,11 @@ class Store:
             text TEXT NOT NULL, price REAL, data TEXT);
         CREATE INDEX IF NOT EXISTS events_bot ON events(bot, id);
         CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS broker_trades(
+            id INTEGER PRIMARY KEY, bot TEXT NOT NULL, symbol TEXT NOT NULL, mode TEXT NOT NULL,
+            qty INTEGER NOT NULL, entry_price REAL NOT NULL, entry_ts TEXT NOT NULL,
+            exit_price REAL NOT NULL, exit_ts TEXT NOT NULL, pnl REAL NOT NULL,
+            entry_order TEXT NOT NULL, exit_order TEXT NOT NULL, exit_reason TEXT NOT NULL);
         """)
         self.db.execute(f"PRAGMA user_version={SCHEMA}")
 
@@ -123,6 +128,42 @@ class Store:
         if bot:
             q += " AND bot=?"
             args.append(bot)
+        if since:
+            q += " AND exit_ts>=?"
+            args.append(since)
+        q += " ORDER BY exit_ts DESC LIMIT ?"
+        args.append(max(1, min(limit, 10_000)))
+        return [dict(r) for r in self.db.execute(q, args)]
+
+    # --- real broker round trips (Alpaca paper or live), from the broker's own fill prices ------
+    def add_broker_trade(self, t: dict[str, Any]) -> int:
+        cols = (
+            "bot",
+            "symbol",
+            "mode",
+            "qty",
+            "entry_price",
+            "entry_ts",
+            "exit_price",
+            "exit_ts",
+            "pnl",
+            "entry_order",
+            "exit_order",
+            "exit_reason",
+        )
+        cur = self.db.execute(
+            f"INSERT INTO broker_trades({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})",
+            tuple(t[c] for c in cols),
+        )
+        return int(cur.lastrowid or 0)
+
+    def broker_trades(
+        self, mode: str | None = None, since: str | None = None, limit: int = 500
+    ) -> list[dict[str, Any]]:
+        q, args = "SELECT * FROM broker_trades WHERE 1=1", list[Any]()
+        if mode:
+            q += " AND mode=?"
+            args.append(mode)
         if since:
             q += " AND exit_ts>=?"
             args.append(since)

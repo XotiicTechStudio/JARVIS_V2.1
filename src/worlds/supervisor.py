@@ -83,6 +83,7 @@ class Supervisor:
         self.subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
         self.book = Book(self.start_cash() + self.realized_total())
         self._watchdog: asyncio.Task[None] | None = None
+        self.desk: Any = None  # worlds.live.BrokerDesk once attached (real broker orders)
         for d in store.bots():
             try:
                 cfg = botcfg.from_dict(d)
@@ -218,7 +219,24 @@ class Supervisor:
         self.note(bot_id, "info", "paused: no new entries" if on else "resumed")
         return self.bot_state(bot_id)
 
+    def attach_desk(self, desk: Any) -> None:
+        """Real broker orders (Alpaca paper or live) for bots that have broker_orders on."""
+        self.desk = desk
+        desk.stop_reason = self._stop_reason
+
+    def _stop_reason(self, bot: str) -> str:
+        if self.global_kill:
+            return "global kill switch is on"
+        if self.halt_reason:
+            return "trading halted: " + self.halt_reason
+        r = self.runners.get(bot)
+        if r is not None and bot in r.risk.killed_bots:
+            return "this bot is killed"
+        return ""
+
     def kill_all(self, on: bool = True) -> None:
+        if on and self.desk is not None:
+            self.desk.disarm("kill switch")
         self.global_kill = on
         self.store.set("global_kill", on)
         for r in self.runners.values():
@@ -278,12 +296,17 @@ class Supervisor:
         def on_trade(t: Trade) -> None:
             self.store.add_trade(t, source)
 
+        broker = self.broker
+        if self.desk is not None and cfg.broker_orders:
+            from worlds.live import MirrorBroker
+
+            broker = MirrorBroker(self.broker, self.desk, cfg.id, self.book)
         eng = BotEngine(
             cfg.id,
             cfg.symbol,
             cfg.strategy,
             r.risk,
-            self.broker,
+            broker,
             self.book,
             step,
             "paper",
@@ -432,7 +455,8 @@ class Supervisor:
             }
         return {
             "mode": "paper",
-            "live_trading": False,
+            "live_trading": bool(self.desk is not None and self.desk.armed()),
+            "broker": self.desk.status() if self.desk is not None else None,
             "feed": info,
             "global_kill": self.global_kill,
             "halt": self.halt_reason,
