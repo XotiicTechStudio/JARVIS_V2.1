@@ -7,13 +7,14 @@ from __future__ import annotations
 import asyncio
 import os
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from worlds import bots as botcfg
 from worlds.custom import AI_PROMPT, PREFIX, CustomBot, check
 from worlds.trading import strategies
 from worlds.trading.backtest import run as run_backtest
+from worlds.trading.backtest import walk_forward
 from worlds.trading.models import Bar
 from worlds.trading.risk import PROFILES
 
@@ -161,6 +162,66 @@ class BotLab:
         return await asyncio.to_thread(work)
 
 
+# settings the tuner tries; each strategy's own knob is added to the shared ones
+BASE_GRID: dict[str, list[Any]] = {"stop_atr": [1.0, 2.0, 3.0], "trail_atr": [2.0, 4.0]}
+KIND_GRID: dict[str, dict[str, list[Any]]] = {
+    "rsi2_pullback": {"rsi_low": [5, 15]},
+    "mean_reversion": {"stretch_atr": [1.5, 2.5]},
+    "orb5_rvol": {"rvol": [1.0, 1.5]},
+    "noise_momentum": {"lookback": [10, 14]},
+    "breakout": {"volume_x": [1.0, 1.5]},
+    "squeeze_breakout": {"volume_x": [1.0, 1.5]},
+    "momentum": {"volume_x": [1.2, 2.0]},
+    "gap_and_go": {"gap_pct": [0.3, 0.6]},
+    "orb": {"range_minutes": [5, 15]},
+    "last_half_hour": {"confirm": [0, 1]},
+}
+
+
+def tune(
+    bars: list[Bar], strategy: Any, symbol: str, bot: str, profile: str = "low"
+) -> dict[str, Any]:
+    """Walk-forward tuning: pick settings on one block of days, score them on the next block
+    the choice never saw. Only those unseen-day results are the evidence. Recommends the settings
+    picked on the most recent block."""
+    grid: dict[str, Sequence[Any]] = {**BASE_GRID, **KIND_GRID.get(strategy.kind, {})}
+    res = walk_forward(
+        bars,
+        strategy,
+        grid,
+        folds=3,
+        min_trades=2,
+        symbol=symbol,
+        bot=bot,
+        profile=PROFILES[profile],
+        start_cash=10_000.0,
+        allow_short=strategy.allow_short,
+    )
+    picked = [f["params"] for f in res["folds"] if f.get("params")]
+    oos = res["out_of_sample"]
+    base = run_backtest(
+        bars,
+        strategy,
+        symbol=symbol,
+        bot=bot,
+        profile=PROFILES[profile],
+        start_cash=10_000.0,
+        allow_short=strategy.allow_short,
+    ).metrics
+    return {
+        "folds": res["folds"],
+        "out_of_sample": {k: oos.get(k) for k in ("trades", "win_rate", "net_pnl", "max_drawdown")},
+        "current": {k: base.get(k) for k in ("trades", "win_rate", "net_pnl", "max_drawdown")},
+        "recommended": picked[-1] if picked else None,
+        "days": len({b.ts.date() for b in bars}),
+        "verdict": (
+            "Tuned settings made money on days they never saw."
+            if (oos.get("net_pnl") or 0) > 0 and (oos.get("trades") or 0) >= 3
+            else "Tuned settings did NOT make money on unseen days: no proven edge here."
+        ),
+    }
+
+
 # the full team: one bot per strategy, on QQQ and SPY (templates; created watch-only)
 TEAM: dict[str, dict[str, Any]] = {
     **botcfg.TEMPLATES,
@@ -211,6 +272,63 @@ TEAM: dict[str, dict[str, Any]] = {
         "symbol": "SPY",
         "notes": "15-minute opening range breakout.",
         "strategy": {"kind": "orb", "style": "both"},
+    },
+    "spy-noise": {
+        "name": "SPY NOISE",
+        "symbol": "SPY",
+        "notes": "Research: noise-area intraday momentum (Zarattini, Aziz & Barbon 2024).",
+        "strategy": {
+            "kind": "noise_momentum",
+            "style": "trend",
+            "trail_atr": 4.0,
+            "trend_filter": False,
+            "chop_filter": False,
+            "allow_short": True,
+            "max_hold_bars": 400,
+        },
+    },
+    "qqq-noise": {
+        "name": "QQQ NOISE",
+        "symbol": "QQQ",
+        "notes": "Research: noise-area intraday momentum on QQQ.",
+        "strategy": {
+            "kind": "noise_momentum",
+            "style": "trend",
+            "trail_atr": 4.0,
+            "trend_filter": False,
+            "chop_filter": False,
+            "allow_short": True,
+            "max_hold_bars": 400,
+        },
+    },
+    "spy-last30": {
+        "name": "SPY LAST 30",
+        "symbol": "SPY",
+        "notes": "Research: first half hour predicts the last (Gao, Han, Li & Zhou 2018).",
+        "strategy": {
+            "kind": "last_half_hour",
+            "style": "trend",
+            "stop_atr": 3.0,
+            "trail_atr": 6.0,
+            "trend_filter": False,
+            "chop_filter": False,
+            "allow_short": True,
+        },
+    },
+    "qqq-orb5": {
+        "name": "QQQ ORB5",
+        "symbol": "QQQ",
+        "notes": "Research: 5-minute ORB on high opening volume (Zarattini, Barbon & Aziz 2024).",
+        "strategy": {
+            "kind": "orb5_rvol",
+            "style": "trend",
+            "stop_atr": 1.0,
+            "trail_atr": 8.0,
+            "trend_filter": False,
+            "chop_filter": False,
+            "allow_short": True,
+            "max_hold_bars": 400,
+        },
     },
     "qqq-fade": {
         "name": "QQQ FADE",

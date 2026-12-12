@@ -160,17 +160,71 @@ for (let i = 0; i < 48; i++) {
 }
 city.add(lamps);
 
-// the background skyline: a ring of lit buildings far out
+// the background: a dense skyline, a glass grid wall (drawn only on the far side, so it's always a
+// backdrop), neon billboards on poles, and a big board charting the real paper P/L by day
+const billboards = [];
+let chartBoard = null;
 {
-  const r = rng(42), tex = windowTex(99, 4, 8, .35);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  const r = rng(42), tex = windowTex(99, 4, 10, .35);
   const mat = new THREE.MeshStandardMaterial({ color: 0x080205, map: tex, emissiveMap: tex, emissive: 0xffd0d8, emissiveIntensity: .42, roughness: .8 });
-  for (let i = 0; i < 70; i++) {
-    if (r() < .2) continue; // a few gaps so the island edge shows
-    const a = i / 70 * Math.PI * 2 + r() * .03, d = 90 + r() * 22, h = 5 + r() * 18, w = 5 + r() * 5;
-    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), mat);
+  for (let i = 0; i < 120; i++) {
+    if (r() < .1) continue;
+    const a = i / 120 * Math.PI * 2 + r() * .02, d = 100 + r() * 18, h = 8 + r() * 32 * (r() < .2 ? 1.6 : 1), w = 4 + r() * 6;
+    const b = new THREE.Mesh(r() < .25 ? new THREE.CylinderGeometry(w / 2, w / 2, h, 16) : new THREE.BoxGeometry(w, h, w), mat);
     b.position.set(Math.cos(a) * d, h / 2, Math.sin(a) * d); b.rotation.y = -a; city.add(b);
   }
+  const G = canvasTex(1024, 256), g = G.g;
+  g.strokeStyle = "rgba(255,42,79,.55)"; g.lineWidth = 2;
+  for (let x = 0; x <= 1024; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 256); g.stroke(); }
+  g.strokeStyle = "rgba(255,42,79,.3)";
+  for (let y = 0; y <= 256; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(1024, y); g.stroke(); }
+  G.t.wrapS = THREE.RepeatWrapping; G.t.repeat.set(10, 1); G.t.needsUpdate = true;
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(97, 97, 36, 160, 1, true), new THREE.MeshBasicMaterial({
+    map: G.t, color: 0x6a1020, transparent: true, opacity: .9, side: THREE.BackSide, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  glass.position.y = 18; city.add(glass);
+  // billboards facing the middle of the island
+  const words = ["BUY THE DIP", "VWAP", "THETA GANG", "CUT LOSSES FAST", "STONKS", "PAPER P/L"];
+  const poleM = new THREE.MeshStandardMaterial({ color: 0x1b1d27, metalness: .7, roughness: .35 });
+  words.forEach((w, i) => {
+    const a = (i + .5) / words.length * Math.PI * 2 + .3, d = 104;
+    const grp = new THREE.Group(); grp.position.set(Math.cos(a) * d, 0, Math.sin(a) * d); grp.lookAt(0, 0, 0); city.add(grp);
+    const big = w === "PAPER P/L", W = big ? 30 : 22, H = big ? 13 : 6.5, y = big ? 34 : 30;
+    for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(.35, .35, y), poleM); p.position.set(s * W * .3, y / 2, 0); grp.add(p); }
+    const T = canvasTex(1024, Math.round(1024 * H / W));
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: T.t, toneMapped: false }));
+    face.position.set(0, y + H / 2, .3); grp.add(face);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(W + .6, H + .6, .5), poleM); back.position.set(0, y + H / 2, 0); grp.add(back);
+    if (big) chartBoard = T;
+    else {
+      const { g: c, c: cv } = T;
+      c.fillStyle = "#0a0104"; c.fillRect(0, 0, cv.width, cv.height);
+      c.strokeStyle = "#ff2a4f"; c.lineWidth = 14; c.strokeRect(12, 12, cv.width - 24, cv.height - 24);
+      c.shadowColor = "#ff2a4f"; c.shadowBlur = 30; c.fillStyle = "#ffe6ea"; c.textAlign = "center"; c.textBaseline = "middle";
+      c.font = `900 ${Math.min(150, 1700 / w.length)}px "Segoe UI", sans-serif`; c.fillText(w, cv.width / 2, cv.height / 2 + 6);
+      T.t.needsUpdate = true;
+    }
+    billboards.push(grp);
+  });
+}
+function drawChartBoard() {
+  if (!chartBoard) return;
+  const daily = S3.perf?.daily || {}, days = Object.keys(daily).sort();
+  const key = days.map(d => d + daily[d]).join("|");
+  if (chartBoard.key === key) return; chartBoard.key = key;
+  const { g, c, t } = chartBoard, W = c.width, H = c.height;
+  g.fillStyle = "#0a0104"; g.fillRect(0, 0, W, H);
+  g.strokeStyle = "#ff2a4f"; g.lineWidth = 12; g.strokeRect(10, 10, W - 20, H - 20);
+  g.fillStyle = "#ffd27a"; g.font = '800 46px "Segoe UI", sans-serif'; g.textAlign = "left"; g.fillText("PAPER P/L BY DAY", 40, 72);
+  const vals = []; let run = 0;
+  for (const d of days) { const v = daily[d]; run += typeof v === "number" ? v : (v?.pnl ?? 0); vals.push(run); }
+  if (vals.length < 2) { g.fillStyle = "#e0c4ca"; g.font = '600 36px "Segoe UI", sans-serif'; g.fillText("no closed paper trades yet", 40, H / 2 + 20); t.needsUpdate = true; return; }
+  const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), pad = 40, top = 110, bot = H - 50;
+  const X = i => pad + i / (vals.length - 1) * (W - 2 * pad), Y = v => bot - (v - lo) / ((hi - lo) || 1) * (bot - top);
+  g.strokeStyle = "rgba(255,255,255,.25)"; g.lineWidth = 2; g.beginPath(); g.moveTo(pad, Y(0)); g.lineTo(W - pad, Y(0)); g.stroke();
+  g.strokeStyle = run >= 0 ? "#3dff9a" : "#ff4d6d"; g.lineWidth = 8; g.shadowColor = g.strokeStyle; g.shadowBlur = 20;
+  g.beginPath(); vals.forEach((v, i) => (i ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)))); g.stroke(); g.shadowBlur = 0;
+  g.fillStyle = run >= 0 ? "#3dff9a" : "#ff6b81"; g.font = '900 58px "Segoe UI", sans-serif'; g.textAlign = "right"; g.fillText(usd(run), W - 40, 76);
+  t.needsUpdate = true;
 }
 
 // the Vault: dome on a pillared drum. White = trading allowed, red = kill switch / halt.
@@ -227,64 +281,173 @@ const LOOK = {
 const towers = new Map(); // bot id -> {group, mats, label, beam, halo, hit, line}
 const hitTargets = [];
 
+// each bot gets a whole city block: a plaza, its own building (five styles, so neighbours differ),
+// a cluster of smaller buildings with roof details, trees, a name sign and its own light beam.
+// The main building grows with the bot's real earnings rank (best earner = tallest).
+const BEAMS = [0xff2a4f, 0xff5cc8, 0xffe6ea, 0xffb547, 0xff7a3a, 0xc85cff];
+const STYLES = ["stepped", "cylinder", "twist", "spire", "slab"];
 function buildTower(id, k, n) {
   const g = new THREE.Group(), r = rng(hash(id));
-  const R = Math.min(72, Math.max(42, n * 8)), a = -Math.PI / 2 + ((k + .5) / n) * Math.PI * 2;
+  const R = Math.min(78, Math.max(44, n * 6.2)), a = -Math.PI / 2 + ((k + .5) / n) * Math.PI * 2;
   g.position.set(Math.cos(a) * R, 0, Math.sin(a) * R);
+  g.rotation.y = -a - Math.PI / 2; // the block's front (+z) faces the Vault
   const mats = [];
-  const tierMat = (seed, cols, rows) => {
-    const tex = windowTex(seed, cols, rows, .6);
+  const winMat = (seed, cols, rows, lit = .6) => {
+    const tex = windowTex(seed, cols, rows, lit);
     const m = new THREE.MeshPhysicalMaterial({ color: 0x080205, map: tex, emissiveMap: tex, emissive: 0xffd6dc, emissiveIntensity: 1, roughness: .32, metalness: .45, clearcoat: 1, clearcoatRoughness: .25 });
     mats.push(m); return m;
   };
-  const base = new THREE.Mesh(new RoundedBoxGeometry(16, 1.2, 16, 3, .5), new THREE.MeshPhysicalMaterial({ color: 0x1a060c, roughness: .4, metalness: .4, clearcoat: .6 }));
-  base.position.y = .6; g.add(base);
-  const lobby = new THREE.Mesh(new RoundedBoxGeometry(11, 1.6, 11, 3, .6), new THREE.MeshBasicMaterial({ color: 0xff3355, toneMapped: false, transparent: true, opacity: .55 }));
-  lobby.position.y = 2; g.add(lobby);
   const neonM = new THREE.MeshBasicMaterial({ color: 0xff2a4f, toneMapped: false });
-  // stacked tiers, each a bit narrower
-  let y = 1.2, w = 9;
-  const tiers = 4 + Math.floor(r() * 2);
-  for (let i = 0; i < tiers; i++) {
-    const h = 7 + r() * 4, rad = Math.min(1.3, w * .13);
-    const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, w, 3, rad), tierMat(hash(id) + i, 7, 9));
-    m.position.y = y + h / 2 + (i === 0 ? 1.6 : 0); g.add(m);
-    const c = w / 2 - rad + rad * Math.SQRT1_2 + .05;
-    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(.16, h * .92, .16), neonM); strip.position.set(sx * c, y + h / 2 + (i === 0 ? 1.6 : 0), sz * c); g.add(strip);
+  const darkM = new THREE.MeshStandardMaterial({ color: 0x14040a, roughness: .5, metalness: .4 });
+  // plaza with a glowing edge
+  const plazaM = new THREE.Mesh(new RoundedBoxGeometry(19, .8, 19, 2, .3), new THREE.MeshPhysicalMaterial({ color: 0x12040a, roughness: .35, metalness: .5, clearcoat: .7 }));
+  plazaM.position.y = .4; g.add(plazaM);
+  const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(19.2, .05, 19.2)), new THREE.LineBasicMaterial({ color: 0xff2a4f, toneMapped: false }));
+  edge.position.y = .82; g.add(edge);
+  // the main building
+  const main = new THREE.Group(); main.position.y = .8; g.add(main);
+  const style = STYLES[k % STYLES.length];
+  let y = 0;
+  if (style === "stepped") {
+    let w = 8.5;
+    const tiers = 4 + Math.floor(r() * 2);
+    for (let i = 0; i < tiers; i++) {
+      const h = 6.5 + r() * 3.5, rad = Math.min(1.2, w * .13);
+      const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, w, 3, rad), winMat(hash(id) + i, 7, 9)); m.position.y = y + h / 2; main.add(m);
+      const c = w / 2 - rad + rad * Math.SQRT1_2 + .05;
+      for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const s = new THREE.Mesh(new THREE.BoxGeometry(.15, h * .92, .15), neonM); s.position.set(sx * c, y + h / 2, sz * c); main.add(s); }
+      const trim = new THREE.Mesh(new RoundedBoxGeometry(w + .6, .4, w + .6, 2, .18), neonM); trim.position.y = y + h; main.add(trim);
+      y += h; w *= .8;
     }
-    const trim = new THREE.Mesh(new RoundedBoxGeometry(w + .6, .4, w + .6, 2, .18), new THREE.MeshBasicMaterial({ color: 0xdc143c, toneMapped: false }));
-    trim.position.y = y + h + (i === 0 ? 1.6 : 0); g.add(trim);
-    if (i === 0) y += 1.6;
-    y += h; w *= .8;
+  } else if (style === "cylinder") {
+    let rad = 4.6;
+    for (let i = 0; i < 4; i++) {
+      const h = 8 + r() * 4, m = new THREE.Mesh(new THREE.CylinderGeometry(rad * .94, rad, h, 40), winMat(hash(id) + i, 16, 9));
+      m.position.y = y + h / 2; main.add(m);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(rad + .1, .14, 8, 48), neonM); ring.rotation.x = Math.PI / 2; ring.position.y = y + h; main.add(ring);
+      y += h; rad *= .78;
+    }
+  } else if (style === "twist") {
+    const floors = 9, h = 4.4;
+    for (let i = 0; i < floors; i++) {
+      const w = 7.6 - i * .32, m = new THREE.Mesh(new RoundedBoxGeometry(w, h, w, 2, .5), winMat(hash(id) + (i % 3), 6, 4));
+      m.position.y = y + h / 2; m.rotation.y = i * .13; main.add(m);
+      const t = new THREE.Mesh(new RoundedBoxGeometry(w + .4, .18, w + .4, 1, .08), neonM); t.position.y = y + h; t.rotation.y = i * .13; main.add(t);
+      y += h;
+    }
+  } else if (style === "spire") {
+    const h = 34 + r() * 8, m = new THREE.Mesh(new RoundedBoxGeometry(6, h, 6, 3, 1.4), winMat(hash(id), 5, 22));
+    m.position.y = h / 2; main.add(m);
+    for (const s of [-1, 1]) { const fin = new THREE.Mesh(new THREE.BoxGeometry(.3, h * .9, 2.2), neonM); fin.position.set(s * 3.1, h * .45, 0); main.add(fin); }
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(4.3, 7, 4), new THREE.MeshPhysicalMaterial({ color: 0x1a0509, metalness: .8, roughness: .2, emissive: 0x5a0818 }));
+    cap.position.y = h + 3.5; cap.rotation.y = Math.PI / 4; main.add(cap);
+    y = h + 5;
+  } else { // slab: a wide glass slab with a side tower
+    const h = 26 + r() * 6, m = new THREE.Mesh(new RoundedBoxGeometry(10, h, 4.5, 3, .8), winMat(hash(id), 10, 16));
+    m.position.y = h / 2; main.add(m);
+    const side = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, h + 7, 28), winMat(hash(id) + 5, 8, 18)); side.position.set(4.4, (h + 7) / 2, 1.6); main.add(side);
+    for (let i = 1; i < 6; i++) { const s = new THREE.Mesh(new THREE.BoxGeometry(10.3, .16, .2), neonM); s.position.set(0, i * h / 6, 2.3); main.add(s); }
+    y = h + 7;
   }
-  const spire = new THREE.Mesh(new THREE.ConeGeometry(.9, 7, 8), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffd6dc, emissiveIntensity: 1.5 }));
-  spire.position.y = y + 3.5; g.add(spire); mats.push(spire.material);
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(w * .55, w * .7, 1.4, 32, 1, true), new THREE.MeshBasicMaterial({ color: 0xff2a4f, toneMapped: false, transparent: true, opacity: .5, side: THREE.DoubleSide }));
-  crown.position.y = y + .7; g.add(crown);
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(.7, 6, 8), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffd6dc, emissiveIntensity: 1.5 }));
+  spire.position.y = y + 3; main.add(spire); mats.push(spire.material);
   const blink = new THREE.Mesh(new THREE.SphereGeometry(.35, 12, 10), new THREE.MeshBasicMaterial({ color: 0xff1030, toneMapped: false }));
-  blink.position.y = y + 7.2; g.add(blink);
-  // little neighbours around the tower
-  const small = tierMat(hash(id) + 77, 4, 8);
-  for (let i = 0; i < 6; i++) {
-    const h = 4 + r() * 8, s = new THREE.Mesh(new RoundedBoxGeometry(3, h, 3, 2, .4), small), q = i / 6 * Math.PI * 2 + .4;
-    s.position.set(Math.cos(q) * 6.3, 1.2 + h / 2, Math.sin(q) * 6.3); g.add(s);
+  blink.position.y = y + 6.3; main.add(blink);
+  // name sign on the front, at the foot of the building
+  const signT = canvasTex(512, 160);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(7, 2.2), new THREE.MeshBasicMaterial({ map: signT.t, transparent: true, toneMapped: false }));
+  sign.position.set(0, 6.5, style === "slab" ? 2.4 : style === "spire" ? 3.15 : style === "cylinder" ? 4.75 : 4.45); main.add(sign);
+  // the cluster: smaller buildings of different shapes around the plaza, with roof details
+  const spots = [[-6.5, -6.5], [0, -7], [6.5, -6.5], [-7, 0], [7, 0], [-6.5, 6.5], [6.5, 6.5]];
+  const roofM = new THREE.MeshStandardMaterial({ color: 0x2a0812, emissive: 0xdc143c, emissiveIntensity: .6 });
+  spots.forEach(([x, z], i) => {
+    if (r() < .12) return;
+    const w = 2.6 + r() * 2, d = 2.6 + r() * 2, h = 3 + r() * 9, round = r() < .3;
+    const geo = round ? new THREE.CylinderGeometry(w / 2, w / 2, h, 20) : new RoundedBoxGeometry(w, h, d, 2, .3);
+    const b = new THREE.Mesh(geo, winMat(hash(id) + 30 + i, 3, Math.max(2, Math.round(h / 1.4)), .5)); b.position.set(x, .8 + h / 2, z); g.add(b);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(w * .45, .6, d * .45), roofM); roof.position.set(x, .8 + h + .3, z); g.add(roof);
+    if (r() < .4) { const ant = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, 2.5), darkM); ant.position.set(x + w * .2, .8 + h + 1.25, z); g.add(ant); }
+  });
+  // trees at the plaza corners and along the front
+  const treeM = new THREE.MeshStandardMaterial({ color: 0x2a0710, emissive: 0xff2a4f, emissiveIntensity: .35, roughness: .6 });
+  for (const [x, z] of [[-8.6, 8.6], [8.6, 8.6], [-8.6, -8.6], [8.6, -8.6], [-3.5, 8.8], [3.5, 8.8]]) {
+    const t = new THREE.Mesh(new THREE.ConeGeometry(.75, 2.2, 10), treeM); t.position.set(x, 1.9, z); g.add(t);
   }
-  // halo ring + light beam (shown when the bot works / holds a trade)
-  const halo = new THREE.Mesh(new THREE.TorusGeometry(5.5, .18, 8, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
-  halo.rotation.x = Math.PI / 2; halo.position.y = y + 1; g.add(halo);
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.6, 140, 24, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: .32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
-  beam.position.y = y + 70; g.add(beam);
-  const label = makeLabel(25, 11); label.position.y = y + 15; g.add(label);
-  const hit = new THREE.Mesh(new THREE.BoxGeometry(16, y + 10, 16), new THREE.MeshBasicMaterial({ visible: false }));
-  hit.position.y = (y + 10) / 2; hit.userData.bot = id; g.add(hit); hitTargets.push(hit);
-  // a thin light line to the Vault
-  const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, y + 1, 0), new THREE.Vector3(-g.position.x, 14, -g.position.z)]);
+  // halo + beam (each bot its own colour) and a label above
+  const color = BEAMS[k % BEAMS.length];
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(5, .16, 8, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
+  halo.rotation.x = Math.PI / 2; g.add(halo);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.2, 140, 24, 1, true),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+  g.add(beam);
+  const label = makeLabel(22, 9.6); g.add(label);
+  const cross = new THREE.Group(); g.add(cross); cross.visible = false; // goal hit: the big ring and crosshair
+  const cm = new THREE.MeshBasicMaterial({ color: 0xffe9a8, toneMapped: false });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(10, .22, 8, 96), cm); cross.add(ring);
+  for (const [w, h] of [[26, .3], [.3, 26]]) cross.add(new THREE.Mesh(new THREE.BoxGeometry(w, h, .3), cm));
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(19, 60, 19), new THREE.MeshBasicMaterial({ visible: false }));
+  hit.position.y = 30; hit.userData.bot = id; g.add(hit); hitTargets.push(hit);
+  // a thin light line to the Vault (in the block's own space)
+  const toVault = new THREE.Vector3(0, 14, 0); g.updateMatrixWorld(); g.worldToLocal(toVault);
+  const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, y, 0), toVault]);
   const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xff4d6d, transparent: true, opacity: .35, toneMapped: false }));
   g.add(line);
   city.add(g);
-  return { group: g, mats, label, beam, halo, hit, line, blink, top: y };
+  const tw = { group: g, main, mats, label, beam, halo, hit, line, blink, sign, signT, color, cross, baseTop: y + .8, top: y + .8, scale: 1 };
+  placeTop(tw, 1);
+  return tw;
+}
+// grow / shrink the main building and move what sits on top of it
+function placeTop(tw, s) {
+  tw.scale = s; tw.main.scale.y = s; tw.top = tw.baseTop * s;
+  tw.halo.position.y = tw.top + 1; tw.beam.position.y = tw.top + 70; tw.label.position.y = tw.top + 13;
+  tw.cross.position.y = tw.top + 13;
+  const p = tw.line.geometry.attributes.position; p.setY(0, tw.top); p.needsUpdate = true;
+}
+function drawSign(tw, name, earned) {
+  const key = name + "|" + earned.toFixed(2);
+  if (tw.signT.key === key) return; tw.signT.key = key;
+  const { g, c, t } = tw.signT;
+  g.clearRect(0, 0, c.width, c.height);
+  roundRect(g, 6, 6, c.width - 12, c.height - 12, 18); g.fillStyle = "rgba(12,2,6,.92)"; g.fill();
+  g.lineWidth = 6; g.strokeStyle = earned > 0 ? "#3dff9a" : earned < 0 ? "#ff4d6d" : "#ff2a4f"; g.stroke();
+  g.textAlign = "center"; g.fillStyle = "#ffffff"; g.font = '800 52px "Segoe UI", sans-serif'; g.fillText(fit(g, name, 470), c.width / 2, 66);
+  g.fillStyle = earned > 0 ? "#3dff9a" : earned < 0 ? "#ff6b81" : "#e0c4ca"; g.font = '800 46px "Segoe UI", sans-serif'; g.fillText(usd(earned), c.width / 2, 126);
+  t.needsUpdate = true;
+}
+// a floating price sign per stock, over the first block that trades it (real last price)
+const quoteSigns = new Map();
+function drawQuotes(S) {
+  const seen = new Set();
+  for (const b of S.bots) {
+    const sym = b.config.symbol, q = S.quotes?.[sym], tw = towers.get(b.id);
+    if (seen.has(sym) || !q || !tw) continue;
+    seen.add(sym);
+    let s = quoteSigns.get(sym);
+    if (!s) { s = makeLabel(18, 7); city.add(s); quoteSigns.set(sym, s); }
+    const p = tw.group.position;
+    s.position.set(p.x * .82, tw.top + 26, p.z * .82);
+    const ch = q.change_pct;
+    drawLabel(s, [
+      { text: sym, color: "#ffffff", size: 44, bold: true },
+      { text: `${q.last.toFixed(2)}${ch == null ? "" : `  ${ch >= 0 ? "+" : ""}${ch.toFixed(2)}%`}`, color: ch == null ? "#e0c4ca" : ch >= 0 ? "#3dff9a" : "#ff6b81", size: 40, bold: true },
+    ], ch == null ? "#ff2a4f" : ch >= 0 ? "#3dff9a" : "#ff4d6d");
+  }
+  for (const [sym, s] of quoteSigns) s.visible = seen.has(sym);
+}
+// payroll: tap the Vault to see what each bot earned (real closed paper trades)
+function showPayroll() {
+  const S = S3.state; if (!S) return;
+  const by = S3.perf?.by_bot || {};
+  const rows = [...S.bots].sort((a, b) => (by[b.id] || 0) - (by[a.id] || 0)).map(b => {
+    const e = by[b.id] || 0, on = !["stopped", "error"].includes(b.status);
+    return `<tr><td>${esc(b.config.name)}</td><td>${on ? "on shift" : "off"}</td><td class="num">${b.today.trades ?? 0}</td><td class="num ${b.today.pnl >= 0 ? "pos" : "neg"}">${esc(usd(b.today.pnl || 0))}</td><td class="num ${e >= 0 ? "pos" : "neg"}"><b>${esc(usd(e))}</b></td></tr>`;
+  }).join("");
+  const box = $("c3Payroll");
+  box.innerHTML = `<div class="c3-pay-head"><b>PAYROLL</b> · paper money, closed trades only <button id="c3PayX">✕</button></div>
+    <table class="grid"><tr><th>Worker</th><th>Shift</th><th>Trades today</th><th>Today</th><th>All time</th></tr>${rows}</table>`;
+  box.hidden = false;
+  $("c3PayX").onclick = () => { box.hidden = true; };
 }
 function rebuildTowers(bots) {
   for (const t of towers.values()) city.remove(t.group);
@@ -317,23 +480,33 @@ function updateTowers() {
   const S = S3.state; if (!S) return;
   const ids = S.bots.map(b => b.id).join("|");
   if (ids !== [...towers.keys()].join("|")) rebuildTowers(S.bots);
+  const earnedOf = b => S3.perf?.by_bot?.[b.id] ?? 0;
+  const ranked = [...S.bots].sort((x, y) => earnedOf(y) - earnedOf(x));
   for (const b of S.bots) {
     const t = towers.get(b.id), st = statusLine(b), look = st.look;
+    const rank = ranked.indexOf(b), n = S.bots.length;
+    const s = earnedOf(b) === 0 && ranked.every(x => earnedOf(x) === 0) ? 1 : 1.3 - .55 * rank / Math.max(1, n - 1);
+    if (Math.abs(s - t.scale) > .01) placeTop(t, s);
+    drawSign(t, b.config.name, earnedOf(b));
     for (const m of t.mats) { m.emissive.setHex(look.c); m.emissiveIntensity = look.i; }
     const working = !["stopped", "error"].includes(b.status) && !b.killed;
     t.halo.visible = working;
     t.halo.material.color.setHex(look.c);
     const goal = goalHit(b);
-    t.beam.visible = !!b.position || goal;
-    t.beam.material.color.setHex(goal ? 0xffe9a8 : 0xffc35a);
+    t.beam.visible = working || goal;
+    t.beam.material.color.setHex(goal ? 0xffe9a8 : t.color);
+    t.beam.userData.boost = b.position || goal ? 1.8 : 1;
+    t.cross.visible = goal;
     t.line.material.opacity = working ? .45 : .1;
     const earned = S3.perf?.by_bot?.[b.id] ?? 0;
     drawLabel(t.label, [
       { text: (goal ? "★ " : "") + b.config.name, color: "#ffffff", size: 40, bold: true },
-      { text: goal ? "goal hit today · " + usd(b.today.pnl) : st.text, color: goal ? "#ffe27a" : look.css, size: 28 },
+      { text: goal ? "goal hit · off duty · " + usd(b.today.pnl) : st.text, color: goal ? "#ffe27a" : look.css, size: 28 },
       { text: `earned ${usd(earned)} · ${b.config.symbol}`, color: earned > 0 ? "#3dff9a" : earned < 0 ? "#ff5d7a" : "#e0c4ca", size: 28, bold: true },
     ], goal ? "#ffe27a" : look.css);
   }
+  drawChartBoard();
+  drawQuotes(S);
   // the Vault
   const blocked = S.global_kill || S.halt;
   vaultGlow.emissive.setHex(blocked ? 0xff0022 : 0xffe6c8);
@@ -343,7 +516,7 @@ function updateTowers() {
   drawLabel(vaultLabel, [
     { text: blocked ? "RISK CONTROL · TRADING BLOCKED" : `THE VAULT · ${days} TRADING DAY${days === 1 ? "" : "S"}`, color: blocked ? "#ff8a9e" : "#ffd27a", size: 30, bold: true },
     { text: usd(net), color: net > 0 ? "#3dff9a" : net < 0 ? "#ff5d7a" : "#ffffff", size: 64, bold: true },
-    { text: "paper money · closed trades only", color: "#e0c4ca", size: 22 },
+    { text: `${S.bots.filter(x => !["stopped", "error"].includes(x.status)).length} workers on shift · tap for payroll`, color: "#e0c4ca", size: 22 },
   ], blocked ? "#ff4d6d" : "#ffd27a");
 }
 
@@ -776,11 +949,18 @@ function drawDesk() {
 // --- HTML overlays: clock, chips, day strip, ticker, speed ---------------------------------------
 wrap.insertAdjacentHTML("beforeend", `
   <div class="c3-top"><div class="c3-clock" id="c3Clock"></div>
-    <div class="c3-row"><button class="c3-back" id="c3Back" hidden>◀ City</button><div class="c3-chips" id="c3Chips"></div></div></div>
+    <div class="c3-row"><button class="c3-back" id="c3Back" hidden>◀ City</button><button class="c3-team" id="c3Team">▶ Start team</button><div class="c3-chips" id="c3Chips"></div></div></div>
   <div class="c3-speed" id="c3Speed" hidden></div>
+  <div class="c3-payroll" id="c3Payroll" hidden></div>
   <div class="c3-bottom"><div class="c3-days" id="c3Days"></div><div class="c3-ticker"><div class="c3-tape" id="c3Tape"></div></div></div>`);
 const $ = id => document.getElementById(id);
 
+const PHRASES = { "trailing stop": "rode the trail", "quick target": "hit the target", "profit lock": "locked the profit",
+  "stop loss": "stopped out", "end of day": "closed for the day", "time exit": "timed out" };
+function phrase(t) {
+  const p = PHRASES[t.exit_reason] || t.exit_reason;
+  return (t.pnl > 0 ? "💰 " : "") + p;
+}
 function updateOverlays() {
   const S = S3.state; if (!S) return;
   const lastBars = S.bots.map(b => b.last_bar?.ts).filter(Boolean).sort();
@@ -791,7 +971,11 @@ function updateOverlays() {
     const st = statusLine(b);
     return `<button class="c3-chip${b.id === S3.selected && view === "desk" ? " on" : ""}" data-id="${esc(b.id)}" style="--c:${st.look.css}"><b>${esc(b.config.name)}</b> ${esc(st.text)}</button>`;
   }).join("");
-  hint.textContent = S.bots.length ? "" : "No bots yet. Make one on the Setup Card, load market data, then press Start.";
+  hint.textContent = S.bots.length ? "" : "No bots yet. Press Start team, or make one on the Setup Card.";
+  const running = S.bots.filter(b => !["stopped", "error"].includes(b.status));
+  const tb = $("c3Team");
+  tb.textContent = running.length ? `■ Stop team (${running.length})` : "▶ Start team";
+  tb.classList.toggle("on", running.length > 0);
   // replay speed (only for a replay feed)
   const sp = $("c3Speed");
   if (S.feed && !S.feed.realtime && S.feed.speed != null) {
@@ -824,7 +1008,7 @@ function updateStrip() {
   if (tape.dataset.key !== tk) {
     tape.dataset.key = tk;
     const names = Object.fromEntries((S3.state?.bots || []).map(b => [b.id, b.config.name]));
-    const items = trades.slice(0, 20).map(t => `<span><b>${esc(names[t.bot] || t.bot)}</b> ${esc(dayName(t.exit_ts))} ${esc(hhmm(t.exit_ts))} ${t.direction === "long" ? "▲" : "▼"} ${esc(t.direction)} ${t.qty} @ ${t.entry_price.toFixed(2)} → ${t.exit_price.toFixed(2)} <i class="${t.pnl >= 0 ? "pos" : "neg"}">${esc(usd(t.pnl))}</i> · ${esc(t.exit_reason)}</span>`).join("");
+    const items = trades.slice(0, 20).map(t => `<span><b>${esc(names[t.bot] || t.bot)}</b> ${esc(dayName(t.exit_ts))} ${esc(hhmm(t.exit_ts))} ${t.direction === "long" ? "▲" : "▼"} ${esc(t.direction)} ${t.qty} @ ${t.entry_price.toFixed(2)} → ${t.exit_price.toFixed(2)} <i class="${t.pnl >= 0 ? "pos" : "neg"}">${esc(usd(t.pnl))}</i> · ${esc(phrase(t))}</span>`).join("");
     tape.innerHTML = items ? items + items : `<span>No trades yet. Every trade the bots make shows up here.</span>`;
     tape.style.animationDuration = Math.max(20, trades.length * 6) + "s";
     tape.classList.toggle("still", !items);
@@ -833,6 +1017,22 @@ function updateStrip() {
 
 $("c3Chips").addEventListener("click", e => { const b = e.target.closest(".c3-chip"); if (b) enterDesk(b.dataset.id); });
 $("c3Back").addEventListener("click", () => leaveDesk());
+// Start team: the whole team trades SIMULATED money on the live market (never broker orders)
+$("c3Team").addEventListener("click", async () => {
+  const S = S3.state; if (!S) return;
+  const running = S.bots.filter(b => !["stopped", "error"].includes(b.status));
+  try {
+    if (running.length) {
+      if (!await window.confirmBox(`Stop all ${running.length} running bots? Open paper positions close at the next bar's open.`)) return;
+      for (const b of running) await window.api(`/api/bots/${encodeURIComponent(b.id)}/stop`, { method: "POST" });
+      hint.textContent = "Team stopped.";
+    } else {
+      if (!await window.confirmBox("Start the whole team? Every bot trades simulated (paper) money on the live market, low risk. No broker orders. Outside market hours they wait for 9:30 AM New York time (use the Paper Test tab to replay recent days instead).")) return;
+      const r = await window.api("/api/papertest", { method: "POST", body: { kind: "live" } });
+      hint.textContent = `Team started: ${r.started.length} bots on paper.`;
+    }
+  } catch (err) { hint.textContent = err.message; }
+});
 $("c3Speed").addEventListener("click", async e => {
   const b = e.target.closest("button[data-speed]"); if (!b) return;
   try { const S = await window.api("/api/speed", { method: "POST", body: { speed: Number(b.dataset.speed) } }); City.update(S); }
@@ -877,6 +1077,7 @@ canvas.addEventListener("pointerup", async e => {
     ray.setFromCamera(ptr, cityCam);
     const hit = ray.intersectObjects(hitTargets)[0];
     if (hit) enterDesk(hit.object.userData.bot);
+    else if (ray.intersectObject(vault, true)[0]) showPayroll();
   } else {
     ray.setFromCamera(ptr, deskCam);
     if (ray.intersectObject(redBtn)[0]) await pressRedButton();
@@ -887,7 +1088,7 @@ canvas.addEventListener("pointermove", e => {
   const r = canvas.getBoundingClientRect();
   ptr.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ptr, view === "city" ? cityCam : deskCam);
-  const over = view === "city" ? ray.intersectObjects(hitTargets).length : ray.intersectObject(redBtn).length;
+  const over = view === "city" ? ray.intersectObjects(hitTargets).length || ray.intersectObject(vault, true).length : ray.intersectObject(redBtn).length;
   canvas.style.cursor = over ? "pointer" : "grab";
 });
 addEventListener("pointerup", () => { setTimeout(() => { down = null; }, 0); });
@@ -952,7 +1153,7 @@ function frame() {
   const t = clock.getElapsedTime();
   if (view === "city") {
     cityCtl.update();
-    for (const tw of towers.values()) { tw.blink.visible = (t + tw.top) % 1.6 < .25; tw.halo.rotation.z = t * .8; tw.halo.position.y = tw.top + 1 + Math.sin(t * 2) * .4; tw.beam.material.opacity = .22 + Math.sin(t * 3) * .08; }
+    for (const tw of towers.values()) { tw.blink.visible = (t + tw.top) % 1.6 < .25; tw.halo.rotation.z = t * .8; tw.halo.position.y = tw.top + 1 + Math.sin(t * 2) * .4; tw.beam.material.opacity = (.16 + Math.sin(t * 3 + tw.top) * .06) * (tw.beam.userData.boost || 1); }
     plaza.rotation.z = t * .1;
     surf.material.opacity = .14 + Math.sin(t * .9) * .1; surf.scale.setScalar(1 + Math.sin(t * .9) * .012);
     if (vault.userData.blocked) vaultGlow.emissiveIntensity = 1.2 + Math.sin(t * 6) * .6; else vaultGlow.emissiveIntensity = 1.6;

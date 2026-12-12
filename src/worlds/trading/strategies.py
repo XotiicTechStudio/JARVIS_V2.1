@@ -8,6 +8,7 @@ rules below are our own, written out in `RULES` and shown in the app.
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
@@ -117,6 +118,80 @@ class Context:
             else:
                 hi = max(hi or b.high, b.high)
             out[j] = hi
+        return out
+
+    @cached_property
+    def sessions(self) -> list[tuple[int, int]]:
+        """(first index, last index + 1) of each trading session in the bars."""
+        out, start = [], 0
+        for j in range(1, len(self.bars) + 1):
+            if j == len(self.bars) or session_date(self.bars[j].ts) != session_date(
+                self.bars[j - 1].ts
+            ):
+                out.append((start, j))
+                start = j
+        return out
+
+    def noise(self, lookback: int = 14) -> tuple[ind.Series, ind.Series]:
+        """Noise area (Zarattini, Aziz & Barbon 2024): around today's open, the average absolute
+        move from the open at this same minute of the day over the previous `lookback` sessions.
+        The band starts from max/min(open, yesterday's close) so a gap counts as noise."""
+        key = f"_noise{lookback}"
+        if key in self.__dict__:
+            return self.__dict__[key]  # type: ignore[no-any-return]
+        n = len(self.bars)
+        up: ind.Series = [None] * n
+        lo: ind.Series = [None] * n
+        hist: dict[int, deque[float]] = {}
+        prev_close: float | None = None
+        for a, z in self.sessions:
+            o = self.bars[a].open
+            hi_base, lo_base = max(o, prev_close or o), min(o, prev_close or o)
+            today: dict[int, float] = {}
+            for j in range(a, z):
+                m = int(minutes_since_open(self.bars[j].ts))
+                q = hist.get(m)
+                if q is not None and len(q) >= min(5, lookback):
+                    s = sum(q) / len(q)
+                    up[j], lo[j] = hi_base * (1 + s), lo_base * (1 - s)
+                today[m] = abs(self.bars[j].close / o - 1) if o else 0.0
+            for m, v in today.items():
+                hist.setdefault(m, deque(maxlen=lookback)).append(v)
+            prev_close = self.bars[z - 1].close
+        self.__dict__[key] = (up, lo)
+        return up, lo
+
+    @cached_property
+    def opening(self) -> dict[int, dict[str, float]]:
+        """Per session start index: previous close, first-5-minute range, direction, volume."""
+        out: dict[int, dict[str, float]] = {}
+        prev_close = None
+        for a, z in self.sessions:
+            first = [b for b in self.bars[a:z] if minutes_since_open(b.ts) < 5]
+            d: dict[str, float] = {"prev_close": prev_close or self.bars[a].open}
+            if first:
+                d.update(
+                    hi=max(b.high for b in first),
+                    lo=min(b.low for b in first),
+                    dir=1.0
+                    if first[-1].close > first[0].open
+                    else -1.0
+                    if first[-1].close < first[0].open
+                    else 0.0,
+                    vol=sum(b.volume for b in first),
+                    n=len(first),
+                )
+            out[a] = d
+            prev_close = self.bars[z - 1].close
+        return out
+
+    @cached_property
+    def session_of(self) -> list[int]:
+        """For each bar, the index where its session starts."""
+        out = [0] * len(self.bars)
+        for a, z in self.sessions:
+            for j in range(a, z):
+                out[j] = a
         return out
 
     @cached_property
@@ -332,6 +407,79 @@ def _gap_and_go(c: Context, i: int, cfg: StrategyConfig) -> tuple[int, str]:
     return 0, ""
 
 
+def _noise_momentum(c: Context, i: int, cfg: StrategyConfig) -> tuple[int, str]:
+    """Zarattini, Aziz & Barbon (2024), "Beat the Market: An Effective Intraday Momentum Strategy
+    for S&P500 ETF (SPY)": trade breaks out of the noise area, checked only on the hour and half
+    hour, in the direction of the break and of VWAP."""
+    m = minutes_since_open(c.bars[i].ts) + 1  # this bar closes at minute m
+    if round(m) % 30 != 0:
+        return 0, ""
+    up, lo = c.noise(int(cfg.p("lookback", 14)))
+    u, d, v, x = up[i], lo[i], c.vwap[i], c.closes[i]
+    if u is None or d is None or v is None:
+        return 0, ""
+    if x > max(u, v):
+        return 1, f"broke above the noise area {u:.2f} and VWAP (intraday momentum)"
+    if x < min(d, v):
+        return -1, f"broke below the noise area {d:.2f} and VWAP (intraday momentum)"
+    return 0, ""
+
+
+def _last_half_hour(c: Context, i: int, cfg: StrategyConfig) -> tuple[int, str]:
+    """Gao, Han, Li & Zhou (2018), "Market Intraday Momentum" (Journal of Financial Economics):
+    the first half hour's return (from yesterday's close) predicts the last half hour's. At 15:30
+    ET, trade in its direction; with confirm on, the 15:00-15:30 move must agree too."""
+    m = round(minutes_since_open(c.bars[i].ts) + 1)
+    if m != 360:  # the bar that closes at 15:30
+        return 0, ""
+    a = c.session_of[i]
+    o = c.opening.get(a)
+    at10 = next((j for j in range(a, i) if round(minutes_since_open(c.bars[j].ts) + 1) == 30), None)
+    at15 = next(
+        (j for j in range(a, i) if round(minutes_since_open(c.bars[j].ts) + 1) == 330), None
+    )
+    if o is None or at10 is None or not o["prev_close"]:
+        return 0, ""
+    r1 = c.closes[at10] / o["prev_close"] - 1
+    r12 = c.closes[i] / c.closes[at15] - 1 if at15 is not None else 0.0
+    need = cfg.p("min_move_pct", 0.0) / 100
+    if abs(r1) <= need:
+        return 0, ""
+    side = 1 if r1 > 0 else -1
+    if cfg.p("confirm", 1) and r12 * side < 0:
+        return 0, ""
+    word = "up" if side > 0 else "down"
+    return side, f"first half hour {r1 * 100:+.2f}%: the last half hour tends to follow ({word})"
+
+
+def _orb5_rvol(c: Context, i: int, cfg: StrategyConfig) -> tuple[int, str]:
+    """Zarattini, Barbon & Aziz (2024), "A Profitable Day Trading Strategy for the U.S. Equity
+    Market": 5-minute opening range breakout in the direction of the first 5-minute candle, only
+    on days when the opening volume is high versus the last 14 days."""
+    m = minutes_since_open(c.bars[i].ts)
+    if m < 5:
+        return 0, ""
+    a = c.session_of[i]
+    o = c.opening.get(a, {})
+    if "hi" not in o or o.get("n", 0) < 3 or not o["dir"]:
+        return 0, ""
+    starts = [s for s, _ in c.sessions if s < a][-int(cfg.p("lookback", 14)) :]
+    vols = [c.opening[s]["vol"] for s in starts if "vol" in c.opening[s]]
+    if len(vols) < 5 or not sum(vols):
+        return 0, ""
+    rvol = o["vol"] / (sum(vols) / len(vols))
+    if rvol < cfg.p("rvol", 1.0):
+        return 0, ""
+    for k in range(a, i):  # only the first break each day
+        if minutes_since_open(c.bars[k].ts) >= 5 and not o["lo"] <= c.closes[k] <= o["hi"]:
+            return 0, ""
+    if o["dir"] > 0 and c.closes[i] > o["hi"]:
+        return 1, f"broke the 5-minute opening high on {rvol:.1f}x opening volume"
+    if o["dir"] < 0 and c.closes[i] < o["lo"]:
+        return -1, f"broke the 5-minute opening low on {rvol:.1f}x opening volume"
+    return 0, ""
+
+
 RULES: dict[str, tuple[Rule, str]] = {
     "ema50_cross": (_ema50_cross, "Enter when the close crosses EMA50 (up = long, down = short)."),
     "vwap_cross": (_vwap_cross, "Enter when the close crosses the day's VWAP."),
@@ -366,6 +514,21 @@ RULES: dict[str, tuple[Rule, str]] = {
     ),
     "vwap_bounce": (_vwap_bounce, "In a trend, enter when price tests VWAP and holds."),
     "supertrend": (_supertrend_flip, "Follow the Supertrend (10, 3): enter when it flips."),
+    "noise_momentum": (
+        _noise_momentum,
+        "RESEARCH (Zarattini, Aziz & Barbon 2024): on the hour and half hour, follow a break "
+        "out of the noise area (the usual move from the open by this time) when VWAP agrees.",
+    ),
+    "last_half_hour": (
+        _last_half_hour,
+        "RESEARCH (Gao, Han, Li & Zhou 2018): at 15:30, trade the last half hour in the direction "
+        "of the first half hour's move (and the 15:00-15:30 move).",
+    ),
+    "orb5_rvol": (
+        _orb5_rvol,
+        "RESEARCH (Zarattini, Barbon & Aziz 2024): 5-minute opening range breakout in the first "
+        "candle's direction, only on high opening volume.",
+    ),
     "gap_and_go": (
         _gap_and_go,
         "After a 0.4%+ opening gap, enter on a new high (low) of the day in the first 45 minutes.",
@@ -539,6 +702,42 @@ def proximity(c: Context, i: int, cfg: StrategyConfig) -> dict[str, Any] | None:
             "label": label,
             "direction": "long" if u3 <= d3 else "short",
             "away": round(max(0.0, min(u3, d3)), 2),
+            "unit": "ATR",
+        }
+    elif cfg.kind == "noise_momentum":
+        nu, nl = c.noise(int(cfg.p("lookback", 14)))
+        u4, d4 = nu[i], nl[i]
+        if u4 is None or d4 is None:
+            out = _gap(close, c.vwap[i], a, "VWAP (noise area warming up)")
+        else:
+            uu, dd = (u4 - close) / a, (close - d4) / a
+            out = {
+                "label": "Noise area",
+                "direction": "long" if uu <= dd else "short",
+                "away": round(max(0.0, min(uu, dd)), 2),
+                "unit": "ATR",
+            }
+    elif cfg.kind == "last_half_hour":
+        left = max(0.0, 360 - (minutes_since_open(c.bars[i].ts) + 1))
+        o = c.opening.get(c.session_of[i], {})
+        pc = o.get("prev_close") or close
+        return {
+            "label": "Minutes to 15:30",
+            "direction": "long" if close >= pc else "short",
+            "away": round(left),
+            "unit": "min",
+            "charge": round(max(0.0, 1 - left / 60), 2),
+            "short_allowed": cfg.allow_short,
+        }
+    elif cfg.kind == "orb5_rvol":
+        o = c.opening.get(c.session_of[i], {})
+        if "hi" not in o or minutes_since_open(c.bars[i].ts) < 5:
+            return None
+        uu, dd = (o["hi"] - close) / a, (close - o["lo"]) / a
+        out = {
+            "label": "5-min opening range",
+            "direction": "long" if o["dir"] >= 0 else "short",
+            "away": round(max(0.0, uu if o["dir"] >= 0 else dd), 2),
             "unit": "ATR",
         }
     elif cfg.kind != "orb":

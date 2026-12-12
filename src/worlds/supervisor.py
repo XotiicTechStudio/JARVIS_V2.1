@@ -27,6 +27,7 @@ from worlds import bots as botcfg
 from worlds.feed import Feed, resample
 from worlds.store import Store
 from worlds.trading.broker import PaperBroker
+from worlds.trading.clock import session_date
 from worlds.trading.engine import Book, BotEngine, Event
 from worlds.trading.models import Bar, Trade
 from worlds.trading.risk import PROFILES, RiskManager
@@ -440,6 +441,21 @@ class Supervisor:
             },
         }
 
+    def quotes(self) -> dict[str, dict[str, float]]:
+        """Last price and change vs the previous session's close, per symbol, from real bars."""
+        out: dict[str, dict[str, float]] = {}
+        for r in self.runners.values():
+            h, sym = r.history, r.cfg.symbol
+            if sym in out or not h:
+                continue
+            last, day = h[-1], session_date(h[-1].ts)
+            prev = next((b.close for b in reversed(h) if session_date(b.ts) < day), None)
+            q = {"last": round(last.close, 2), "ts": last.ts.timestamp()}
+            if prev:
+                q["change_pct"] = round((last.close / prev - 1) * 100, 2)
+            out[sym] = q
+        return out
+
     def state(self) -> dict[str, Any]:
         info = None
         if self.feed is not None:
@@ -452,8 +468,10 @@ class Supervisor:
                 "timezone": i.timezone,
                 "symbols": self.feed.symbols(),
                 "speed": getattr(self.feed, "speed", None),
+                "progress": getattr(self.feed, "progress", None),
             }
         return {
+            "quotes": self.quotes(),
             "mode": "paper",
             "live_trading": bool(self.desk is not None and self.desk.armed()),
             "broker": self.desk.status() if self.desk is not None else None,

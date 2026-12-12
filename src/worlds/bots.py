@@ -36,6 +36,10 @@ PARAM_RANGES: dict[str, tuple[float, float]] = {
     "volume_x": (0.5, 10),
     "range_minutes": (1, 120),
     "gap_pct": (0.1, 10),
+    "lookback": (5, 60),
+    "min_move_pct": (0, 5),
+    "confirm": (0, 1),
+    "rvol": (0.5, 10),
 }
 BOOLS = ("trend_filter", "chop_filter", "session_only", "allow_short")
 SYMBOL = re.compile(r"[A-Z][A-Z.]{0,9}")

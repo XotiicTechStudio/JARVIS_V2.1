@@ -116,9 +116,17 @@ class ReplayFeed:
         if sym not in self._bars:
             raise KeyError(f"no recorded data for {sym}; load a CSV for it first")
         delay = self.step(sym).total_seconds() / self.speed if self.speed else 0.0
-        for b in self._bars[sym]:
+        seq = self._bars[sym]
+        for k, b in enumerate(seq):
             await asyncio.sleep(delay)
+            self._pos = getattr(self, "_pos", {})
+            self._pos[sym] = (k + 1) / len(seq)
             yield b
+
+    @property
+    def progress(self) -> float:
+        """How far the replay has got, 0..1 (the furthest symbol)."""
+        return round(max(getattr(self, "_pos", {}).values(), default=0.0), 4)
 
 
 class LiveYahooFeed:
@@ -194,6 +202,34 @@ class LiveYahooFeed:
         if bars:
             self._last[sym] = bars[-1].ts
         return bars
+
+    async def history(self, symbol: str, days: int = 29) -> list[Bar]:
+        """Up to ~30 calendar days of real 1-minute bars (Yahoo allows 7 days per request), for
+        tests and tuning. Never mixed into a live feed."""
+        import aiohttp
+
+        sym = symbol.upper().replace(".", "-")
+        end = int(datetime.now(UTC).timestamp())
+        start = end - min(29, max(1, days)) * 86400
+        seen: dict[datetime, Bar] = {}
+        async with aiohttp.ClientSession(
+            headers={"User-Agent": "Mozilla/5.0"}, timeout=aiohttp.ClientTimeout(total=20)
+        ) as s:
+            p1 = start
+            while p1 < end:
+                p2 = min(end, p1 + 7 * 86400)
+                params = {
+                    "interval": "1m",
+                    "period1": str(p1),
+                    "period2": str(p2),
+                    "includePrePost": "false",
+                }
+                r = await s.get(self.URL.format(sym), params=params)
+                if r.status == 200:
+                    for b in self._parse(await r.json(), datetime.now(UTC)):
+                        seen[b.ts] = b
+                p1 = p2
+        return [seen[k] for k in sorted(seen)]
 
     async def bars(self, symbol: str) -> AsyncIterator[Bar]:
         sym = symbol.upper()
