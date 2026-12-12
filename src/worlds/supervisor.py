@@ -183,7 +183,7 @@ class Supervisor:
             raise ValueError(
                 "no market data feed: load a CSV replay first (live data needs Alpaca keys)"
             )
-        if r.cfg.symbol not in self.feed.symbols():
+        if not self.feed.info.realtime and r.cfg.symbol not in self.feed.symbols():
             raise ValueError(f"the feed has no data for {r.cfg.symbol}")
         r.error, r.finished, r.stop_requested = "", "", False
         r.history = []
@@ -300,6 +300,11 @@ class Supervisor:
         )
         pending: list[Bar] = []
         try:
+            warm = getattr(self.feed, "warmup", None)
+            if warm is not None:  # recent real bars for the indicators; never traded on
+                hist = await warm(cfg.symbol)
+                r.history.extend(resample(hist, minutes)[-HISTORY:])
+                self.note(cfg.id, "info", f"warmed up on {len(hist)} recent bars (not traded)")
             async for bar in self.feed.bars(cfg.symbol):
                 r.last_bar_wall = time.monotonic()
                 if minutes > 1 and step > base:
@@ -343,7 +348,11 @@ class Supervisor:
         for r in self.runners.values():
             if not r.running or r.engine is None:
                 continue
-            limit = max(3 * self._expected_gap(r), 10.0)
+            expect = getattr(self.feed, "expect_bar_now", None)
+            if expect is not None and not expect():
+                r.last_bar_wall = now  # market closed: no bars is normal
+                continue
+            limit = max(3 * self._expected_gap(r), 10.0, getattr(self.feed, "stale_after", 0.0))
             if now - r.last_bar_wall > limit:
                 self.halt(f"no market data for {r.cfg.symbol} for {int(now - r.last_bar_wall)} s")
 

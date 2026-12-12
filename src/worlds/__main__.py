@@ -4,7 +4,8 @@
     python -m worlds --replay QQQ=D:/data/qqq_1min.csv --speed 60
     python -m worlds --port 8765 --no-browser
 
-Paper trading only. Recorded CSV data replays as "paper-replay"; live data needs Alpaca keys.
+Paper trading only. Recorded CSV data replays as "paper-replay";
+with no --replay it uses live Yahoo Finance 1-minute bars (delayed, still paper).
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import logging
 import webbrowser
 from pathlib import Path
 
-from worlds.feed import ReplayFeed
+from worlds.feed import Feed, LiveYahooFeed, ReplayFeed
 from worlds.server import WorldsServer, load_token
 from worlds.store import Store, data_dir
 from worlds.supervisor import Supervisor
@@ -44,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
 
     folder = data_dir()
     store = Store(folder / "worlds.db")
-    feed = None
+    feed: Feed | None = None
     if args.replay:
         files = {}
         for item in args.replay:
@@ -53,6 +54,8 @@ def main(argv: list[str] | None = None) -> int:
                 ap.error("--replay looks like QQQ=D:/data/qqq.csv")
             files[sym.upper()] = Path(path)
         feed = ReplayFeed(files, args.speed)
+    else:  # default: real (delayed) 1-minute bars, still paper trading
+        feed = LiveYahooFeed()
     sup = Supervisor(store, feed)
     server = WorldsServer(sup, load_token(folder), port=args.port)
 

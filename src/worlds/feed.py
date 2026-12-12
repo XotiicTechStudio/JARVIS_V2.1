@@ -11,12 +11,12 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from worlds.trading.backtest import bar_length
-from worlds.trading.clock import minutes_since_open, session_date
+from worlds.trading.clock import in_regular_session, minutes_since_open, session_date
 from worlds.trading.models import Bar, load_csv
 
 
@@ -106,3 +106,101 @@ class ReplayFeed:
         for b in self._bars[sym]:
             await asyncio.sleep(delay)
             yield b
+
+
+class LiveYahooFeed:
+    """Real 1-minute bars from Yahoo Finance's free chart data (no key; unofficial, delayed up to
+    about a minute). Only COMPLETED regular-session bars are handed out; bars with missing prices
+    are skipped, never filled in. `warmup()` gives recent history for the indicators: the
+    supervisor never trades on it."""
+
+    URL = "https://query1.finance.yahoo.com/v8/finance/chart/{}"
+    stale_after = 300.0
+
+    def __init__(self, poll: float = 15.0, fetch: Any = None) -> None:
+        self.info = FeedInfo(
+            "Yahoo Finance (free, unofficial)", "paper-live", True,
+            "real 1-minute bars, delayed up to about a minute",
+        )
+        self.poll = poll
+        self._fetch = fetch or self._http
+        self._syms: set[str] = set()
+        self._last: dict[str, datetime] = {}
+        self._regular: tuple[datetime, datetime] | None = None
+
+    def symbols(self) -> list[str]:
+        return sorted(self._syms)
+
+    def step(self, symbol: str) -> timedelta:
+        return timedelta(minutes=1)
+
+    async def _http(self, symbol: str, rng: str) -> dict[str, Any]:
+        import aiohttp
+
+        params = {"interval": "1m", "range": rng, "includePrePost": "false"}
+        async with aiohttp.ClientSession(
+            headers={"User-Agent": "Mozilla/5.0"}, timeout=aiohttp.ClientTimeout(total=20)
+        ) as s:
+            r = await s.get(self.URL.format(symbol.replace(".", "-")), params=params)
+            if r.status == 404:
+                raise KeyError(f"no market data for {symbol}")
+            r.raise_for_status()
+            data: dict[str, Any] = await r.json()
+            return data
+
+    def _parse(self, j: dict[str, Any], now: datetime) -> list[Bar]:
+        res = (j.get("chart") or {}).get("result") or []
+        if not res:
+            raise KeyError("no market data for that symbol")
+        res = res[0]
+        reg = (res.get("meta", {}).get("currentTradingPeriod") or {}).get("regular")
+        if reg:
+            self._regular = (
+                datetime.fromtimestamp(reg["start"], UTC),
+                datetime.fromtimestamp(reg["end"], UTC),
+            )
+        q = res.get("indicators", {}).get("quote", [{}])[0]
+        out = []
+        for i, t in enumerate(res.get("timestamp") or []):
+            vals = [q.get(k, [None])[i] for k in ("open", "high", "low", "close", "volume")]
+            if any(v is None for v in vals[:4]):
+                continue  # a gap in the data stays a gap
+            ts = datetime.fromtimestamp(t, UTC)
+            if not in_regular_session(ts) or ts + timedelta(minutes=1) > now - timedelta(seconds=5):
+                continue  # outside regular hours, or the minute is still forming
+            o, h, low, c, v = (float(x or 0) for x in vals)
+            out.append(Bar(ts, o, h, low, c, v))
+        return out
+
+    async def warmup(self, symbol: str) -> list[Bar]:
+        sym = symbol.upper()
+        self._syms.add(sym)
+        bars = self._parse(await self._fetch(sym, "5d"), datetime.now(UTC))
+        if bars:
+            self._last[sym] = bars[-1].ts
+        return bars
+
+    async def bars(self, symbol: str) -> AsyncIterator[Bar]:
+        sym = symbol.upper()
+        self._syms.add(sym)
+        while True:
+            try:
+                fresh = self._parse(await self._fetch(sym, "1d"), datetime.now(UTC))
+            except KeyError:
+                raise
+            except Exception:  # noqa: BLE001 - network hiccup: try again; the watchdog halts if it lasts
+                fresh = []
+            last = self._last.get(sym)
+            for b in fresh:
+                if last is None or b.ts > last:
+                    self._last[sym] = last = b.ts
+                    yield b
+            await asyncio.sleep(self.poll)
+
+    def expect_bar_now(self) -> bool:
+        """True while the market is open (from the data's own trading period when known)."""
+        now = datetime.now(UTC)
+        if self._regular and self._regular[0].date() == now.date():
+            start, end = self._regular
+            return start + timedelta(minutes=3) <= now <= end
+        return in_regular_session(now) and minutes_since_open(now) >= 3

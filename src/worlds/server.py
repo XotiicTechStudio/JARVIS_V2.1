@@ -29,7 +29,7 @@ from worlds import bots as botcfg
 from worlds.agents.models import TEMPLATES
 from worlds.agents.store import AgentStore
 from worlds.agents.world import AgentWorld
-from worlds.feed import ReplayFeed
+from worlds.feed import LiveYahooFeed, ReplayFeed
 from worlds.store import data_dir
 from worlds.supervisor import Supervisor
 from worlds.trading import indicators as ind
@@ -380,6 +380,12 @@ class WorldsServer:
     async def feed(self, request: web.Request) -> web.Response:
         """Load recorded bars (CSV files on this PC) as a replay feed."""
         d = await self._body(request)
+        if d.get("provider") == "live":
+            if any(r.running for r in self.sup.runners.values()):
+                raise BadRequest("stop every bot before changing the data feed")
+            self.sup.feed = LiveYahooFeed()
+            self.sup.note("*", "info", "live market data: Yahoo 1-minute bars (paper trading)")
+            return web.json_response(self.sup.state())
         files, speed = d.get("files"), d.get("speed", 60)
         if not isinstance(files, dict) or not files or len(files) > 20:
             raise BadRequest("files must map up to 20 symbols to CSV paths")

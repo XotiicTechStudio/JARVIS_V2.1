@@ -282,3 +282,25 @@ def test_signal_scanner_measures_real_distance_to_the_trigger():
     assert p is not None
     assert p["away"] == round(abs(c.closes[i] - c.ema50[i]) / c.atr[i], 2)
     assert p["direction"] == ("short" if c.closes[i] > c.ema50[i] else "long")
+
+
+async def test_live_feed_hands_out_only_complete_real_bars():
+    from datetime import UTC, datetime
+
+    from worlds.feed import LiveYahooFeed
+
+    t0 = int(datetime(2026, 12, 10, 14, 30, tzinfo=UTC).timestamp())  # 09:30 ET
+    ts = [t0 + 60 * i for i in range(5)] + [t0 + 6.5 * 3600]  # last one = the 16:00 close print
+    q = {"open": [1, 2, None, 4, 5, 6], "high": [2, 3, 4, 5, 6, 7], "low": [0.5, 1, 2, 3, 4, 5],
+         "close": [1.5, 2.5, 3.5, 4.5, 5.5, 6.5], "volume": [10, 20, 30, 40, 50, 0]}
+    payload = {"chart": {"result": [{"timestamp": ts, "indicators": {"quote": [q]}, "meta": {}}]}}
+
+    async def fetch(sym: str, rng: str) -> dict:
+        return payload
+
+    feed = LiveYahooFeed(poll=0, fetch=fetch)
+    bars = await feed.warmup("QQQ")
+    assert [b.close for b in bars] == [1.5, 2.5, 4.5, 5.5]  # gap skipped, close print dropped
+    assert feed.info.realtime and feed.info.mode == "paper-live"
+    with pytest.raises(KeyError):
+        feed._parse({"chart": {"result": None}}, datetime.now(UTC))
