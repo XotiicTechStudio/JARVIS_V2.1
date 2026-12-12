@@ -49,9 +49,9 @@ session say so.
 | Feature | Status | Notes / next |
 |---|---|---|
 | Standalone service (runs with JARVIS closed) | MISSING | New process `python -m worlds`, own SQLite, aiohttp API with a token |
-| Agent creation studio + templates | MISSING | Agents stored as rows; config validated; no code edits needed |
-| Agent runtime (plan, tools, memory, verify, retry, delegate, budgets, timeouts) | MISSING | Reuse JARVIS's model router idea and permissions; local Ollama first |
-| Teams, task board, dependencies, messages | MISSING | |
+| Agent creation studio + templates | PARTIAL | `worlds/agents/models.py`: strict config validation + 6 role templates (tested). No storage, API or screen yet |
+| Agent runtime (plan, tools, memory, verify, retry, delegate, budgets, timeouts) | PARTIAL | `worlds/agents/runtime.py`, `tools.py`, `llm.py`: think/tool/answer loop, step/time/token limits, real result checks (file must exist), retries, sandboxed workspace tools (notes, files, calc, web search/read), local Ollama. Tested with a scripted model; not yet run on a real Ollama model (not running here). Long-term memory and approvals for risky tools still to do |
+| Teams, task board, dependencies, messages | PARTIAL | `worlds/agents/team.py`: manager plans, tasks run in dependency order (parallel when independent), failures cancel dependents, reviewer PASS/FAIL, honest manager report. Not saved to the database yet; no agent-to-agent messages |
 | Workspaces (history, tools, tokens, time, files) | MISSING | |
 | Skills with versions, reviewed self-changes | MISSING | |
 | General World factory view (2.5D) driven by real events | MISSING | Hand-drawn canvas renderer; idle when nothing runs |

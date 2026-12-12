@@ -18,7 +18,7 @@ project at `docs/HANDOFF.md`.
   - Windows: `"D:/JARVIS Build/stage/JARVIS.exe" --snapshot DIR` or the dev build
     `desktop\Jarvis.Desktop\bin\...\JARVIS.exe --snapshot DIR`;
   - Mac (Qt) app: `JARVIS_QUIET=1 .venv/Scripts/python -m jarvis.qtapp --snapshot DIR`.
-- **Versions** go up one patch at a time (0.3.5 → 0.3.6). Currently **0.3.5**, kept while features
+- **Versions** go up one patch at a time (0.3.5 → 0.3.6). Currently **0.3.6**, kept while features
   settle. The version lives in pyproject.toml, src/jarvis/__init__.py, the desktop csproj and
   tests/test_smoke.py.
 - **Storage on D:.** JARVIS data goes in `D:\JARVIS Files`, code JARVIS writes in `D:\JARVIS Code`;
@@ -83,8 +83,8 @@ project at `docs/HANDOFF.md`.
   7 facts; the interview is reset for the user so they get asked.
 - Mac parity: Updates Download/Install (.dmg checked by SHA-256, data backed up first) and "Open the
   web page" in the menu bar.
-- Exe built: `D:\JARVIS Build\release\JARVIS-Setup-0.3.5.exe`, sha256
-  00a82b22e0b4e2ba55fa87c43fb95b734eaa4cd4c4a442a9045bf7220fcc4837.
+- Exe built: `D:\JARVIS Build\release\JARVIS-Setup-0.3.6.exe` (2026-12-11), sha256
+  09b54907c9f5701ceebcf9bd07da93811c7e72742748c89a7dcf559c79815467.
 - **Not pushed yet:** the user pushes in GitHub Desktop, which also starts the Mac build.
 
 ## Done later on 2026-12-10

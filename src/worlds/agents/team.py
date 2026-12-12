@@ -1,0 +1,183 @@
+"""A team working a goal: the manager splits it into tasks, agents work them in dependency order
+(independent tasks at the same time), the reviewer checks the results, the manager reports.
+
+Real results only: a task is done when its agent's answer passed its check; anything that failed
+is reported as failed, and tasks that depended on it are not started."""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from worlds.agents.llm import Model, ModelError
+from worlds.agents.models import AgentConfig, ConfigError, Task, validate_task
+from worlds.agents.runtime import AgentRunner, Emit, _nothing, parse_reply
+from worlds.agents.tools import Workspace
+
+MAX_TASKS = 8
+
+
+@dataclass
+class TeamResult:
+    goal: str
+    ok: bool
+    report: str
+    review: str = ""
+    tasks: list[Task] = field(default_factory=list)
+    tokens: int = 0
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"id": self.id, "goal": self.goal, "ok": self.ok, "report": self.report,
+                "review": self.review, "tokens": self.tokens,
+                "tasks": [t.to_dict() for t in self.tasks]}
+
+
+def plan_from_reply(text: str, run_id: str) -> list[Task]:
+    """Tasks from the manager's JSON plan; depends_on may use task numbers (1-based)."""
+    obj = parse_reply(text)
+    raw = obj.get("tasks") if obj else None
+    if not isinstance(raw, list) or not raw:
+        raise ConfigError("the manager's plan had no tasks")
+    tasks: list[Task] = []
+    for i, d in enumerate(raw[:MAX_TASKS]):
+        if not isinstance(d, dict):
+            raise ConfigError(f"task {i + 1} isn't an object")
+        deps = d.get("depends_on", [])
+        d = {**d, "depends_on": [], "goal": run_id}
+        t = validate_task(d)
+        if isinstance(deps, list):
+            for n in deps:
+                if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= i:
+                    t.depends_on.append(tasks[n - 1].id)   # only earlier tasks: no cycles
+        tasks.append(t)
+    return tasks
+
+
+class Team:
+    def __init__(self, agents: list[AgentConfig], model_for: Callable[[AgentConfig], Model],
+                 workspace_root: Path, emit: Emit = _nothing) -> None:
+        self.agents, self.model_for, self.root, self.emit = agents, model_for, workspace_root, emit
+        managers = [a for a in agents if a.role == "manager"]
+        if not managers:
+            raise ConfigError("a team needs a manager")
+        self.manager = managers[0]
+        self.reviewer = next((a for a in agents if a.role == "reviewer"), None)
+        self.workers = [a for a in agents if a.role not in ("manager", "reviewer")]
+        if not self.workers:
+            raise ConfigError("a team needs at least one worker besides the manager")
+        self._load: dict[str, int] = {}
+
+    def workspace(self, agent: AgentConfig) -> Workspace:
+        return Workspace(self.root / agent.id)
+
+    def assign(self, task: Task) -> AgentConfig:
+        """The agent with the wanted role (least busy first), else any worker."""
+        if task.agent:
+            for a in self.workers:
+                if a.id == task.agent:
+                    return a
+        pool = [a for a in self.workers if a.role == task.role] or self.workers
+        pick = min(pool, key=lambda a: self._load.get(a.id, 0))
+        self._load[pick.id] = self._load.get(pick.id, 0) + 1
+        return pick
+
+    def _task(self, t: Task, state: str, **extra: Any) -> None:
+        t.state = state
+        self.emit("task.state", {"task": t.id, "title": t.title, "state": state,
+                                 "agent": t.agent, **extra})
+
+    async def _ask(self, agent: AgentConfig, prompt: str) -> str:
+        msgs = [{"role": "system", "content": f"You are {agent.name}, the {agent.role}. "
+                 f"{agent.instructions}"}, {"role": "user", "content": prompt}]
+        return await self.model_for(agent).complete(msgs)
+
+    async def run(self, goal: str) -> TeamResult:
+        goal = goal.strip()[:4000]
+        result = TeamResult(goal=goal, ok=False, report="")
+        self.emit("team.started", {"run": result.id, "goal": goal})
+        roles = sorted({a.role for a in self.workers})
+        self.emit("agent.status", {"agent": self.manager.id, "name": self.manager.name,
+                                   "status": "planning", "task": ""})
+        try:
+            plan = await self._ask(self.manager, (
+                f"Goal: {goal}\n\nSplit it into at most {MAX_TASKS} small tasks for your team "
+                f"(roles: {', '.join(roles)}). Reply with ONE JSON object: "
+                '{"tasks": [{"title": "...", "detail": "what done looks like", '
+                '"role": "<role>", "depends_on": [<earlier task numbers>]}]}'))
+            result.tasks = plan_from_reply(plan, result.id)
+        except (ModelError, ConfigError) as e:
+            result.report = f"The manager couldn't plan this: {e}"
+            self.emit("team.finished", {"run": result.id, "ok": False})
+            return result
+        for t in result.tasks:
+            t.agent = self.assign(t).id
+            self._task(t, "todo")
+        await self._work(result)
+        await self._finish(result)
+        self.emit("team.finished", {"run": result.id, "ok": result.ok})
+        return result
+
+    async def _work(self, result: TeamResult) -> None:
+        by_id = {t.id: t for t in result.tasks}
+        agents = {a.id: a for a in self.workers}
+        busy: set[str] = set()   # one task per agent at a time
+        while True:
+            for t in result.tasks:  # anything waiting on a failure can't start
+                if t.state == "todo" and any(by_id[d].state in ("failed", "cancelled")
+                                             for d in t.depends_on):
+                    t.error = "an earlier task it needs failed"
+                    self._task(t, "cancelled")
+            ready = [t for t in result.tasks if t.state == "todo" and t.agent not in busy
+                     and all(by_id[d].state == "done" for d in t.depends_on)]
+            running = [t for t in result.tasks if t.state == "running"]
+            if not ready and not running:
+                return
+            picked: list[Task] = []
+            for t in ready:
+                if t.agent not in busy:
+                    busy.add(t.agent)
+                    picked.append(t)
+
+            async def one(t: Task) -> None:
+                a = agents[t.agent]
+                self._task(t, "running")
+                ctx = "\n\n".join(f"[{by_id[d].title}]\n{by_id[d].result}" for d in t.depends_on)
+                runner = AgentRunner(a, self.model_for(a), self.workspace(a), self.emit)
+                r = await runner.run(t, ctx)
+                t.attempts += 1
+                t.tokens, t.seconds = r.tokens, r.seconds
+                result.tokens += r.tokens
+                t.result, t.error = r.answer, r.error
+                busy.discard(t.agent)
+                self._task(t, "done" if r.ok else "failed", error=r.error)
+
+            await asyncio.gather(*(one(t) for t in picked))
+
+    async def _finish(self, result: TeamResult) -> None:
+        done = [t for t in result.tasks if t.state == "done"]
+        summary = "\n\n".join(f"Task: {t.title}\nState: {t.state}\n"
+                              f"{t.result if t.state == 'done' else 'Error: ' + t.error}"
+                              for t in result.tasks)
+        all_done = len(done) == len(result.tasks)
+        if self.reviewer and done:
+            try:
+                result.review = (await self._ask(self.reviewer, (
+                    f"Goal: {result.goal}\n\nResults:\n{summary[:12000]}\n\nDo these results meet "
+                    "the goal? Start your answer with PASS or FAIL, then the reasons."))).strip()
+            except ModelError as e:
+                result.review = f"(review couldn't run: {e})"
+        passed = not self.reviewer or result.review.upper().startswith("PASS")
+        result.ok = all_done and passed
+        try:
+            result.report = (await self._ask(self.manager, (
+                f"Goal: {result.goal}\n\nTask results:\n{summary[:12000]}\n\n"
+                f"Review: {result.review or '(no reviewer)'}\n\nWrite the final report for the "
+                "user: what was done, the result, and honestly what failed or is missing.")))
+            result.report = result.report.strip()
+        except ModelError as e:
+            result.report = f"(the manager couldn't write the report: {e})\n\n{summary}"

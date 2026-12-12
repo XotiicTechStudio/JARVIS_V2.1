@@ -504,3 +504,8 @@
 - Where no browser exists for screenshots, the stream shows the lifelike search and results pages built from his real results (the user's choice, 2026-12-11).
 - Not yet tried during a real voice session on the installed exe; the exe needs rebuilding and installing.
 - The user decided: after this, JARVIS code and features first, UI later.
+
+## 2026-12-11: release 0.3.6 built + Agent World engine (step 1)
+- Version 0.3.6 (pyproject, __init__, csproj, smoke test). Installer `D:\JARVIS Build\release\JARVIS-Setup-0.3.6.exe`, sha256 09b54907c9f5701ceebcf9bd07da93811c7e72742748c89a7dcf559c79815467. The built app passes the snapshot run and reports 0.3.6; no face picture or voice files inside. Announcement: docs/release/DISCORD_ANNOUNCEMENT_v0.3.6.md. Not published (the user pushes and uploads).
+- Agent World engine in `src/worlds/agents/` (standalone, no jarvis imports): validated agent configs + role templates, sandboxed workspace tools, the runtime loop with step/time/token limits, real result checks and retries, and team runs (manager plan → dependency-ordered work → reviewer → report). 13 tests (tests/test_agents.py) with a scripted model. Not yet tried on a real Ollama model: Ollama isn't running on this PC right now.
+- Next: save agents/tasks/runs in the Worlds database, API endpoints in `python -m worlds`, then a simple screen.
