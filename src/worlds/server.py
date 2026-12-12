@@ -18,6 +18,7 @@ import io
 import json
 import os
 import secrets
+import sys
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -26,6 +27,7 @@ from typing import Any
 from aiohttp import web
 
 from worlds import bots as botcfg
+from worlds.agents.factory import Factory, row_info
 from worlds.agents.models import TEMPLATES
 from worlds.agents.store import AgentStore
 from worlds.agents.world import AgentWorld
@@ -98,6 +100,16 @@ def _trade_from_row(r: dict[str, Any]) -> Trade:
     )
 
 
+def jarvis_projects_dir() -> Path:
+    """Where JARVIS keeps planned projects (same rule as JARVIS's own settings)."""
+    env = os.environ.get("JARVIS_FILES")
+    if env:
+        return Path(env) / "Projects"
+    if sys.platform == "win32" and Path("D:/").exists():
+        return Path("D:/JARVIS Files/Projects")
+    return Path.home() / "Documents" / "JARVIS Files" / "Projects"
+
+
 class WorldsServer:
     def __init__(
         self,
@@ -115,6 +127,8 @@ class WorldsServer:
         self.agents = agents or AgentWorld(
             AgentStore(sup.store.db), sup.store.path.parent / "agents", sup.store.get, sup.store.set
         )
+        self.factory = Factory(sup.store.db, self.agents, jarvis_projects_dir(),
+                               lambda kind, data: self.agents._publish("factory", kind, data))
         self._runner: web.AppRunner | None = None
         self.custom = custom or CustomBots(sup.store.path.parent)
         self.lab = lab or BotLab()
@@ -731,6 +745,57 @@ class WorldsServer:
             self.agents.unsubscribe(q)
         return resp
 
+    # --- project factory --------------------------------------------------------------------
+    async def factory_rows(self, request: web.Request) -> web.Response:
+        return web.json_response(row_info())
+
+    async def factory_board(self, request: web.Request) -> web.Response:
+        return web.json_response(self.factory.board())
+
+    async def factory_add(self, request: web.Request) -> web.Response:
+        b = await self._body(request)
+        c = self.factory.add(b.get("row"), b.get("title"), b.get("brief", ""),
+                             auto=b.get("auto", False))
+        if c["auto"]:
+            await self.factory.pump()
+        return web.json_response(self.factory.card(c["id"]))
+
+    async def factory_card(self, request: web.Request) -> web.Response:
+        return web.json_response(self.factory.card(request.match_info["card"]))
+
+    async def factory_action(self, request: web.Request) -> web.Response:
+        cid, action = request.match_info["card"], request.match_info["action"]
+        b = await self._body(request)
+        f = self.factory
+        if action == "run":
+            out = await f.run(cid)
+        elif action == "approve":
+            out = f.approve(cid, b.get("note", ""))
+            await f.pump()
+        elif action == "move":
+            out = f.move(cid, b.get("station"))
+        elif action == "auto":
+            out = f.set_auto(cid, b.get("on"))
+            await f.pump()
+        elif action == "archive":
+            out = f.archive(cid)
+        elif action == "stop":
+            c = f.card(cid)
+            if c["state"] != "working":
+                return _json_error(400, "the agents aren't working on it")
+            self.agents.cancel(c["run"])
+            out = c
+        else:
+            return _json_error(404, "unknown action")
+        return web.json_response(f.card(out["id"]))
+
+    async def factory_jarvis(self, request: web.Request) -> web.Response:
+        return web.json_response(self.factory.jarvis_list())
+
+    async def factory_from_jarvis(self, request: web.Request) -> web.Response:
+        b = await self._body(request)
+        return web.json_response(self.factory.from_jarvis(b.get("id"), b.get("row", "")))
+
     # --- app --------------------------------------------------------------------------------
     def app(self) -> web.Application:
         app = web.Application(middlewares=[self.guard], client_max_size=512_000)
@@ -789,6 +854,13 @@ class WorldsServer:
         g("/api/runs/{run}", self.run_get)
         g("/api/runs/{run}/events", self.run_events)
         p("/api/runs/{run}/cancel", self.run_cancel)
+        g("/api/factory/rows", self.factory_rows)
+        g("/api/factory", self.factory_board)
+        p("/api/factory/cards", self.factory_add)
+        g("/api/factory/cards/{card}", self.factory_card)
+        p("/api/factory/cards/{card}/{action}", self.factory_action)
+        g("/api/factory/jarvis", self.factory_jarvis)
+        p("/api/factory/jarvis", self.factory_from_jarvis)
         return app
 
     async def start(self) -> None:

@@ -35,6 +35,9 @@ class AgentWorld:
         self.tasks: dict[str, asyncio.Task[None]] = {}  # run id -> its asyncio task
         self.teams: dict[str, Team] = {}
         self.subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
+        # called when a run ends: (run id, state, ok, report, review); may return an awaitable
+        self._hooks: set[asyncio.Future[Any]] = set()
+        self.on_finish: list[Callable[[str, str, bool, str, str], Any]] = []
 
     # --- agents -----------------------------------------------------------------------------
     def agents(self) -> list[dict[str, Any]]:
@@ -148,6 +151,15 @@ class AgentWorld:
             self.tasks.pop(run_id, None)
             self.teams.pop(run_id, None)
             self._publish(run_id, "run.finished", {"state": state, "ok": ok})
+            for hook in list(self.on_finish):
+                try:
+                    out = hook(run_id, state, ok, report, review)
+                    if asyncio.iscoroutine(out):
+                        fut = asyncio.ensure_future(out)
+                        self._hooks.add(fut)
+                        fut.add_done_callback(self._hooks.discard)
+                except Exception:  # a listener's bug never breaks the run bookkeeping
+                    log.exception("run-finished hook failed")
 
     def cancel(self, run_id: str) -> None:
         t = self.tasks.get(run_id)
