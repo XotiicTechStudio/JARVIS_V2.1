@@ -18,7 +18,7 @@ project at `docs/HANDOFF.md`.
   - Windows: `"D:/JARVIS Build/stage/JARVIS.exe" --snapshot DIR` or the dev build
     `desktop\Jarvis.Desktop\bin\...\JARVIS.exe --snapshot DIR`;
   - Mac (Qt) app: `JARVIS_QUIET=1 .venv/Scripts/python -m jarvis.qtapp --snapshot DIR`.
-- **Versions** go up one patch at a time (0.3.5 → 0.3.6). Currently **0.3.6**, kept while features
+- **Versions** go up one patch at a time (0.3.6 → 0.3.7). Currently **0.3.7**, kept while features
   settle. The version lives in pyproject.toml, src/jarvis/__init__.py, the desktop csproj and
   tests/test_smoke.py.
   On every bump, also update `WHATS_NEW` (and `APP_FEATURES` if features changed) in
@@ -86,8 +86,10 @@ project at `docs/HANDOFF.md`.
   7 facts; the interview is reset for the user so they get asked.
 - Mac parity: Updates Download/Install (.dmg checked by SHA-256, data backed up first) and "Open the
   web page" in the menu bar.
-- Exe built: `D:\JARVIS Build\release\JARVIS-Setup-0.3.6.exe` (2026-12-11), sha256
-  09b54907c9f5701ceebcf9bd07da93811c7e72742748c89a7dcf559c79815467.
+- Exe built: `D:\JARVIS Build\release\JARVIS-Setup-0.3.7.exe` (2026-12-12, 199.5 MB, from
+  76a0dee), sha256 ce3cbce9c55aef6046fe085034f5782fdcfce84b629c6263ca11d763986ec4b4. Smoke test:
+  snapshot exit 0, 34 screens, ProductVersion 0.3.7+76a0dee, face in engine assets. The music
+  module (122fb4b) came after this build: it goes in 0.3.8.
 - **Not pushed yet:** the user pushes in GitHub Desktop, which also starts the Mac build.
 
 ## Done later on 2026-12-10
