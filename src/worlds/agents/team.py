@@ -7,6 +7,7 @@ is reported as failed, and tasks that depended on it are not started."""
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -67,10 +68,14 @@ class Team:
             raise ConfigError("a team needs a manager")
         self.manager = managers[0]
         self.reviewer = next((a for a in agents if a.role == "reviewer"), None)
+        if self.reviewer is None:
+            raise ConfigError("a team needs a reviewer: nothing is marked done unchecked")
         self.workers = [a for a in agents if a.role not in ("manager", "reviewer")]
         if not self.workers:
             raise ConfigError("a team needs at least one worker besides the manager")
         self._load: dict[str, int] = {}
+        self.result: TeamResult | None = None
+        self._started = time.time()
 
     def workspace(self, agent: AgentConfig) -> Workspace:
         return Workspace(self.root / agent.id)
@@ -96,16 +101,21 @@ class Team:
                  f"{agent.instructions}"}, {"role": "user", "content": prompt}]
         return await self.model_for(agent).complete(msgs)
 
-    async def run(self, goal: str) -> TeamResult:
+    async def run(self, goal: str, run_id: str = "") -> TeamResult:
         goal = goal.strip()[:4000]
         result = TeamResult(goal=goal, ok=False, report="")
+        if run_id:
+            result.id = run_id
+        self.result = result  # live view of the run (tasks fill in as it plans and works)
+        self._started = time.time() - 1   # files written from here on belong to this run
         self.emit("team.started", {"run": result.id, "goal": goal})
         roles = sorted({a.role for a in self.workers})
         self.emit("agent.status", {"agent": self.manager.id, "name": self.manager.name,
                                    "status": "planning", "task": ""})
         try:
             plan = await self._ask(self.manager, (
-                f"Goal: {goal}\n\nSplit it into at most {MAX_TASKS} small tasks for your team "
+                f"Goal: {goal}\n\nSplit it into as few tasks as the goal really needs (1-3 for "
+                f"a small goal, never more than {MAX_TASKS}) for your team "
                 f"(roles: {', '.join(roles)}). Reply with ONE JSON object: "
                 '{"tasks": [{"title": "...", "detail": "what done looks like", '
                 '"role": "<role>", "depends_on": [<earlier task numbers>]}]}'))
@@ -158,6 +168,19 @@ class Team:
 
             await asyncio.gather(*(one(t) for t in picked))
 
+    def _written_files(self, per_file: int = 2500, limit: int = 8) -> str:
+        """The real contents of files the workers wrote during this run."""
+        out: list[str] = []
+        for a in self.workers:
+            ws = self.workspace(a)
+            for rel in ws.files():
+                p = ws.root / rel
+                if p.stat().st_mtime < self._started or len(out) >= limit:
+                    continue
+                text = p.read_text(encoding="utf-8", errors="replace")
+                out.append(f"--- {a.name}: {rel} ---\n{text[:per_file]}")
+        return "\n\n".join(out) or "(no files were written)"
+
     async def _finish(self, result: TeamResult) -> None:
         done = [t for t in result.tasks if t.state == "done"]
         summary = "\n\n".join(f"Task: {t.title}\nState: {t.state}\n"
@@ -167,11 +190,13 @@ class Team:
         if self.reviewer and done:
             try:
                 result.review = (await self._ask(self.reviewer, (
-                    f"Goal: {result.goal}\n\nResults:\n{summary[:12000]}\n\nDo these results meet "
-                    "the goal? Start your answer with PASS or FAIL, then the reasons."))).strip()
+                    f"Goal: {result.goal}\n\nWhat the agents say they did:\n{summary[:10000]}"
+                    f"\n\nThe files they actually wrote (check these, not their claims):\n"
+                    f"{self._written_files()}\n\nDo the real results meet the goal? Start your "
+                    "answer with PASS or FAIL, then the reasons."))).strip()
             except ModelError as e:
                 result.review = f"(review couldn't run: {e})"
-        passed = not self.reviewer or result.review.upper().startswith("PASS")
+        passed = bool(self.reviewer) and result.review.upper().startswith("PASS")
         result.ok = all_done and passed
         try:
             result.report = (await self._ask(self.manager, (

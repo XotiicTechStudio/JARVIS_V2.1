@@ -48,10 +48,10 @@ session say so.
 
 | Feature | Status | Notes / next |
 |---|---|---|
-| Standalone service (runs with JARVIS closed) | MISSING | New process `python -m worlds`, own SQLite, aiohttp API with a token |
+| Standalone service (runs with JARVIS closed) | PARTIAL | Agents live inside `python -m worlds` (same token-protected server as Stock Market World): `/api/agents`, `/api/agents/templates`, `/api/agents/models`, `/api/agents/stream` (SSE), `/api/agents/{id}/files`, `/api/runs`, `/api/runs/{id}`, `/api/runs/{id}/events`, `/api/runs/{id}/cancel`. Saved in worlds.db (`worlds/agents/store.py`). Tested, and tried live on qwen2.5:7b. No screen yet |
 | Agent creation studio + templates | PARTIAL | `worlds/agents/models.py`: strict config validation + 6 role templates (tested). No storage, API or screen yet |
-| Agent runtime (plan, tools, memory, verify, retry, delegate, budgets, timeouts) | PARTIAL | `worlds/agents/runtime.py`, `tools.py`, `llm.py`: think/tool/answer loop, step/time/token limits, real result checks (file must exist), retries, sandboxed workspace tools (notes, files, calc, web search/read), local Ollama. Tested with a scripted model; not yet run on a real Ollama model (not running here). Long-term memory and approvals for risky tools still to do |
-| Teams, task board, dependencies, messages | PARTIAL | `worlds/agents/team.py`: manager plans, tasks run in dependency order (parallel when independent), failures cancel dependents, reviewer PASS/FAIL, honest manager report. Not saved to the database yet; no agent-to-agent messages |
+| Agent runtime (plan, tools, memory, verify, retry, delegate, budgets, timeouts) | PARTIAL | `worlds/agents/runtime.py`, `tools.py`, `llm.py`: think/tool/answer loop, step/time/token limits, real result checks (file must exist), retries, sandboxed workspace tools (notes, files, calc, web search/read), local Ollama. Tested with a scripted model and tried live on qwen2.5:7b (a real file-writing run passed review). Copying the example answer is rejected. Long-term memory and approvals for risky tools still to do |
+| Teams, task board, dependencies, messages | PARTIAL | `worlds/agents/team.py`: manager plans, tasks run in dependency order (parallel when independent), failures cancel dependents, reviewer PASS/FAIL, honest manager report. Saved per run with events; a run cut off by a restart is marked interrupted. A reviewer is required and checks the real files written. No agent-to-agent messages yet |
 | Workspaces (history, tools, tokens, time, files) | MISSING | |
 | Skills with versions, reviewed self-changes | MISSING | |
 | General World factory view (2.5D) driven by real events | MISSING | Hand-drawn canvas renderer; idle when nothing runs |

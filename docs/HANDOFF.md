@@ -21,6 +21,8 @@ project at `docs/HANDOFF.md`.
 - **Versions** go up one patch at a time (0.3.5 → 0.3.6). Currently **0.3.6**, kept while features
   settle. The version lives in pyproject.toml, src/jarvis/__init__.py, the desktop csproj and
   tests/test_smoke.py.
+  On every bump, also update `WHATS_NEW` (and `APP_FEATURES` if features changed) in
+  src/jarvis/core/persona.py so JARVIS knows what was added to him; a test fails until you do.
 - **Storage on D:.** JARVIS data goes in `D:\JARVIS Files`, code JARVIS writes in `D:\JARVIS Code`;
   C: is only for programs. The exception is Ollama models, which stay on C: (the user's choice).
 - JARVIS is for **personal use, free**. Non-commercial assets are OK (Piper "Alan" voice), but never

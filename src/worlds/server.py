@@ -26,6 +26,9 @@ from typing import Any
 from aiohttp import web
 
 from worlds import bots as botcfg
+from worlds.agents.models import TEMPLATES
+from worlds.agents.store import AgentStore
+from worlds.agents.world import AgentWorld
 from worlds.feed import ReplayFeed
 from worlds.store import data_dir
 from worlds.supervisor import Supervisor
@@ -87,10 +90,14 @@ def _trade_from_row(r: dict[str, Any]) -> Trade:
 
 
 class WorldsServer:
-    def __init__(self, sup: Supervisor, token: str, host: str = "127.0.0.1", port: int = 0) -> None:
+    def __init__(self, sup: Supervisor, token: str, host: str = "127.0.0.1", port: int = 0,
+                 agents: AgentWorld | None = None) -> None:
         if host not in ("127.0.0.1", "localhost", "::1"):
             raise ValueError("the Worlds server only runs on this PC (127.0.0.1)")
         self.sup, self.token, self.host, self.port = sup, token, host, port
+        self.agents = agents or AgentWorld(
+            AgentStore(sup.store.db), sup.store.path.parent / "agents",
+            sup.store.get, sup.store.set)
         self._runner: web.AppRunner | None = None
 
     @property
@@ -429,6 +436,74 @@ class WorldsServer:
 
         return web.json_response(await asyncio.to_thread(work))
 
+    # --- Agent World ------------------------------------------------------------------------
+    async def agent_list(self, request: web.Request) -> web.Response:
+        return web.json_response(self.agents.agents())
+
+    async def agent_templates(self, request: web.Request) -> web.Response:
+        return web.json_response(TEMPLATES)
+
+    async def agent_create(self, request: web.Request) -> web.Response:
+        return web.json_response(self.agents.create_agent(await self._body(request)))
+
+    async def agent_update(self, request: web.Request) -> web.Response:
+        aid = request.match_info["agent"]
+        return web.json_response(self.agents.update_agent(aid, await self._body(request)))
+
+    async def agent_delete(self, request: web.Request) -> web.Response:
+        self.agents.delete_agent(request.match_info["agent"])
+        return web.json_response({"ok": True})
+
+    async def agent_files(self, request: web.Request) -> web.Response:
+        return web.json_response(self.agents.files(request.match_info["agent"]))
+
+    async def agent_models(self, request: web.Request) -> web.Response:
+        return web.json_response(await self.agents.models())
+
+    async def agent_set_model(self, request: web.Request) -> web.Response:
+        self.agents.set_default_model((await self._body(request)).get("model", ""))
+        return web.json_response(await self.agents.models())
+
+    async def run_start(self, request: web.Request) -> web.Response:
+        b = await self._body(request)
+        return web.json_response({"id": await self.agents.start_run(b.get("goal"),
+                                                                    b.get("agents"))})
+
+    async def run_list(self, request: web.Request) -> web.Response:
+        return web.json_response(self.agents.store.runs())
+
+    async def run_get(self, request: web.Request) -> web.Response:
+        return web.json_response(self.agents.store.run(request.match_info["run"]))
+
+    async def run_cancel(self, request: web.Request) -> web.Response:
+        self.agents.cancel(request.match_info["run"])
+        return web.json_response({"ok": True})
+
+    async def run_events(self, request: web.Request) -> web.Response:
+        rid = request.match_info["run"]
+        self.agents.store.run(rid)
+        a = request.query.get("after", "")
+        return web.json_response(self.agents.store.events(rid, int(a) if a.isdigit() else 0))
+
+    async def agent_stream(self, request: web.Request) -> web.StreamResponse:
+        resp = web.StreamResponse(
+            headers={"Content-Type": "text/event-stream", "Cache-Control": "no-store"}
+        )
+        await resp.prepare(request)
+        q = self.agents.subscribe()
+        try:
+            while True:
+                try:
+                    e = await asyncio.wait_for(q.get(), 15)
+                    await resp.write(f"data: {json.dumps(e)}\n\n".encode())
+                except TimeoutError:
+                    await resp.write(b": ping\n\n")
+        except (ConnectionResetError, asyncio.CancelledError):
+            pass
+        finally:
+            self.agents.unsubscribe(q)
+        return resp
+
     # --- app --------------------------------------------------------------------------------
     def app(self) -> web.Application:
         app = web.Application(middlewares=[self.guard], client_max_size=512_000)
@@ -454,6 +529,20 @@ class WorldsServer:
         p("/api/account", self.account)
         p("/api/feed", self.feed)
         p("/api/backtest", self.backtest)
+        g("/api/agents", self.agent_list)
+        g("/api/agents/templates", self.agent_templates)
+        g("/api/agents/models", self.agent_models)
+        g("/api/agents/stream", self.agent_stream)
+        p("/api/agents/models", self.agent_set_model)
+        p("/api/agents", self.agent_create)
+        app.router.add_put("/api/agents/{agent}", self.agent_update)
+        app.router.add_delete("/api/agents/{agent}", self.agent_delete)
+        g("/api/agents/{agent}/files", self.agent_files)
+        g("/api/runs", self.run_list)
+        p("/api/runs", self.run_start)
+        g("/api/runs/{run}", self.run_get)
+        g("/api/runs/{run}/events", self.run_events)
+        p("/api/runs/{run}/cancel", self.run_cancel)
         return app
 
     async def start(self) -> None:
@@ -466,6 +555,7 @@ class WorldsServer:
             self.port = sock.getsockname()[1]
 
     async def stop(self) -> None:
+        await self.agents.shutdown()
         await self.sup.shutdown()
         if self._runner:
             await self._runner.cleanup()

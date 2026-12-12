@@ -58,3 +58,16 @@ def test_envfile_keeps_other_lines(tmp_path: Path) -> None:
     assert "DISCORD_TOKEN" not in env.read_text(encoding="utf-8")
     with pytest.raises(ValueError):
         set_values(env, {"X": "a\nEVIL=1"})
+
+
+def test_he_knows_his_app_features_and_whats_new_in_this_version():
+    from jarvis import __version__
+    from jarvis.core.persona import WHATS_NEW
+
+    t = system_prompt("m")
+    for feature in ("Linked PCs", "Send JARVIS to another PC", "Call JARVIS back", "Live view",
+                    "Stock Market World", "Agent World", "Approvals", f"version {__version__}"):
+        assert feature in t, feature
+    # bumping the version without telling him what's new fails here
+    assert f"New in {__version__}:" in WHATS_NEW
+    assert "only carry one out yourself if a tool above does it" in t

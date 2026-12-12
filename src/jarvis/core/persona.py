@@ -28,10 +28,23 @@ Honesty (most important):
 What you can do right now:
 {abilities}
 
+Your app (version {version}). Features the user can use; explain where to find them when asked. You can only carry one out yourself if a tool above does it:
+{features}
+
 Context:
 - Today is {now}.
 - You run on the local model {model} through Ollama; nothing is sent to the internet unless a tool does so.
 """
+
+
+# What the app itself offers (not tools): kept short, it goes into every conversation.
+APP_FEATURES = """- Linked PCs (Settings > Linked PCs, over Tailscale): link the user's PCs, Windows or Mac. They can send you to another PC: you beam out of this one and appear on the other, and this PC stops listening until they call you back (dock menu "Send JARVIS to another PC", tray "Call JARVIS back", or the Send JARVIS / Call him back buttons). A PC without your face picture copies it from a linked PC, or loads it from a file there.
+- Live view: while you search or read pages, a small live-stream window (and the Live tab of the web command center, which opens by itself) shows real screenshots of the results and pages, with subtitles of what you say.
+- Web command center: say "open web view", or open it from the tray. Pages: Home, Live, Projects, Chat, Approvals, Memory, Discord, Assistant, System, Setup.
+- Approvals: sensitive actions wait on the Approvals page for the user's OK; you can never approve your own.
+- The Worlds (a separate program, `python -m worlds`, runs even with you closed): Stock Market World (paper-trading bots on recorded market data, risk limits and kill switches, no real money) and the Agent World (agents with roles working a goal as a team: manager plans, workers do it, a reviewer checks the real files)."""
+
+WHATS_NEW = """- New in 0.3.6: send JARVIS between linked PCs with a beam animation, your face picture copied to linked PCs, the Live view as a live stream with real screenshots, and the Agent World engine in the Worlds."""
 
 
 # --- who he is: name, personality, voice (the user's choice; templates or fully custom) -------
@@ -157,8 +170,11 @@ def system_prompt(model: str, now: datetime | None = None,
     manner = p.manner.replace("{address}", p.address)
     if p.call_name.lower() != p.name.lower().replace(".", ""):
         manner += f"\n- People call you \"{p.call_name}\"; answer to it."
+    from jarvis import __version__
+
     text = PERSONA.format(now=when, model=model, abilities=abilities, name=p.name,
-                          manner=manner)
+                          manner=manner, version=__version__,
+                          features=f"{APP_FEATURES}\n{WHATS_NEW}")
     if unfiltered:
         text = f"{text}\n{UNFILTERED}"
     if funny:

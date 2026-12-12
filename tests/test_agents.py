@@ -182,6 +182,8 @@ def test_team_plans_works_in_order_reviews_and_reports(tmp_path):
     assert res.ok and [t.state for t in res.tasks] == ["done", "done"]
     assert (tmp_path / "wri1" / "summary.md").read_text() == "Water boils at 100 C."
     assert res.review.startswith("PASS") and res.report.startswith("Report")
+    review_prompt = team.model_for(team.reviewer).seen[0][-1]["content"]
+    assert "--- Wes: summary.md ---\nWater boils at 100 C." in review_prompt
     order = [d["title"] for k, d in events if k == "task.state" and d["state"] == "running"]
     assert order == ["Find facts", "Write summary"]
     assert events[0][0] == "team.started" and events[-1] == ("team.finished",
@@ -216,8 +218,20 @@ def test_reviewer_fail_or_no_model_is_reported_honestly(tmp_path):
     assert not res.ok and "couldn't plan" in res.report and res.tasks == []
 
 
-def test_team_needs_a_manager_and_a_worker(tmp_path):
+def test_team_needs_a_manager_a_worker_and_a_reviewer(tmp_path):
     with pytest.raises(ConfigError):
         Team([validate_agent({"name": "A"})], lambda a: Scripted([]), tmp_path)
     with pytest.raises(ConfigError):
         Team([validate_agent({"name": "M", "role": "manager"})], lambda a: Scripted([]), tmp_path)
+    with pytest.raises(ConfigError, match="reviewer"):
+        Team([validate_agent({"name": "M", "role": "manager"}), validate_agent({"name": "W"})],
+             lambda a: Scripted([]), tmp_path)
+
+
+def test_copying_the_example_answer_is_not_a_result(tmp_path):
+    r, model, _ = make_runner(tmp_path, [j(answer="the full result for whoever asked"),
+                                         j(answer="<your real result>"), j(answer="Real.")],
+                              max_retries=2)
+    res = run(r.run(Task(title="t")))
+    assert res.ok and res.answer == "Real." and len(res.steps) == 3
+    assert "example text" in model.seen[1][-1]["content"]
