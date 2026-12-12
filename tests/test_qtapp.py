@@ -115,3 +115,32 @@ def test_mac_app_has_every_windows_page_and_themes(qtbot) -> None:
     finally:
         theme.THEME, theme.HUE, theme.SAT, theme.BGSAT = old
     assert theme.T(QColor(232, 16, 44)) == QColor(232, 16, 44)
+
+
+def test_mac_dock_beams_out_and_in_when_he_moves_pc(qtbot) -> None:
+    """Send JARVIS (Mac app): the dock folds into a line of light and hides; on arrival it
+    unfolds out of a beam and shows again."""
+    from jarvis.qtapp import transfer
+
+    sx, sy, op, beam = transfer.leave_frame(0)
+    assert (sx, sy, op, beam) == (1, 1, 1, 0)
+    sx, sy, op, beam = transfer.leave_frame(0.6)
+    assert sy < 0.3 and beam > 0.9  # folding into a line, beam on
+    assert transfer.leave_frame(1)[0] == 0 and transfer.leave_frame(1)[2] == 0
+    assert transfer.arrive_frame(0) == transfer.leave_frame(1)
+
+    b = EngineBridge()
+    win = MainWindow(b)
+    qtbot.addWidget(win)
+    dock = Dock(b, win)
+    qtbot.addWidget(dock)
+    dock.show()
+    transfer.play_leave(dock, "Laptop")
+    assert not dock.isVisible() and "Laptop" in dock.status.text()
+    ghost = next(iter(transfer._alive))
+    ghost.set_frame(transfer.leave_frame(0.5))
+    assert not ghost.grab().isNull()
+    qtbot.waitUntil(lambda: not transfer._alive, timeout=3000)
+    transfer.play_arrive(dock, "Main PC")
+    qtbot.waitUntil(dock.isVisible, timeout=3000)
+    assert "Main PC" in dock.status.text()

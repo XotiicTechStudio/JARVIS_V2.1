@@ -148,6 +148,13 @@ public partial class App : Application
         await Task.Delay(300);
         Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-face-building");
         dock.HoldBuild(null);
+        dock.HoldTransfer(1.25, 0.04, 1);   // mid-move: folded into a line of light, beam on
+        await Task.Delay(200);
+        Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-transfer-beam");
+        dock.HoldTransfer(0.9, 0.55, 0.6);  // unfolding on arrival
+        await Task.Delay(200);
+        Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-transfer-unfold");
+        dock.HoldTransfer(null);
         await Task.Delay(3200);
         Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-face");
         dock.SimulateTalk();

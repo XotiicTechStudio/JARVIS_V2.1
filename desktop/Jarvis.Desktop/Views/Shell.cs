@@ -375,6 +375,9 @@ public sealed class DockWindow : Window
     private readonly ScaleTransform _haloScale = new(1, 1, 125, 125);
     private readonly TextBlock _status = new() { FontSize = 12.5, Foreground = Brushes.White, Opacity = 0, IsHitTestVisible = false, TextAlignment = TextAlignment.Center, Width = 220 };
     private readonly Dictionary<string, Button> _buttons = new();
+    private readonly ScaleTransform _zoom = new(1, 1);
+    private readonly System.Windows.Shapes.Rectangle _beam = new() { Width = 14, Height = Size, Opacity = 0, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly ScaleTransform _beamScale = new(1, 0);
     private readonly List<(Button B, double X, double Y)> _ring = new();
     private string _state = "idle";
     private bool _online = true, _ringOpen, _dragging;
@@ -457,7 +460,21 @@ public sealed class DockWindow : Window
         _status.Effect = (Effect)FindResource("TextGlow");
         Place(_status, Center - 110, Center + CoreSize / 2 + 2);
         SetFace(_showFace, save: false);
-        Content = _canvas;
+        // the whole dock scales for his leave/arrive animation; the light beam sits on top unscaled
+        _canvas.RenderTransformOrigin = new Point(0.5, 0.5);
+        _canvas.RenderTransform = _zoom;
+        var beamFill = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        beamFill.GradientStops.Add(new GradientStop(Th.T(Color.FromArgb(0x00, 0x6F, 0xC8, 0xFF)), 0));
+        beamFill.GradientStops.Add(new GradientStop(Th.T(Color.FromArgb(0xF0, 0xBF, 0xE6, 0xFF)), 0.5));
+        beamFill.GradientStops.Add(new GradientStop(Th.T(Color.FromArgb(0x00, 0x6F, 0xC8, 0xFF)), 1));
+        _beam.Fill = beamFill;
+        _beam.Effect = new BlurEffect { Radius = 10 };
+        _beam.RenderTransformOrigin = new Point(0.5, 0.5);
+        _beam.RenderTransform = _beamScale;
+        var root = new Grid();
+        root.Children.Add(_canvas);
+        root.Children.Add(_beam);
+        Content = root;
 
         Shell.Changed += (key, open) => { if (_buttons.TryGetValue(key, out var b)) Light(b, open); };
         Shell.OnlineChanged += (online, text) => { _online = online; if (!online) Say(text); };
@@ -637,6 +654,12 @@ public sealed class DockWindow : Window
     {
         switch (name)
         {
+            case "presence.left":
+                PlayLeave(data?["to"]?.ToString() ?? "your other PC");
+                break;
+            case "presence.arrived":
+                PlayArrive(data?["from"]?.ToString() ?? "your other PC");
+                break;
             case "ready":
             case "avatar.changed": // a face was loaded from a file or copied from a linked PC
                 _ = LoadFace();
@@ -698,8 +721,100 @@ public sealed class DockWindow : Window
 
     /// <summary>Holds the face in one pose (snapshots); null lets him look around again.</summary>
     public void HoldPose(Controls.HeadPose? pose) => _face.Hold = pose;
+
+    // --- moving between linked PCs ------------------------------------------------------------
+    private static System.Windows.Media.Animation.DoubleAnimation Anim(double to, double ms, double delay = 0) =>
+        new(to, TimeSpan.FromMilliseconds(ms))
+        {
+            BeginTime = TimeSpan.FromMilliseconds(delay),
+            EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut },
+        };
+
+    private void Beam(double delay)
+    {
+        _beamScale.BeginAnimation(ScaleTransform.ScaleYProperty, Anim(1, 260, delay));
+        var op = new System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames();
+        op.KeyFrames.Add(new System.Windows.Media.Animation.LinearDoubleKeyFrame(0, TimeSpan.FromMilliseconds(delay)));
+        op.KeyFrames.Add(new System.Windows.Media.Animation.LinearDoubleKeyFrame(1, TimeSpan.FromMilliseconds(delay + 180)));
+        op.KeyFrames.Add(new System.Windows.Media.Animation.LinearDoubleKeyFrame(1, TimeSpan.FromMilliseconds(delay + 520)));
+        op.KeyFrames.Add(new System.Windows.Media.Animation.LinearDoubleKeyFrame(0, TimeSpan.FromMilliseconds(delay + 900)));
+        op.Completed += (_, _) => _beamScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        _beam.BeginAnimation(OpacityProperty, op);
+    }
+
+    /// <summary>He beams out: powers up, folds into a line of light, shoots off, then the dock hides
+    /// (the reactor_hidden setting is left alone: he comes back when called).</summary>
+    public void PlayLeave(string to)
+    {
+        Say($"Heading over to {to}", 2);
+        _face.SetMood("happy", 3);
+        if (Controls.Reactor.ReducedMotion || !IsVisible) { Hide(); return; }
+        _zoom.BeginAnimation(ScaleTransform.ScaleXProperty, Anim(1.08, 350, 700));
+        _zoom.BeginAnimation(ScaleTransform.ScaleYProperty, Anim(1.08, 350, 700));
+        var fold = Anim(0.02, 420, 1050);
+        fold.Completed += (_, _) =>
+        {
+            var gone = Anim(0, 300);
+            gone.Completed += (_, _) =>
+            {
+                Hide();
+                _zoom.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                _zoom.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                _canvas.BeginAnimation(OpacityProperty, null);
+                _zoom.ScaleX = _zoom.ScaleY = 1;
+                _canvas.Opacity = 1;
+            };
+            _zoom.BeginAnimation(ScaleTransform.ScaleXProperty, gone);
+            _canvas.BeginAnimation(OpacityProperty, Anim(0, 300));
+        };
+        _zoom.BeginAnimation(ScaleTransform.ScaleYProperty, fold);
+        Beam(1150);
+    }
+
+    /// <summary>He beams in: a line of light, the dock unfolds out of it, then he rebuilds himself.</summary>
+    public void PlayArrive(string from)
+    {
+        bool motion = !Controls.Reactor.ReducedMotion;
+        if (motion)
+        {
+            _zoom.ScaleX = 0; _zoom.ScaleY = 0.02; _canvas.Opacity = 0;
+        }
+        ShowActivated = false;
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        PrefsStore.Write("reactor_hidden", false);
+        _face.Rebuild();
+        _face.SetMood("happy", 4);
+        Say($"Here from {from}", 3);
+        if (!motion) return;
+        Beam(0);
+        _canvas.BeginAnimation(OpacityProperty, Anim(1, 250, 150));
+        _zoom.BeginAnimation(ScaleTransform.ScaleXProperty, Anim(1, 380, 200));
+        var open = Anim(1, 480, 520);
+        open.Completed += (_, _) =>
+        {
+            _zoom.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            _zoom.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            _canvas.BeginAnimation(OpacityProperty, null);
+            _zoom.ScaleX = _zoom.ScaleY = 1;
+            _canvas.Opacity = 1;
+        };
+        _zoom.BeginAnimation(ScaleTransform.ScaleYProperty, open);
+    }
     /// <summary>Snapshots: hold the build-up at one point; null lets it run.</summary>
     public void HoldBuild(double? at) => _face.HoldBuild = at;
+    /// <summary>Snapshots: freeze the move-to-another-PC animation (null puts everything back).</summary>
+    public void HoldTransfer(double? scaleX, double scaleY = 1, double beam = 0)
+    {
+        _zoom.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        _zoom.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        _beam.BeginAnimation(OpacityProperty, null);
+        _beamScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        _zoom.ScaleX = scaleX ?? 1;
+        _zoom.ScaleY = scaleX is null ? 1 : scaleY;
+        _beam.Opacity = scaleX is null ? 0 : beam;
+        _beamScale.ScaleY = scaleX is null ? 0 : 1;
+    }
     /// <summary>Snapshots: show one mood for a while.</summary>
     public void SetMood(string mood) => _face.SetMood(mood, 30);
 
@@ -852,6 +967,10 @@ public sealed class DockWindow : Window
         Add("Chat", () => Shell.Open("chat"));
         Add("Settings", () => Shell.Open("settings"));
         Add("Customize assistant (name, personality, voice)", PersonaPanel.Open);
+        var send = new MenuItem { Header = "Send JARVIS to another PC" };
+        send.Items.Add(new MenuItem { Header = "Looking for linked PCs…" });
+        menu.Opened += async (_, _) => await Transfer.FillMenu(send);
+        menu.Items.Add(send);
         Add("Web command center (opens in your browser)", Shell.OpenWeb);
         Add("Close all modules", Shell.CloseAll);
         menu.Items.Add(new Separator());

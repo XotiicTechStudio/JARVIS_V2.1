@@ -224,6 +224,7 @@ class Tray(QSystemTrayIcon):
                  "Mute / unmute him in Discord": "discord.mute"}
         items: list[tuple[str, Any]] = [
             ("Open JARVIS", actions["open"]), ("Show the hologram dock", actions["dock"]),
+            ("Call JARVIS back to this computer", lambda: bridge.call("link.recall")),
             ("System Overview widget", actions["overview"]),
             ("Chat", lambda: actions["page"]("chat")),
             ("Settings", lambda: actions["page"]("settings")),

@@ -55,6 +55,14 @@ def main(argv: list[str] | None = None) -> int:
             got_face(data, None)
         elif name == "link.handoff" and isinstance(data, dict):
             win.toast(f"Chat from {data.get('from')} is in Chat: {data.get('title')}")
+        elif name == "presence.left" and isinstance(data, dict):  # he went to your other PC
+            from jarvis.qtapp.transfer import play_leave
+
+            play_leave(dock, str(data.get("to") or "your other PC"))
+        elif name == "presence.arrived" and isinstance(data, dict):  # he came here
+            from jarvis.qtapp.transfer import play_arrive
+
+            play_arrive(dock, str(data.get("from") or "your other PC"))
 
     bridge.got.connect(on_event)
     if not args.snapshot:  # the "JARVIS Live" pop-up while he works

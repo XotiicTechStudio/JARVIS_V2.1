@@ -320,6 +320,9 @@ public sealed class Face : FrameworkElement
 
     /// <summary>Snapshots: hold the build-up at one point (0..1); null = normal.</summary>
     public double? HoldBuild { get; set; }
+
+    /// <summary>Plays the "puts himself together" build-up again (he just arrived on this PC).</summary>
+    public void Rebuild() { if (!Reactor.ReducedMotion) _build = 0; }
     /// <summary>His current mood (calm, happy, curious, focused, concerned, bored, surprised).</summary>
     public string Mood => _motion.Mood;
     /// <summary>A feeling from what he is saying.</summary>
@@ -696,6 +699,7 @@ public sealed class GlowFace : Grid
     public double Flash { set { Bloom.Flash = value; Core.Flash = value; } }
     public HeadPose? Hold { set { Bloom.Hold = value; Core.Hold = value; } }
     public double? HoldBuild { set { Bloom.HoldBuild = value; Core.HoldBuild = value; } }
+    public void Rebuild() { Bloom.Rebuild(); Core.Rebuild(); }
     public void Feel(string text) { Bloom.Feel(text); Core.Feel(text); }
     public void SetMood(string name, double seconds) { Bloom.SetMood(name, seconds); Core.SetMood(name, seconds); }
     public PhotoFace? Photo

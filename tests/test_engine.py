@@ -564,6 +564,84 @@ async def test_handoff_sends_the_chat_to_the_linked_pc(services, tmp_path, monke
         await e.link_handoff({"id": "0123456789abcdef", "conversation_id": empty})
 
 
+async def test_send_jarvis_to_another_pc_and_back(services, tmp_path, monkeypatch):
+    """He moves between linked PCs (any OS): the PC he leaves plays 'left' and stops listening;
+    the PC he lands on plays 'arrived'. Calling him back reverses it."""
+    from jarvis.link import Peer
+
+    e, out = make(services)
+    monkeypatch.setattr(e.s.settings, "base_dir", tmp_path)
+    await e.start_link()
+    laptop = Peer("0123456789abcdef", "Laptop", "Windows", "100.64.0.3", 0.0)
+    e.link.peers[laptop.id] = laptop
+    calls = []
+
+    async def fake_call(peer_id, name, params=None, timeout=120):
+        calls.append((peer_id, name, params))
+        return {"conversation_id": None}
+
+    monkeypatch.setattr(e.link, "call", fake_call)
+    e.voice.set_muted(False)
+    cid = await e.s.chat.new_conversation("Build plan")
+    await e.s.chat._add(cid, "user", "next step?")
+    r = await e.link_send_jarvis({"id": laptop.id, "conversation_id": cid})
+    assert r["to"] == "Laptop" and calls[-1][1] == "jump"
+    assert calls[-1][2]["messages"] == [("user", "next step?")]
+    assert e.voice.muted is True  # this PC stops listening while he is away
+    assert (await e.link_status({}))["away"] == {"to": "Laptop", "id": laptop.id}
+    left = [m for m in lines(out) if m.get("event") == "presence.left"]
+    assert left and left[-1]["data"]["to"] == "Laptop"
+
+    await e.link_recall({})
+    assert calls[-1][1] == "recall" and e.voice.muted is False
+    assert (await e.link_status({}))["away"] is None
+    assert [m for m in lines(out) if m.get("event") == "presence.arrived"]
+
+    with pytest.raises(BadRequest):
+        await e.link_send_jarvis({"id": "fedcba9876543210"})  # not linked
+    with pytest.raises(BadRequest):
+        await e.link_recall({})  # he's here already
+
+
+async def test_a_pc_without_his_face_copies_it_from_a_linked_pc(services, tmp_path, monkeypatch):
+    from jarvis.link import Peer
+
+    e, out = make(services)
+    monkeypatch.setattr(e.s.settings, "base_dir", tmp_path)
+    await e.start_link()
+    e.link.peers["0123456789abcdef"] = Peer("0123456789abcdef", "Main PC", "Windows",
+                                            "100.64.0.2", 0.0)
+    asked = []
+
+    async def fake_get_face(p):
+        asked.append(p["id"])
+        return {"available": True}
+
+    monkeypatch.setattr(e, "link_get_face", fake_get_face)
+    monkeypatch.setattr("jarvis.avatar.files", lambda d: None)  # no face here yet
+    assert await e._copy_face_if_missing() is True and asked == ["0123456789abcdef"]
+    monkeypatch.setattr("jarvis.avatar.files", lambda d: (b"png", "{}"))  # has one: no copy
+    assert await e._copy_face_if_missing() is False and len(asked) == 1
+
+
+async def test_jarvis_arrives_and_leaves_on_request_from_a_linked_pc(services, tmp_path,
+                                                                     monkeypatch):
+    from jarvis.link import Peer
+
+    e, out = make(services)
+    monkeypatch.setattr(e.s.settings, "base_dir", tmp_path)
+    await e.start_link()
+    pc = Peer("0123456789abcdef", "Main PC", "Windows", "100.64.0.2", 0.0)
+    e.voice.set_muted(True)  # the user's own mute stays as it is
+    r = await e._link_call(pc, "jump", {"title": "Plans", "messages": [["user", "hi"]]})
+    assert r["conversation_id"] and e.voice.muted is True
+    arrived = [m for m in lines(out) if m.get("event") == "presence.arrived"]
+    assert arrived[-1]["data"]["from"] == "Main PC"
+    assert (await e._link_call(pc, "jump", {}))["conversation_id"] is None  # no chat is fine
+    await e._link_call(pc, "recall", {})
+    assert (await e.link_status({}))["away"]["to"] == "Main PC"
+
+
 async def test_mode_switch_by_voice_or_chat_updates_every_window(services):
     """Good/Bad mode changed any way (here: as if said by voice) is announced at once."""
     from jarvis.core.actors import USER

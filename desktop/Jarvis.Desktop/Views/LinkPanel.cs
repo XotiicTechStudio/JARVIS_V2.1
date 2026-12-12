@@ -20,6 +20,8 @@ public sealed class LinkPanel : StackPanel
     private readonly TextBlock _note = Ui.Text("", "Small", 11.5, "Muted", wrap: true);
     private readonly StackPanel _peers = new() { Margin = new Thickness(0, 8, 0, 0) };
     private readonly TextBlock _face = Ui.Text("", "Small", 12, "Muted", wrap: true);
+    private readonly StackPanel _away = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
+    private readonly TextBlock _awayText = Ui.Text("", "Body", 13.5, "Accent");
 
     public LinkPanel()
     {
@@ -42,6 +44,11 @@ public sealed class LinkPanel : StackPanel
         join.HorizontalAlignment = HorizontalAlignment.Left;
         Children.Add(join);
         Children.Add(_tools);
+        _away.Children.Add(_awayText);
+        var back = Ui.Button("Call him back here", primary: true, click: async (_, _) => { await Transfer.Recall(); await Load(); });
+        back.Margin = new Thickness(12, 0, 0, 0);
+        _away.Children.Add(back);
+        Children.Add(_away);
         Children.Add(_peers);
         Children.Add(_note);
         var help = Ui.Text("Install Tailscale (free for personal use) on both PCs and sign in with the same account: it encrypts " +
@@ -63,6 +70,9 @@ public sealed class LinkPanel : StackPanel
         pick.HorizontalAlignment = HorizontalAlignment.Left;
         Children.Add(pick);
         Loaded += async (_, _) => { await Load(); await LoadFaceState(); };
+        Action<string, JsonNode?> moved = (n, _) => { if (n.StartsWith("presence.")) Dispatcher.InvokeAsync(Load); };
+        Loaded += (_, _) => App.Engine.EventReceived += moved;
+        Unloaded += (_, _) => App.Engine.EventReceived -= moved;
     }
 
     private async Task LoadFaceState()
@@ -131,6 +141,9 @@ public sealed class LinkPanel : StackPanel
             _code.Visibility = Visibility.Visible;
         }
         else _code.Visibility = Visibility.Collapsed;
+        var away = r["away"];
+        _away.Visibility = away is JsonObject ? Visibility.Visible : Visibility.Collapsed;
+        _awayText.Text = away is JsonObject ? $"JARVIS is on {away["to"]} right now." : "";
         _peers.Children.Clear();
         foreach (var peer in r["peers"]?.AsArray() ?? new JsonArray())
         {
@@ -150,6 +163,11 @@ public sealed class LinkPanel : StackPanel
             copy.Margin = new Thickness(0, 0, 6, 0);
             DockPanel.SetDock(copy, Dock.Right);
             row.Children.Add(copy);
+            var go = Ui.Button("Send JARVIS", primary: true, click: async (_, _) => { await Transfer.Send(id, name); await Load(); },
+                tip: $"He leaves this PC and appears on {name}");
+            go.Margin = new Thickness(0, 0, 6, 0);
+            DockPanel.SetDock(go, Dock.Right);
+            row.Children.Add(go);
             row.Children.Add(Ui.Text($"{name} ({peer["os"]})", "Body", 13.5));
             _peers.Children.Add(row);
         }

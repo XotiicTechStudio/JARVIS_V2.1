@@ -45,7 +45,7 @@ CODE_TTL = 600.0
 CODE_TRIES = 5
 SKEW = 90.0          # seconds a signed message stays valid
 MAX_BODY = 512_000   # a handed-over chat fits easily
-CALLS = ("hello", "ask", "handoff", "face")
+CALLS = ("hello", "ask", "handoff", "face", "jump", "recall")
 _ID = re.compile(r"^[0-9a-f]{16}$")
 PEERS_PREF, ID_PREF, ON_PREF, TOOLS_PREF = "link.peers", "link.id", "link.enabled", "link.tools"
 

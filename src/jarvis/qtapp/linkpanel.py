@@ -92,6 +92,15 @@ class LinkPanel(Panel):
                                "approval)")
         self.tools.clicked.connect(lambda v: self._call("link.tools", {"on": bool(v)}))
         self.body.addWidget(self.tools)
+        self.away = label("", "stat")
+        self.back = button("Call him back here", primary=True)
+        self.back.clicked.connect(lambda: self._call_then_refresh("link.recall"))
+        self.away_row = QWidget()
+        ar = row(self.away, self.back)
+        self.away_row.setLayout(ar)
+        self.away_row.hide()
+        self.body.addWidget(self.away_row)
+        bridge.got.connect(lambda n, _d: self.refresh() if str(n).startswith("presence.") else None)
         self.peers = QWidget()
         self.peer_rows = QVBoxLayout(self.peers)
         self.peer_rows.setContentsMargins(0, 0, 0, 0)
@@ -99,14 +108,23 @@ class LinkPanel(Panel):
         self.body.addWidget(label(
             "Install Tailscale (free for personal use) on both PCs and sign in with the same "
             "account; it encrypts everything and opens no router ports. Then turn this on on "
-            "both, show a code on one and type it on the other. A linked PC can ask him things "
-            "and hand over a chat; it can never approve anything here.", muted=True))
+            "both, show a code on one and type it on the other. A linked PC can ask him things, "
+            "hand over a chat and take JARVIS himself (Send JARVIS); it can never approve "
+            "anything here.", muted=True))
 
     def refresh(self) -> None:
         self.bridge.call("link.status", done=self._show)
 
     def _call(self, method: str, params: dict[str, Any] | None = None) -> None:
         self.bridge.call(method, params or {}, done=self._show)
+
+    def _call_then_refresh(self, method: str, params: dict[str, Any] | None = None) -> None:
+        def done(r: Any, e: str | None) -> None:
+            if e:
+                self.toast(e)
+            self.refresh()
+
+        self.bridge.call(method, params or {}, done=done)
 
     def _join(self) -> None:
         params = {"address": self.addr.text().strip(), "code": self.pcode.text().strip()}
@@ -137,12 +155,20 @@ class LinkPanel(Panel):
             c = str(p.get("code", ""))
             self.code.setText(f"{c[:4]}-{c[4:8]}-{c[8:]}  ({int(p.get('expires_in', 0)) // 60} "
                               "min left)")
+        away = r.get("away")
+        self.away_row.setVisible(isinstance(away, dict))
+        if isinstance(away, dict):
+            self.away.setText(f"JARVIS is on {away.get('to')} right now.")
         clear(self.peer_rows)
         for peer in r.get("peers") or []:
             forget = button("Unlink")
             forget.clicked.connect(lambda _=False, i=peer["id"], n=peer["name"]:
                                    self._forget(i, n))
-            self.peer_rows.addLayout(row(label(f"{peer['name']} ({peer['os']})"), forget))
+            send = button("Send JARVIS", primary=True,
+                          tip=f"He leaves this computer and appears on {peer['name']}")
+            send.clicked.connect(lambda _=False, i=peer["id"]:
+                                 self._call_then_refresh("link.send_jarvis", {"id": i}))
+            self.peer_rows.addLayout(row(label(f"{peer['name']} ({peer['os']})"), send, forget))
 
     def _forget(self, peer_id: str, name: str) -> None:
         if QMessageBox.question(self, "JARVIS", f"Unlink {name}? It won't be able to reach "

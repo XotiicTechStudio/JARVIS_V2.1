@@ -224,6 +224,8 @@ class Engine:
             "link.ask": self.link_ask,
             "link.handoff": self.link_handoff,
             "link.get_face": self.link_get_face,
+            "link.send_jarvis": self.link_send_jarvis,
+            "link.recall": self.link_recall,
             "avatar.import": self.avatar_import,
             "updates.check": self.updates_check,
             "discord.status": self.discord_status,
@@ -257,6 +259,9 @@ class Engine:
         self._discord_feed: deque[dict[str, Any]] = deque(maxlen=300)
         self._discord_counts: dict[str, int] = {}
         self.voice = VoiceService(services.settings.data_dir, self.event, self._voice_command)
+        # While he is on another linked PC: {"to", "id", "paused_mic"}. Not saved: a restart
+        # brings him home.
+        self._away: dict[str, Any] | None = None
         self._voice_cid: int | None = None
         self._pc_cid: int | None = None
         self._pc_last = 0.0  # what friends in a call say goes here
@@ -917,6 +922,8 @@ class Engine:
         await self.link.load()
         if await self.s.prefs.get(ON_PREF, False) and not os.environ.get("JARVIS_QUIET"):
             await self.link.start()
+            if self.link.peers:  # a PC without his face picture copies it (same hologram)
+                self.spawn(self._auto_face())
         if self.s.tools is not None and "ask_linked_pc" not in self.s.tools.tools:
             from jarvis.tools.base import Param, Risk, Tool
 
@@ -955,7 +962,8 @@ class Engine:
         from jarvis.link import TOOLS_PREF, os_name
 
         return {**self._linked().status(), "os": os_name(),
-                "tools": bool(await self.s.prefs.get(TOOLS_PREF, False))}
+                "tools": bool(await self.s.prefs.get(TOOLS_PREF, False)),
+                "away": ({"to": self._away["to"], "id": self._away["id"]} if self._away else None)}
 
     async def link_enable(self, p: dict[str, Any]) -> dict[str, Any]:
         """Turns Linked PCs on or off (off by default)."""
@@ -987,7 +995,29 @@ class Engine:
         except LinkError as e:
             raise BadRequest(str(e)) from None
         await self.s.audit.record(USER, "link.paired", "ok", {"pc": peer.name, "os": peer.os})
+        self.spawn(self._auto_face(peer.id))
         return await self.link_status({})
+
+    async def _auto_face(self, peer_id: str | None = None) -> None:
+        await self._copy_face_if_missing(peer_id)
+
+    async def _copy_face_if_missing(self, peer_id: str | None = None) -> bool:
+        """Every linked PC shows the same hologram: a PC without his face picture copies it
+        from a linked PC that has one (your own PCs only; quietly skipped if none has it)."""
+        from jarvis import avatar
+        from jarvis.link import LinkError
+
+        if self.link is None:
+            return False
+        if await asyncio.to_thread(avatar.files, self.s.settings.data_dir) is not None:
+            return False
+        for pid in [peer_id] if peer_id else list(self.link.peers):
+            try:
+                await self.link_get_face({"id": pid})
+                return True
+            except (BadRequest, LinkError, OSError):
+                continue
+        return False
 
     async def link_forget(self, p: dict[str, Any]) -> dict[str, Any]:
         """Unlinks a PC here (its key is deleted; it can't reach this PC any more)."""
@@ -1035,6 +1065,66 @@ class Engine:
         except LinkError as e:
             raise BadRequest(str(e)) from None
         return {"sent": len(msgs), "remote": out}
+
+    async def _chat_for_link(self, cid: int) -> dict[str, Any]:
+        msgs = [(m.role, m.content) for m in await self.s.chat.messages(cid)
+                if m.role in ("user", "assistant") and m.content.strip()][-HANDOFF_MAX:]
+        title = next((c.title for c in await self.s.chat.conversations() if c.id == cid),
+                     "Chat")
+        return {"title": str(title), "messages": msgs} if msgs else {}
+
+    def _leave(self, name: str, pid: str) -> None:
+        """He goes to another PC: the apps play his leaving animation and hide him, and this PC
+        stops listening for "Jarvis" (so two PCs never answer at once)."""
+        paused = not self.voice.muted
+        if paused:
+            self.voice.set_muted(True)  # not saved as your mute setting
+        self._away = {"to": name, "id": pid, "paused_mic": paused}
+        self.event("presence.left", {"to": name, "id": pid})
+
+    def _arrive(self, name: str, pid: str, cid: int | None = None) -> None:
+        if self._away and self._away.get("paused_mic"):
+            self.voice.set_muted(False)
+        self._away = None
+        self.event("presence.arrived", {"from": name, "id": pid, "conversation_id": cid})
+
+    async def link_send_jarvis(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Moves JARVIS to a linked PC (Windows or Mac): he leaves here and appears there.
+        With a conversation_id, that chat goes with him."""
+        from jarvis.link import LinkError
+
+        pid = _str(p, "id", 16)
+        link = self._linked()
+        peer = link.peers.get(pid)
+        if peer is None:
+            raise BadRequest("That PC isn't linked.")
+        params: dict[str, Any] = {}
+        if p.get("conversation_id") is not None:
+            params = await self._chat_for_link(_int(p, "conversation_id"))
+        try:
+            out = await link.call(pid, "jump", params, timeout=60)
+        except LinkError as e:
+            raise BadRequest(str(e)) from None
+        self._leave(peer.name, pid)
+        await self.s.audit.record(USER, "link.jarvis_sent", "ok", {"to": peer.name})
+        return {"to": peer.name, "remote": out}
+
+    async def link_recall(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Calls him back from the linked PC he went to."""
+        from jarvis.link import LinkError
+
+        link = self._linked()
+        pid = _str(p, "id", 16, required=False) or (self._away or {}).get("id", "")
+        peer = link.peers.get(pid)
+        if peer is None:
+            raise BadRequest("He isn't on a linked PC.")
+        try:
+            await link.call(pid, "recall", {}, timeout=30)
+        except LinkError as e:
+            raise BadRequest(str(e)) from None
+        self._arrive(peer.name, pid)
+        await self.s.audit.record(USER, "link.jarvis_recalled", "ok", {"from": peer.name})
+        return {"from": peer.name}
 
     async def link_get_face(self, p: dict[str, Any]) -> dict[str, Any]:
         """Copies his face picture from a linked PC (so the Mac shows the same hologram)."""
@@ -1110,24 +1200,42 @@ class Engine:
             await self.s.audit.record(USER, "link.face_sent", "ok", {"to": peer.name})
             return {"png": base64.b64encode(got[0]).decode(), "json": got[1]}
         if name == "handoff":
-            raw = params.get("messages")
-            if not isinstance(raw, list) or not raw or len(raw) > HANDOFF_MAX:
-                raise LinkError("Nothing to hand over.")
-            msgs: list[tuple[str, str]] = []
-            for m in raw:
-                if (not isinstance(m, list) or len(m) != 2 or m[0] not in ("user", "assistant")
-                        or not isinstance(m[1], str) or len(m[1]) > 40_000):
-                    raise LinkError("The chat had something unexpected in it.")
-                msgs.append((m[0], m[1]))
-            title = re.sub(r"[\x00-\x1f]", "", str(params.get("title") or "Chat"))[:60]
-            cid = await self.s.chat.import_chat(f"{title} (from {peer.name})", msgs)
-            await self.s.audit.record(USER, "link.handoff", "ok",
-                                      {"from": peer.name, "messages": len(msgs)})
+            cid, title = await self._import_linked_chat(peer, params)
             self.event("link.handoff", {"from": peer.name, "conversation_id": cid,
                                         "title": title})
-            self.changed("chat.handoff")  # the Chat page lists it right away
             return {"conversation_id": cid}
+        if name == "jump":  # he arrives here from your other PC (maybe bringing a chat)
+            self.spawn(self._auto_face(peer.id))  # he looks the same here
+            cid = None
+            if params.get("messages"):
+                cid, _title = await self._import_linked_chat(peer, params)
+            self._arrive(peer.name, peer.id, cid)
+            await self.s.audit.record(USER, "link.jarvis_arrived", "ok", {"from": peer.name})
+            return {"conversation_id": cid}
+        if name == "recall":  # your other PC called him back: he leaves this one
+            self._leave(peer.name, peer.id)
+            await self.s.audit.record(USER, "link.jarvis_sent", "ok", {"to": peer.name})
+            return {"ok": True}
         raise LinkError("Unknown request.")
+
+    async def _import_linked_chat(self, peer: Any, params: dict[str, Any]) -> tuple[int, str]:
+        from jarvis.link import LinkError
+
+        raw = params.get("messages")
+        if not isinstance(raw, list) or not raw or len(raw) > HANDOFF_MAX:
+            raise LinkError("Nothing to hand over.")
+        msgs: list[tuple[str, str]] = []
+        for m in raw:
+            if (not isinstance(m, list) or len(m) != 2 or m[0] not in ("user", "assistant")
+                    or not isinstance(m[1], str) or len(m[1]) > 40_000):
+                raise LinkError("The chat had something unexpected in it.")
+            msgs.append((m[0], m[1]))
+        title = re.sub(r"[\x00-\x1f]", "", str(params.get("title") or "Chat"))[:60]
+        cid = await self.s.chat.import_chat(f"{title} (from {peer.name})", msgs)
+        await self.s.audit.record(USER, "link.handoff", "ok",
+                                  {"from": peer.name, "messages": len(msgs)})
+        self.changed("chat.handoff")  # the Chat page lists it right away
+        return cid, title
 
     async def voice_speaker_mute(self, p: dict[str, Any]) -> dict[str, Any]:
         """Mute or unmute his voice on this PC (desktop audio). Toggles without "on"."""

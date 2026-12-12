@@ -30,6 +30,7 @@ public sealed class Tray : IDisposable
         void Add(string text, Action a) => menu.Items.Add(text, null, (_, _) => Application.Current.Dispatcher.Invoke(a));
         Add("Show JARVIS reactor", Shell.ShowReactor);
         Add("Show floating orb", () => Shell.SetOrb(true));
+        Add("Call JARVIS back to this PC", () => _ = Views.Transfer.Recall());
         Add("Show modules", () => { Shell.ShowReactor(); Shell.Dock?.SetRing(true); });
         Add("Chat", () => Shell.Open("chat"));
         Add("Assistant", () => Shell.Open("assistant"));
