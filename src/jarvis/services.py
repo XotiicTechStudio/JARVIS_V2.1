@@ -194,6 +194,12 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     code.install(toolbox, generate, settings.code_dir)
     web.install(toolbox)
     people_tools.install(toolbox, people)
+    from jarvis.tools import apps as app_tools
+
+    async def app_search(q: str) -> str:  # one app looked up, only when the user asks
+        return str(await toolbox.tools["web_search"].run({"query": q}))
+
+    app_tools.install(toolbox, app_tools.AppKnowledge(settings.data_dir, app_search))
     from jarvis.core.memory import install_tools as memory_tools
     from jarvis.core.projects import Projects, summary_text
 

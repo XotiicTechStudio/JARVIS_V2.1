@@ -6,16 +6,16 @@ using Jarvis.Desktop.Services;
 
 namespace Jarvis.Desktop.Views;
 
-/// <summary>Linked PCs (Settings): pair this PC with your Mac over Tailscale. Off by default; a
+/// <summary>Linked PCs (Settings): pair this PC with your other PCs over home Wi-Fi (or Tailscale). Off by default; a
 /// one-time code pairs them; each PC keeps its own permissions and a linked PC can never approve
 /// anything here.</summary>
 public sealed class LinkPanel : StackPanel
 {
-    private readonly CheckBox _on = new() { Content = "Link this PC with my other PCs (over Tailscale)" };
+    private readonly CheckBox _on = new() { Content = "Link this PC with my other PCs (home Wi-Fi or Tailscale)" };
     private readonly CheckBox _tools = new() { Content = "Linked PCs may use safe tools here (never ones needing approval)", Margin = new Thickness(0, 8, 0, 0) };
     private readonly TextBlock _state = Ui.Text("", "Small", 12, "Muted", wrap: true);
     private readonly TextBlock _code = Ui.Text("", "Body", 22, "Accent");
-    private readonly TextBox _addr = Ui.Input("Other PC's Tailscale address (100.x.y.z)", 100);
+    private readonly TextBox _addr = Ui.Input("Other PC's address (leave empty on the same Wi-Fi)", 100);
     private readonly TextBox _pcode = Ui.Input("Code shown on the other PC", 20);
     private readonly TextBlock _note = Ui.Text("", "Small", 11.5, "Muted", wrap: true);
     private readonly StackPanel _peers = new() { Margin = new Thickness(0, 8, 0, 0) };
@@ -51,8 +51,9 @@ public sealed class LinkPanel : StackPanel
         Children.Add(_away);
         Children.Add(_peers);
         Children.Add(_note);
-        var help = Ui.Text("Install Tailscale (free for personal use) on both PCs and sign in with the same account: it encrypts " +
-            "everything and opens no router ports. Turn this on on both, show a code on one and type it on the other. " +
+        var help = Ui.Text("On the same Wi-Fi nothing else is needed: turn this on on both PCs, show a code on one and type only the code on the other " +
+            "(it finds the PC by itself; Windows may ask once to allow JARVIS on private networks). Everything between them is encrypted. " +
+            "For PCs in different places, install Tailscale on both and type the 100.x.y.z address. " +
             "A linked PC can ask him things, hand over a chat and copy his face; it can never approve anything here.",
             "Small", 11.5, "Muted", wrap: true);
         help.Margin = new Thickness(0, 8, 0, 0);

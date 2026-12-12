@@ -6,7 +6,9 @@
 Crops the picture, fades its edges to transparent, and saves `face.png` plus `face.json` (where
 the eyes, mouth and chest light are, as 0..1 fractions) in `<data>/avatar/`. The apps then draw
 it with live eye glow, a mouth that opens with his real voice, breathing and hologram scanlines.
-The picture stays in your data folder: it is never put in the installer or the git repo.
+The user's own hologram face also ships with the app (jarvis/assets/avatar, the user's choice
+on 2026-12-12): a PC with no face of its own gets it on first start, so every install shows
+the blue hologram instead of the wireframe.
 """
 
 from __future__ import annotations
@@ -166,10 +168,30 @@ def files(data_dir: Path) -> tuple[bytes, str] | None:
     return (folder / "face.png").read_bytes(), (folder / "face.json").read_text(encoding="utf-8")
 
 
+DEFAULT_DIR = Path(__file__).parent / "assets" / "avatar"
+
+
+def ensure_default(data_dir: Path, default_dir: Path | None = None) -> bool:
+    """Copies the built-in face into a data folder that has none. True when it did."""
+    default_dir = DEFAULT_DIR if default_dir is None else default_dir
+    folder = data_dir / "avatar"
+    if (folder / "face.png").exists() or not (default_dir / "face.png").is_file():
+        return False
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in ("face.json", "face.png"):  # the picture last: it marks a finished copy
+            (folder / name).write_bytes((default_dir / name).read_bytes())
+    except OSError:
+        return False
+    return True
+
+
 def load(data_dir: Path) -> dict[str, Any] | None:
     """The prepared face (for the apps), or None when there is none / it is damaged."""
     folder = data_dir / "avatar"
     png, meta = folder / "face.png", folder / "face.json"
+    if not png.exists():
+        ensure_default(data_dir)
     if not (png.is_file() and meta.is_file()):
         return None
     try:

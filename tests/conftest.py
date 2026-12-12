@@ -34,3 +34,11 @@ async def services(tmp_path):
             if getattr(h, "_jarvis_handler", False):
                 root.removeHandler(h)
                 h.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_builtin_face(tmp_path_factory, monkeypatch):
+    """Tests start like a PC without a face (the built-in one is tested on its own)."""
+    from jarvis import avatar
+
+    monkeypatch.setattr(avatar, "DEFAULT_DIR", tmp_path_factory.mktemp("noface"))

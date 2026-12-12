@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jarvis"
-version = "0.3.6"
+version = "0.3.7"
 description = "J.A.R.V.I.S. - local-first personal AI command center"
 requires-python = ">=3.11,<3.12"
 dependencies = [
@@ -56,7 +56,7 @@ jarvis = "jarvis.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-jarvis = ["db/migrations/*", "db/migrations/versions/*", "ui/qml/*"]
+jarvis = ["db/migrations/*", "db/migrations/versions/*", "ui/qml/*", "assets/avatar/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

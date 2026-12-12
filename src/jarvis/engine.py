@@ -937,7 +937,7 @@ class Engine:
         await self.s.prefs.set(MUTE_PREF, on)
         return {"muted": on}
 
-    # --- linked PCs (jarvis.link): your Windows PC and Mac as one, over Tailscale ------------
+    # --- linked PCs (jarvis.link): your PCs as one, over home Wi-Fi or Tailscale --------------
     async def start_link(self) -> None:
         import socket
 
@@ -1017,7 +1017,8 @@ class Engine:
         from jarvis.link import LinkError
 
         try:
-            peer = await self._linked().pair(_str(p, "address", 100), _str(p, "code", 40))
+            peer = await self._linked().pair(_str(p, "address", 100, required=False),
+                                             _str(p, "code", 40))
         except LinkError as e:
             raise BadRequest(str(e)) from None
         await self.s.audit.record(USER, "link.paired", "ok", {"pc": peer.name, "os": peer.os})

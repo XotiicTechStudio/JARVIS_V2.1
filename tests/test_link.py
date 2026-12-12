@@ -99,12 +99,19 @@ async def test_forged_replayed_and_unknown_calls_are_refused(tmp_path: Path) -> 
 
         def signed(call: str, ts: float | None = None, nonce: str = "a" * 32,
                    k: bytes = key) -> tuple[bytes, dict[str, str]]:
-            body = json.dumps({"call": call, "params": {}}).encode()
+            body = L.seal(k, nonce, "call", json.dumps({"call": call, "params": {}}).encode())
             t = f"{ts or time.time():.3f}"
             return body, {"X-Link-Id": win.my_id, "X-Link-Ts": t, "X-Link-Nonce": nonce,
-                          "X-Link-Sig": L.sign(k, win.my_id, t, nonce, body)}
+                          "X-Link-Sig": L.sign(k, win.my_id, t, nonce, body),
+                          "X-Link-Enc": "1"}
 
         async with httpx.AsyncClient() as c:
+            # off Tailscale (home Wi-Fi) a message in the clear is refused, even if signed
+            plain = json.dumps({"call": "hello", "params": {}}).encode()
+            t = f"{time.time():.3f}"
+            h = {"X-Link-Id": win.my_id, "X-Link-Ts": t, "X-Link-Nonce": "f" * 32,
+                 "X-Link-Sig": L.sign(key, win.my_id, t, "f" * 32, plain)}
+            assert (await c.post(url, content=plain, headers=h)).status_code == 403
             body, h = signed("hello")
             assert (await c.post(url, content=body, headers=h)).status_code == 200
             # the same message again: a replay
@@ -138,10 +145,14 @@ async def test_pairing_code_dies_after_five_wrong_tries(tmp_path: Path) -> None:
         await mac.stop()
 
 
-def test_only_tailscale_addresses_by_default() -> None:
+def test_only_tailscale_and_home_network_addresses_by_default() -> None:
     assert L._in_tailnet("100.101.102.103")
     assert not L._in_tailnet("192.168.1.5") and not L._in_tailnet("8.8.8.8")
     assert not L._in_tailnet("not an ip")
+    for ip in ("192.168.1.5", "10.0.0.7", "172.20.1.1", "100.101.102.103"):
+        assert L.allowed_ip(ip), ip
+    for ip in ("8.8.8.8", "172.32.0.1", "127.0.0.1", "nope"):
+        assert not L.allowed_ip(ip), ip
     assert len(L.new_code()) == L.CODE_LEN
 
 
@@ -149,6 +160,39 @@ async def test_no_tailscale_means_off_with_a_reason(tmp_path: Path) -> None:
     lk = L.Link(Prefs(), tmp_path / ".env", "PC", lambda *a: None, bind=lambda: None)  # type: ignore[arg-type,return-value]
     await lk.load()
     assert not await lk.start()
-    assert "Tailscale" in lk.status()["error"]
+    assert "home network" in lk.status()["error"]
     with pytest.raises(L.LinkError):
         lk.start_pairing()
+
+
+def test_home_wifi_messages_are_encrypted_and_tamper_proof() -> None:
+    key = bytes(range(32))
+    msg = b'{"call": "ask", "params": {"text": "my secret plans"}}'
+    box = L.seal(key, "ab" * 16, "call", msg)
+    assert b"secret" not in box and len(box) == len(msg)
+    assert L.seal(key, "ab" * 16, "call", box) == msg
+    assert L.seal(key, "cd" * 16, "call", msg) != box   # fresh nonce, different bytes
+    assert L.seal(key, "ab" * 16, "reply", msg) != box  # each direction its own stream
+
+
+async def test_wifi_finding_then_pairing_with_only_the_code(tmp_path: Path) -> None:
+    import json
+
+    port, port2, got = free_port(), free_port(), []
+    a = await make(tmp_path, "PC", port, port2, got)
+    b = await make(tmp_path, "LAPTOP", port2, port, got)
+    assert await a.start() and await b.start()
+    try:
+        code = a.start_pairing()
+        b.heard(a.beacon(), "192.168.1.20")     # b hears a on the Wi-Fi
+        b.heard(b"junk", "192.168.1.21")
+        b.heard(a.beacon(), "8.8.8.8")          # never from outside the home network
+        assert [f["address"] for f in b.showing_code()] == ["192.168.1.20"]
+        assert json.loads(a.beacon())["pairing"] is True and "key" not in a.beacon().decode()
+        b.found[a.my_id]["address"] = "127.0.0.1"  # the test PCs really live on loopback
+        peer = await b.pair("", code)
+        assert peer.id == a.my_id
+        assert await b.call(peer.id, "hello") is not None
+    finally:
+        await a.stop()
+        await b.stop()

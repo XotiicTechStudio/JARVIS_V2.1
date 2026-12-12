@@ -65,3 +65,13 @@ async def test_face_route_needs_the_key(tmp_path: Path) -> None:
             assert r.status == 200 and r.headers["Content-Type"] == "image/png"
     finally:
         await srv.stop()
+
+
+def test_builtin_face_is_given_to_a_pc_without_one(tmp_path: Path) -> None:
+    from jarvis import avatar
+
+    builtin = Path(avatar.__file__).parent / "assets" / "avatar"
+    assert (builtin / "face.png").is_file() and (builtin / "face.json").is_file()
+    assert avatar.ensure_default(tmp_path, builtin)
+    assert avatar.load(tmp_path) is not None
+    assert not avatar.ensure_default(tmp_path, builtin)  # never replaces a face that's there

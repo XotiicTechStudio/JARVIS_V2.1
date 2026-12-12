@@ -71,7 +71,7 @@ class LinkPanel(Panel):
     def __init__(self, bridge: EngineBridge, toast: Any) -> None:
         super().__init__("Linked PCs (Windows + Mac)")
         self.bridge, self.toast = bridge, toast
-        self.on = QCheckBox("Link this PC with my other PCs (over Tailscale)")
+        self.on = QCheckBox("Link this PC with my other PCs (home Wi-Fi or Tailscale)")
         self.on.clicked.connect(lambda v: self._call("link.enable", {"on": bool(v)}))
         self.body.addWidget(self.on)
         self.state = label("", muted=True)
@@ -83,7 +83,7 @@ class LinkPanel(Panel):
         show.clicked.connect(lambda: self._call("link.pair_start"))
         self.body.addLayout(row(show))
         self.addr, self.pcode = QLineEdit(), QLineEdit()
-        self.addr.setPlaceholderText("Other PC's Tailscale address (100.x.y.z)")
+        self.addr.setPlaceholderText("Other PC's address (leave empty on the same Wi-Fi)")
         self.pcode.setPlaceholderText("Code shown on the other PC")
         join = button("Link", primary=True)
         join.clicked.connect(self._join)
@@ -106,9 +106,10 @@ class LinkPanel(Panel):
         self.peer_rows.setContentsMargins(0, 0, 0, 0)
         self.body.addWidget(self.peers)
         self.body.addWidget(label(
-            "Install Tailscale (free for personal use) on both PCs and sign in with the same "
-            "account; it encrypts everything and opens no router ports. Then turn this on on "
-            "both, show a code on one and type it on the other. A linked PC can ask him things, "
+            "On the same Wi-Fi nothing else is needed: turn this on on both PCs, show a code on "
+            "one and type only the code on the other (it finds the PC by itself). Everything "
+            "between them is encrypted. For PCs in different places, install Tailscale on both "
+            "and type the 100.x.y.z address. A linked PC can ask him things, "
             "hand over a chat and take JARVIS himself (Send JARVIS); it can never approve "
             "anything here.", muted=True))
 

@@ -24,6 +24,7 @@ for pkg in pkgs:
     binaries += b
     hidden += h
 datas += collect_data_files("jarvis", include_py_files=True, subdir="db/migrations")
+datas += collect_data_files("jarvis", subdir="assets/avatar")  # the built-in hologram face
 datas += collect_data_files("jarvis", subdir="web/static")
 datas = [x for x in datas if "__pycache__" not in x[0]]
 

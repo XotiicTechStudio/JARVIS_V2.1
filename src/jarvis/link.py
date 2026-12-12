@@ -1,9 +1,15 @@
-"""Linked PCs: JARVIS on your Windows PC and your Mac work as one, over the internet.
+"""Linked PCs: JARVIS on your PCs (Windows PC, Windows laptop, Mac) work as one: over your home
+Wi-Fi with nothing extra installed, or over Tailscale when the PCs are in different places.
 
 How it stays safe:
-- Off until you turn it on. It only listens on your Tailscale address (100.64.0.0/10), never
-  on the open internet or your home network, and drops anyone not coming from Tailscale.
-  Tailscale (WireGuard) encrypts everything between your PCs; no router ports are opened.
+- Off until you turn it on. It listens on your Tailscale address (100.64.0.0/10) if Tailscale
+  is running, otherwise on this PC's home-network address, and drops anyone not coming from
+  Tailscale or a private home network (10.x, 172.16-31.x, 192.168.x). Never the open internet;
+  no router ports are opened.
+- On the home network everything sent between the PCs is encrypted with the pair's key
+  (keystream from HMAC-SHA256, a fresh nonce per message, then signed), because there is no
+  Tailscale tunnel. While a pairing code is open the PC announces itself on the Wi-Fi (name and
+  port only, UDP broadcast) so the other PC finds it: you only type the code.
 - PCs must be paired: one shows a 12-character code for 10 minutes, the other types it in
   (5 wrong tries and the code is dead). Pairing gives both PCs a random 256-bit key, kept in
   .env (never in code, notes or the database).
@@ -18,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import hmac
 import ipaddress
@@ -38,7 +45,10 @@ from aiohttp import web
 log = logging.getLogger(__name__)
 
 PORT = 47821
+BEACON_PORT = 47822  # UDP: "JARVIS is here" on the home Wi-Fi (no secrets in it)
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
+HOME_NETS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12",
+                                                    "192.168.0.0/16"))
 CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L
 CODE_LEN = 12
 CODE_TTL = 600.0
@@ -82,6 +92,50 @@ def tailnet_ip() -> str | None:
                 except ValueError:
                     continue
     return None
+
+
+def home_ip() -> str | None:
+    """This PC's address on the home network (the one used to reach the router), if private."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.168.0.1", 9))  # picks the route only: no packet is sent
+            ip = str(s.getsockname()[0])
+    except OSError:
+        return None
+    return ip if _at_home(ip) else None
+
+
+def best_ip() -> str | None:
+    """Tailscale if it's running (works anywhere), otherwise the home network."""
+    return tailnet_ip() or home_ip()
+
+
+def _at_home(ip: str) -> bool:
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return any(a in n for n in HOME_NETS)
+
+
+def allowed_ip(ip: str) -> bool:
+    return _in_tailnet(ip) or _at_home(ip)
+
+
+def _stream(key: bytes, nonce: str, way: str, n: int) -> bytes:
+    k = hmac.new(key, b"enc", hashlib.sha256).digest()
+    out = bytearray()
+    i = 0
+    while len(out) < n:
+        out += hmac.new(k, f"{way}|{nonce}|{i}".encode(), hashlib.sha256).digest()
+        i += 1
+    return bytes(out[:n])
+
+
+def seal(key: bytes, nonce: str, way: str, data: bytes) -> bytes:
+    """Encrypts (and decrypts: same operation) one message. The signature over the result
+    is checked separately (encrypt-then-MAC); nonces are never reused (replay guard)."""
+    return bytes(a ^ b for a, b in zip(data, _stream(key, nonce, way, len(data)), strict=True))
 
 
 def os_name() -> str:
@@ -139,13 +193,13 @@ class Link:
     linked PC's request (only the names in CALLS ever reach it)."""
 
     def __init__(self, prefs: Prefs, env_path: Path, name: str, on_call: Handler,
-                 port: int = PORT, bind: Callable[[], str | None] = tailnet_ip,
+                 port: int = PORT, bind: Callable[[], str | None] = best_ip,
                  allowed: Callable[[str], bool] | None = None,
                  peer_port: int | None = None) -> None:
         self.prefs, self.env_path, self.name, self.on_call = prefs, env_path, name, on_call
         self.port, self.bind = port, bind
         self.peer_port = peer_port or port  # other PCs listen on the same port (tests differ)
-        self.allowed = allowed or (lambda ip: _in_tailnet(ip))
+        self.allowed = allowed or allowed_ip
         self.my_id = ""
         self.peers: dict[str, Peer] = {}
         self._keys: dict[str, bytes] = {}
@@ -155,6 +209,9 @@ class Link:
         self._runner: web.AppRunner | None = None
         self.address: str | None = None
         self.error = ""
+        self.found: dict[str, dict[str, Any]] = {}  # PCs heard on the Wi-Fi: id -> info
+        self._beacon: asyncio.Task[None] | None = None
+        self._udp: asyncio.DatagramTransport | None = None
 
     # --- state ------------------------------------------------------------------------------
     async def load(self) -> None:
@@ -207,8 +264,8 @@ class Link:
             return True
         self.address = self.bind()
         if self.address is None:
-            self.error = ("Tailscale isn't running on this PC. Install it (free for personal "
-                          "use), sign in, and do the same on your other PC.")
+            self.error = ("This PC isn't on a home network (Wi-Fi or cable) and Tailscale "
+                          "isn't running.")
             return False
         app = web.Application(client_max_size=MAX_BODY)
         app.router.add_post("/link/pair", self._pair)
@@ -223,12 +280,75 @@ class Link:
             return False
         self._runner, self.error = runner, ""
         log.info("linked PCs: listening on %s:%s", self.address, self.port)
+        if _at_home(self.address):
+            await self._start_beacon()
         return True
 
     async def stop(self) -> None:
+        if self._beacon is not None:
+            self._beacon.cancel()
+        if self._udp is not None:
+            self._udp.close()
+        self._beacon, self._udp = None, None
         if self._runner is not None:
             await self._runner.cleanup()
         self._runner, self._code = None, None
+
+    # --- finding each other on the home Wi-Fi ----------------------------------------------
+    def beacon(self) -> bytes:
+        return json.dumps({"jarvis": 1, "id": self.my_id, "name": self.name, "os": os_name(),
+                           "port": self.port, "pairing": self.status()["pairing"] is not None
+                           }).encode()
+
+    def heard(self, data: bytes, ip: str) -> None:
+        """A beacon from another JARVIS: remembered (and a linked PC's new address used)."""
+        if not _at_home(ip) or len(data) > 1000:
+            return
+        try:
+            d = json.loads(data)
+            pid = str(d["id"])
+        except (ValueError, KeyError, TypeError):
+            return
+        if d.get("jarvis") != 1 or not _ID.match(pid) or pid == self.my_id:
+            return
+        self.found[pid] = {"id": pid, "name": _text(d.get("name"), 60),
+                           "os": _text(d.get("os"), 20), "address": ip,
+                           "pairing": bool(d.get("pairing")), "at": time.time()}
+        peer = self.peers.get(pid)
+        if peer is not None and peer.address != ip and _at_home(peer.address or ip):
+            peer.address = ip  # the router gave it a new address: calls still find it
+
+    async def _start_beacon(self) -> None:
+        link = self
+
+        class Ear(asyncio.DatagramProtocol):
+            def datagram_received(self, data: bytes, addr: tuple[str | Any, int]) -> None:
+                link.heard(data, str(addr[0]))
+
+        loop = asyncio.get_running_loop()
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.bind(("", BEACON_PORT))
+            transport, _ = await loop.create_datagram_endpoint(Ear, sock=sock)
+        except OSError as e:
+            log.info("linked PCs: Wi-Fi finding is off (%s)", e)
+            return
+        self._udp = transport  # type: ignore[assignment]
+        self._beacon = asyncio.create_task(self._announce())
+
+    async def _announce(self) -> None:
+        """Every 3 s while a pairing code is open, otherwise every 30 s."""
+        while self._udp is not None:
+            with contextlib.suppress(OSError):
+                self._udp.sendto(self.beacon(), ("255.255.255.255", BEACON_PORT))
+            await asyncio.sleep(3 if self.status()["pairing"] else 30)
+
+    def showing_code(self) -> list[dict[str, Any]]:
+        """PCs on the Wi-Fi showing a pairing code right now (heard in the last 10 s)."""
+        now = time.time()
+        return [f for f in self.found.values() if f["pairing"] and now - f["at"] < 10]
 
     def start_pairing(self) -> str:
         if self._runner is None:
@@ -280,6 +400,11 @@ class Link:
             raise web.HTTPForbidden()
         if not self._fresh(ts, nonce):
             raise web.HTTPForbidden(text="old or repeated message")
+        enc = request.headers.get("X-Link-Enc") == "1"
+        if not enc and not _in_tailnet(request.remote or ""):
+            raise web.HTTPForbidden(text="must be encrypted")  # home Wi-Fi: never in clear
+        if enc:
+            body = seal(key, nonce, "call", body)
         try:
             d = json.loads(body)
             name, params = str(d["call"]), d.get("params") or {}
@@ -297,7 +422,10 @@ class Link:
             log.exception("linked PCs: %s from %s failed", name, peer.name)
             out = {"error": "It failed on the other PC."}
         reply = json.dumps(out).encode()
-        return web.Response(body=reply, content_type="application/json",
+        if enc:
+            reply = seal(key, nonce, "reply", reply)
+        return web.Response(body=reply, content_type="application/octet-stream" if enc
+                            else "application/json",
                             headers={"X-Link-Sig": sign_reply(key, nonce, reply)})
 
     def _fresh(self, ts: str, nonce: str) -> bool:
@@ -322,8 +450,19 @@ class Link:
         if len(code) != CODE_LEN or any(c not in CODE_CHARS for c in code):
             raise LinkError(f"The code is {CODE_LEN} letters and numbers, as shown on the "
                             "other PC.")
+        if not host:  # nothing typed: the PC on this Wi-Fi that's showing a code
+            showing = self.showing_code()
+            if not showing:
+                raise LinkError("No PC on this Wi-Fi is showing a pairing code. Make one on "
+                                "the other PC (both need Linked PCs on), or type its address.")
+            if len(showing) > 1:
+                raise LinkError("More than one PC is showing a code: type the address of the "
+                                "one you want (" + ", ".join(
+                                    f"{f['name']} {f['address']}" for f in showing) + ").")
+            host = showing[0]["address"]
         if not re.fullmatch(r"[A-Za-z0-9.\-:]{1,100}", host):
-            raise LinkError("Type the other PC's Tailscale address (100.x.y.z) or its name.")
+            raise LinkError("Type the other PC's address (192.168.x.y on Wi-Fi, 100.x.y.z on "
+                            "Tailscale) or its name.")
         nb = secrets.token_hex(16)
         body = {"id": self.my_id, "name": self.name, "os": os_name(), "nonce": nb,
                 "proof": _mac(code.encode(), "pair", nb, self.my_id)}
@@ -331,8 +470,9 @@ class Link:
             async with httpx.AsyncClient(timeout=15) as c:
                 r = await c.post(f"http://{_host(host)}:{self.peer_port}/link/pair", json=body)
         except httpx.HTTPError:
-            raise LinkError("Couldn't reach that PC. Is JARVIS open there with Linked PCs on, "
-                            "and Tailscale signed in on both?") from None
+            raise LinkError("Couldn't reach that PC. Is JARVIS open there with Linked PCs on? "
+                            "On Wi-Fi both PCs must be on the same network, and Windows may "
+                            "ask once to allow JARVIS on private networks.") from None
         if r.status_code == 403:
             raise LinkError("Wrong code.")
         if r.status_code != 200:
@@ -362,9 +502,14 @@ class Link:
             raise LinkError("No linked PC with that id.")
         body = json.dumps({"call": name, "params": params or {}}).encode()
         ts, nonce = f"{time.time():.3f}", secrets.token_hex(16)
+        enc = not _in_tailnet(peer.address)  # Tailscale is already encrypted
+        if enc:
+            body = seal(key, nonce, "call", body)
         headers = {"X-Link-Id": self.my_id, "X-Link-Ts": ts, "X-Link-Nonce": nonce,
                    "X-Link-Sig": sign(key, self.my_id, ts, nonce, body),
-                   "Content-Type": "application/json"}
+                   "Content-Type": "application/octet-stream" if enc else "application/json"}
+        if enc:
+            headers["X-Link-Enc"] = "1"
         try:
             async with httpx.AsyncClient(timeout=timeout) as c:
                 r = await c.post(f"http://{_host(peer.address)}:{self.peer_port}/link/call",
@@ -376,7 +521,10 @@ class Link:
         if r.status_code != 200 or not hmac.compare_digest(
                 r.headers.get("X-Link-Sig", ""), sign_reply(key, nonce, r.content)):
             raise LinkError(f"{peer.name} sent a reply that failed the safety check.")
-        d = r.json()
+        try:
+            d = json.loads(seal(key, nonce, "reply", r.content) if enc else r.content)
+        except ValueError:
+            raise LinkError(f"{peer.name} sent a reply that doesn't make sense.") from None
         peer.seen = time.time()
         if "error" in d:
             raise LinkError(str(d["error"]))

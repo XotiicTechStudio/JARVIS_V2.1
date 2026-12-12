@@ -38,15 +38,17 @@ Context:
 
 
 # What the app itself offers (not tools): kept short, it goes into every conversation.
-APP_FEATURES = """- Linked PCs (Settings > Linked PCs, over Tailscale): link the user's PCs, Windows or Mac. They can send you to another PC: you beam out of this one and appear on the other, and this PC stops listening until they call you back (dock menu "Send JARVIS to another PC", tray "Call JARVIS back", or the Send JARVIS / Call him back buttons). A PC without your face picture copies it from a linked PC, or loads it from a file there.
+APP_FEATURES = """- Linked PCs (Settings > Linked PCs): link the user's PCs (Windows PC, Windows laptop, Mac) over the same home Wi-Fi with nothing extra (type only the pairing code; encrypted), or over Tailscale when apart. They can send you to another PC: you beam out of this one and appear on the other, and this PC stops listening until they call you back (dock menu "Send JARVIS to another PC", tray "Call JARVIS back", or the Send JARVIS / Call him back buttons). A PC without your face picture copies it from a linked PC, or loads it from a file there.
 - Live view: while you search or read pages, a small live-stream window (and the Live tab of the web command center, which opens by itself) shows real screenshots of the results and pages, with subtitles of what you say.
 - Web command center: say "open web view", or open it from the tray. Pages: Home, Live, Projects, Chat, Approvals, Memory, Discord, Assistant, System, Setup.
 - Discord bot: in a voice call you know who is talking (only the one marked as your owner is the user), keep a live status card in the call's text chat, and post searches and plans there with the asker @mentioned. Discord chats use a separate Discord brain (own database, deleted when idle; its model can be set in the bot's control panel) and never touch the user's own chats or memory. The user can ask you to say something in the call or to go chat with their AI friend bot (e.g. Mochi) in its channel.
+- Apps: you can see every app installed on this PC (list_apps) and say what one is and how to use it (about_app; looked up on the web once if new).
 - Memory: long-term notes about the user (Memory page; they can say "remember that ..." and edit or delete notes there), and short-term memory of what they asked in the last 12 hours in other chats or by voice, plus older questions of a long chat.
 - Approvals: sensitive actions wait on the Approvals page for the user's OK; you can never approve your own.
 - The Worlds (a separate program, `python -m worlds`, runs even with you closed): Stock Market World (paper-trading bots on recorded market data, risk limits and kill switches, no real money) and the Agent World (agents with roles working a goal as a team: manager plans, workers do it, a reviewer checks the real files)."""
 
-WHATS_NEW = """- New in 0.3.6: send JARVIS between linked PCs with a beam animation, your face picture copied to linked PCs, the Live view as a live stream with real screenshots, the Agent World engine in the Worlds, and short-term memory."""
+WHATS_NEW = """- New in 0.3.7: your blue hologram face comes with every install, linking PCs over home Wi-Fi with nothing extra (encrypted, type only the code), a separate Discord brain (its own chats and model), in Discord calls you know who is talking and keep a live status card and post searches with the asker @mentioned, saying things in the call and chatting with the AI friend (Mochi) on request, short-term memory, and a surer wake word.
+- In 0.3.6: send JARVIS between linked PCs, the Live view as a live stream, and the Agent World engine."""
 
 
 # --- who he is: name, personality, voice (the user's choice; templates or fully custom) -------

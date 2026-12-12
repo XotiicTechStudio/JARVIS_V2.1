@@ -26,7 +26,8 @@ project at `docs/HANDOFF.md`.
 - **Storage on D:.** JARVIS data goes in `D:\JARVIS Files`, code JARVIS writes in `D:\JARVIS Code`;
   C: is only for programs. The exception is Ollama models, which stay on C: (the user's choice).
 - JARVIS is for **personal use, free**. Non-commercial assets are OK (Piper "Alan" voice), but never
-  bundle them or face.png publicly; the app downloads them on the user's OK.
+  bundle the voice publicly; the app downloads it on the user's OK. face.png IS bundled since
+  2026-12-12 (user: "Yes, bundle it"): src/jarvis/assets/avatar, copied to PCs without a face.
 - **GitHub (two repos, via GitHub Desktop; Claude has no GitHub login here, so the user pushes):**
   - private source repo: https://github.com/XotiicTechStudio/JARVIS_V2.1;
   - public repo: only the exe, how-to and screenshots, no source.

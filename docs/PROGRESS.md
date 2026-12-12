@@ -568,3 +568,10 @@
   JARVIS-Setup-0.3.7-test.exe; the packed engine serves the Worlds API and 3D files.
 - Full suite 428 passed. Not yet tried: installing the test build, and bots trading on live data
   during market hours.
+
+## 2026-12-12: 0.3.7 prep: face bundled, PCs over home Wi-Fi, JARVIS knows the apps
+- Hologram face: the user said "Yes, bundle it". src/jarvis/assets/avatar (face.png + face.json) ships in the engine/web builds (spec datas + package data); a PC with no face gets it on first start (avatar.ensure_default, never replaces a face). HANDOFF rule updated.
+- Linked PCs over home Wi-Fi with nothing extra (user: Win PC -> Win laptop "nothing extra except thru wifi"): listens on Tailscale if running, else the home-network address; only Tailscale or private home addresses allowed. On Wi-Fi every call and reply is encrypted with the pair key (HMAC-SHA256 keystream, fresh nonce, then signed); plain calls off Tailscale are refused. UDP beacon (port 47822, name/port only) lets the other PC find it: type only the code. A linked PC's new Wi-Fi address is picked up from its beacon. Windows asks once to allow JARVIS on private networks. Link screens (Windows + Mac) reworded. Not tried between two real PCs yet.
+- Apps: tools/apps.py: every installed app (Start menu + Windows installed-programs list / Mac Applications) with publisher, version, category; notes for ~110 common apps (what + how to use); unknown apps looked up on the web only when the user asks about that one, saved in data/apps_learned.json. Tools list_apps, about_app. On this PC: 119 apps, 38 with notes.
+- Version 0.3.7, WHATS_NEW updated. Full suite 427 passed (before the apps step); apps/persona/engine/tools tests pass after it.
+- User's music prompt saved: docs/ideas/MUSIC_PROMPT_2026-12-12.md (next after the release).
