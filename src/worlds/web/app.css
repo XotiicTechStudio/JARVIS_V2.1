@@ -186,3 +186,28 @@ dialog::backdrop { background: #000a; }
 #tab-lab textarea { width: 100%; background: #0b0205; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font: 13px/1.45 Consolas, "Cascadia Mono", monospace; margin: 8px 0; resize: vertical; }
 #labOut { white-space: pre-wrap; background: #0b020599; border-radius: 10px; padding: 8px; min-height: 1em; }
 #labList .bot { border-bottom: 1px solid var(--line); padding: 6px 0; }
+
+/* project factory */
+.factory { display: grid; grid-template-columns: 1fr 340px; gap: 14px; padding: 14px 18px; }
+.factory-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.factory-wrap { position: relative; height: 460px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.factory-wrap canvas { width: 100%; height: 100%; display: block; }
+.factory-side { display: flex; flex-direction: column; gap: 14px; }
+.factory-side form { display: flex; flex-direction: column; gap: 8px; }
+.factory-side textarea { background: #0d0205; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; color: inherit; font: inherit; resize: vertical; }
+.fboard { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.frow h4 { margin: 0 0 8px; border-left: 4px solid var(--c); padding-left: 8px; }
+.fcard { background: #12060a; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; cursor: pointer; }
+.fcard.sel { outline: 2px solid #ff6b81; }
+.fcard .fc-top { display: flex; justify-content: space-between; gap: 8px; }
+.fcard .fc-st { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.fcard .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.fcard .btns button { padding: 4px 9px; font-size: 12px; }
+.fcard.s-working { border-color: #4fc3ff99; } .fcard.s-needs_you { border-color: #ffb54799; }
+.fcard.s-stuck { border-color: #ff4d6d99; } .fcard.s-done { border-color: #38e08c99; }
+.fsteps { padding-left: 20px; margin: 6px 0; } .fsteps li.done { color: var(--good); } .fsteps li.now { font-weight: 700; color: #ffd38a; }
+.fh { border-top: 1px solid var(--line); padding: 6px 0; } .fh.bad { color: #ffb3c1; }
+.fh pre { white-space: pre-wrap; font-size: 12px; max-height: 240px; overflow: auto; }
+.fj { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 4px 0; }
+@media (max-width: 1000px) { .factory { grid-template-columns: 1fr; } }
+.factory-wrap .city-hint { bottom: 8px; left: 12px; right: 12px; text-align: left; font-size: 12px; font-weight: 400; }

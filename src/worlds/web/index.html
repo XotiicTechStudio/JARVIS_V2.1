@@ -32,6 +32,7 @@
   <button data-tab="lab">Bot Lab</button>
   <button data-tab="papertest">Paper Test</button>
   <button data-tab="broker">Real Trading</button>
+  <button data-tab="factory">Project Factory</button>
   <button data-tab="guide">Guide for Dummies</button>
 </nav>
 
@@ -220,6 +221,27 @@
   </div>
 </section>
 
+<section id="tab-factory" class="tab">
+  <div class="factory">
+    <div class="factory-main">
+      <div class="factory-wrap" id="factoryWrap"><canvas id="factory3d"></canvas>
+        <div class="city-hint">Drag to look around · click a card · blue = agents working, amber = waiting for you, red = stuck</div></div>
+      <div class="panel"><h3>The floor right now <small>real state only</small></h3><p class="small" id="fMsg"></p><div id="fBoard" class="fboard"></div></div>
+    </div>
+    <aside class="factory-side">
+      <form class="panel" id="fAdd"><h3>New project</h3>
+        <select id="fRow"></select>
+        <input id="fTitle" maxlength="120" placeholder="Title" required>
+        <textarea id="fBrief" maxlength="4000" rows="3" placeholder="Brief: what it is, who for, what done looks like"></textarea>
+        <label class="small"><input type="checkbox" id="fAuto"> Auto: agents carry it through their stations by themselves</label>
+        <button class="primary">Put it on the conveyor</button>
+        <p class="small">Agents do the planning and writing stations; stations marked YOU (recording, Blender, Studio, approving) wait for you. A card only moves on when the reviewer passed the real files, or when you move it.</p>
+      </form>
+      <div class="panel"><h3>From JARVIS projects</h3><div id="fJarvis"></div></div>
+      <div class="panel" id="fDetail"></div>
+    </aside>
+  </div>
+</section>
 <section id="tab-guide" class="tab"><article class="guide" id="guide"></article></section>
 
 <dialog id="confirm"><form method="dialog"><p id="confirmText"></p>
@@ -227,6 +249,7 @@
 
 <script type="importmap">{"imports": {"three": "/static/vendor/three/three.module.min.js", "three/addons/": "/static/vendor/three/addons/"}}</script>
 <script type="module" src="/static/city3d.js"></script>
+<script type="module" src="/static/factory.js"></script>
 <script defer src="/static/app.js"></script>
 <script defer src="/static/broker.js"></script>
 <script defer src="/static/guide.js"></script>

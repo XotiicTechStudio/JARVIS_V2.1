@@ -46,6 +46,7 @@ $("tabs").addEventListener("click", e => {
   if (tab === "city") City.redraw();
   if (tab === "broker" && window.Broker) Broker.load();
   if (tab === "lab" && window.Lab) Lab.load();
+  if (tab === "factory" && window.Factory) Factory.open();
 });
 function go(name) { document.querySelector(`#tabs button[data-tab="${name}"]`).click(); }
 

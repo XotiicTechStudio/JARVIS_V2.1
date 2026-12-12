@@ -606,3 +606,8 @@
 - **Guide for Dummies tab**: stocks from zero, the bots, risk, paper first, going real step by step, PDT/taxes, cheat sheet.
 - Checks: ruff, mypy clean; worlds/trading tests 82 passed.
 - Test installer rebuilt: D:\JARVIS Build\test\release\JARVIS-Setup-0.3.7-test.exe, SHA-256 4fba5528f420dcc8c060abfdfa3a1f647b84864a6162e30fbc8c297e529fd909; packed engine checked (team, broker off, 15 strategies, lab.js served).
+
+## 2026-12-12: Project Factory (Agent World conveyor)
+- worlds/agents/factory.py + API /api/factory*: rows Media/Video, Coding, Roblox games, 3D modeling, Music, General, each a conveyor of stations. Agent stations run the row's own crew (manager, reviewer, planner, researcher, writer; created on first use) as a real team run; a card moves on only when the reviewer PASSes, else it's stuck with the report. YOU stations (record, edit, Studio, Blender, mix, approve) wait for the user. Auto mode carries a card through agent stations; a busy crew queues cards; rows work at the same time. Times are measured (started, took, average of past runs). JARVIS's planned projects (JARVIS Files/Projects) can be put on the floor (row guessed from the words).
+- Project Factory tab: three.js floor (belts roll only while that row's agents work, robots' screens light when busy, cards coloured by state, click a card for steps and history with reports) + "The floor right now" board with real buttons + new-project form.
+- Tests: tests/test_worlds_factory.py (6). Checked in the browser pane against a demo server with a fake model: renders, no console errors, Approve moves the card. Not tried with a real Ollama model.
