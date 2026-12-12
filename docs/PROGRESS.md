@@ -525,3 +525,10 @@
 ## 2026-12-11: short-term memory
 - JARVIS already had long-term memory (notes about the user, learned and searchable, editable on the Memory page). Added short-term memory in core/chat.py: (1) older questions of a long chat that fell out of the 16-message window, (2) what the user asked in the last 12 hours in other chats or by voice, with times. Only the user's own words (never guests or Discord); deleting a chat removes its entries; survives a restart (prefs). Not added after a change of subject. He's told about it in his app notes. 2 tests.
 - The user's queued Discord/brain requests are listed in the XVault checkpoint (Active.md) in order.
+
+## 2026-12-11: Discord calls: who's talking, live status card, posted searches, owner tools
+- Who's talking: the bot passes each speaker's Discord id; the owner is marked "(your owner, the user)", everyone else by name, and he's told never to assume a speaker is the user.
+- Bots can't share their screen (Discord limit). Instead a live status card in the call's text chat, one message edited in place (listening / thinking about whose question / searching the web for what / answering whom), at most one edit every 1.5 s (discord_bot/live.py).
+- Searches, plans, lists: after he answers, the answer and the real links from his web results are posted in the call chat with the asker @mentioned (only that user can be pinged).
+- New tools for the user only: say_in_call ("tell Bob in the call ...") and talk_to_ai_friend ("talk to Mochi"), which starts the friend chat in the saved channel. Mochi's channel 1404350183369867405 saved in the user's settings (the user gave it). The Settings screen doesn't show the channel yet.
+- 4 tests (tests/test_discord_live.py). Not tried in a real Discord call yet.

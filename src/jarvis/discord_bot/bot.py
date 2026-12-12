@@ -26,6 +26,15 @@ import numpy as np
 from jarvis.discord_bot import dave
 from jarvis.discord_bot.ear import CallEar
 from jarvis.discord_bot.guard import IGNORED, MUTED, OVERLOAD, RESTING, SPAM, CallGuard
+from jarvis.discord_bot.live import (
+    WEB_TOOLS,
+    LiveCard,
+    card,
+    post_text,
+    should_post,
+    sources,
+    tool_words,
+)
 from jarvis.discord_bot.text import (
     FRIEND_TURNS,
     Cooldown,
@@ -36,7 +45,8 @@ from jarvis.discord_bot.text import (
 
 log = logging.getLogger(__name__)
 
-Ask = Callable[[str, str], AsyncIterator[str]]   # (speaker name, request) -> answer chunks
+# (speaker name, request, speaker's Discord id, tool callback) -> answer chunks
+Ask = Callable[[str, str, int, Callable[[dict[str, Any]], None] | None], AsyncIterator[str]]
 Synth = Callable[[str], tuple[np.ndarray, int]]  # text -> (float audio, sample rate)
 # (channel id, where e.g. "Server / #general", author name, text, is the owner) -> the answer
 AskText = Callable[[int, str, str, str, bool], Awaitable[str]]
@@ -78,6 +88,7 @@ class JarvisBot:
         self.icons: dict[str, Any] = {}  # the panel's app-emoji icons
         self.muted = False  # muted in Discord: he stays in the call but says nothing
         self.hear_owner = False  # test mode: hear you in the call too (your PC mic waits)
+        self.card: LiveCard | None = None  # the live status card in the call's text chat
         # call audio counters (for the log every 20 s in a call; no audio or words kept)
         self.audio = {"frames": 0, "no_user": 0, "owner": 0, "fed": 0}
         self.ear = CallEar(transcribe, self._request_from_thread, self._called_from_thread)
@@ -533,14 +544,34 @@ class JarvisBot:
             self.vc = await channel.connect(cls=voice_recv.VoiceRecvClient, self_deaf=False)
             self.vc.listen(self._sink_cls())
             self._set("in-call")
+            self._start_card(channel)
             log.info("joined %s / %s", channel.guild.name, channel.name)
         except Exception as exc:
             self.vc = None
             self._set("error", f"couldn't join {channel.name}: {exc}")
             log.exception("voice join failed")
 
+    def _start_card(self, channel: Any) -> None:
+        import discord
+
+        none = discord.AllowedMentions.none()
+
+        async def send(text: str) -> Any:
+            return await channel.send(text, allowed_mentions=none)
+
+        self.card = LiveCard(send)
+        self._show("listening")
+
+    def _show(self, state: str, who: str = "", what: str = "") -> None:
+        if self.card is not None:
+            with contextlib.suppress(RuntimeError):  # no running loop (tests)
+                self.card.show(card(state, who, what))
+
     async def leave(self) -> None:
         self.stop_talking()
+        if self.card is not None:
+            c, self.card = self.card, None
+            await c.close()
         if self.vc is not None:
             vc, self.vc = self.vc, None
             with contextlib.suppress(Exception):  # already stopped
@@ -627,21 +658,88 @@ class JarvisBot:
         self.act("call", "in", name, text, self.status()["channel"])
         self.stop_talking()
         self._answer = asyncio.current_task()  # type: ignore[assignment]
+        tools: list[str] = []
+        results: list[str] = []
+
+        def on_tool(extra: dict[str, Any]) -> None:
+            tool = str(extra.get("tool") or "")
+            if extra.get("state") == "running":
+                tools.append(tool)
+                args = extra.get("args") if isinstance(extra.get("args"), dict) else {}
+                self._show("tool", name, tool_words(tool, args or {}))
+            elif extra.get("state") == "done" and tool in WEB_TOOLS:
+                results.append(str(extra.get("result") or ""))
+
         try:
             self.act("call", "thinking", "JARVIS", "", "")
-            said = await self._speak_stream(self.ask(name, text))
+            self._show("thinking", name, text)
+            said = await self._speak_stream(self.ask(name, text, uid, on_tool), name)
             self.act("call", "out", "JARVIS", said, "")
             self.ear.follow_up(uid)
+            if should_post(text, said, tools):
+                await self._post_to_call(uid, name, text, said, sources(results))
         except asyncio.CancelledError:
             log.info("answer to %s cut off", name)
             self.act("call", "info", "JARVIS", f"cut off by {name}")
         except Exception:  # one bad answer must never stop him for the rest of the call
             log.exception("call answer failed")
             self.act("call", "info", "JARVIS", "that answer failed; still listening")
+        finally:
+            self._show("listening")
 
-    async def _speak_stream(self, chunks: AsyncIterator[str]) -> str:
-        buf, said = "", []
+    async def _post_to_call(self, uid: int, name: str, request: str, answer: str,
+                            links: list[str]) -> None:
+        """A search or plan goes into the call's text chat too, @mentioning who asked."""
+        import discord
+
+        ch = getattr(self.vc, "channel", None)
+        if ch is None:
+            return
+        ping = discord.AllowedMentions(everyone=False, roles=False,
+                                       users=[discord.Object(id=uid)])
+        try:
+            for part in split_message(post_text(uid, name, request, answer, links)):
+                await ch.send(part, allowed_mentions=ping)
+            self.act("call", "info", "JARVIS", f"posted the answer for {name} in the call chat")
+        except Exception:
+            log.info("couldn't post the answer in the call chat", exc_info=True)
+
+    async def say_to_call(self, words: str, to: str = "") -> str:
+        """The owner (at the PC) asked him to say something in the call."""
+        if self.vc is None or not self.vc.is_connected():
+            return "I'm not in a Discord call right now."
+        words = words.strip()[:1500]
+        if not words:
+            return "Nothing to say."
+        self.act("call", "out", "JARVIS", words, "")
+        self._show("speaking", to)
+        try:
+            done, rest = split_sentences(words + " ")
+            await self._say_all(done + ([rest] if rest.strip() else []))
+        finally:
+            self._show("listening")
+        return f"Said it in the call{' to ' + to if to else ''}."
+
+    async def friend_chat_in(self, channel_id: int, topic: str) -> str:
+        """The owner asked (by voice or at the desktop) to talk to the AI friend: starts the
+        friend chat in that channel of their server."""
+        if self.client is None or self.friend.friend_id is None:
+            return "No AI friend is set up (JARVIS → Settings → Discord bot)."
+        ch = self.client.get_channel(channel_id)
+        if ch is None:
+            try:
+                ch = await self.client.fetch_channel(channel_id)
+            except Exception:
+                return "I can't open that Discord channel (is the bot in that server?)."
+        await self.start_friend_chat(ch, topic)
+        return (f"Started a chat with {self.friend.friend_name or 'your AI friend'} in "
+                f"#{getattr(ch, 'name', channel_id)}.")
+
+    async def _speak_stream(self, chunks: AsyncIterator[str], who: str = "") -> str:
+        buf, said = "", list[str]()
         async for c in chunks:
+            if not said and who:
+                self._show("answering", who)
             said.append(c)
             buf += c
             done, buf = split_sentences(buf)
