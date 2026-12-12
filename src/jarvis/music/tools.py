@@ -159,4 +159,160 @@ def install(box: Any, music_dir: Path) -> Studio:
     box.add(Tool("music_save", "Save the active music project: all current parts combined in "
                  "one multi-track MIDI file (nothing is overwritten).", Risk.SAFE,
                  safe(combine), {}, (), summary=lambda a: "Save the music project"))
+    from jarvis.music import analysis as AN
+    from jarvis.music import daw as D
+    from jarvis.music import samples as SM
+
+    library = SM.Library(music_dir)
+    ableton = D.Ableton()
+
+    def user_file(raw: str) -> Path:
+        p = Path(raw.strip().strip('"')).expanduser()
+        if not p.is_absolute():  # a project file by name: Exports/ then the project folder
+            if studio.active:
+                for cand in (studio.folder(studio.active) / "Exports" / p,
+                             studio.folder(studio.active) / p):
+                    if cand.exists():
+                        return cand
+        if not p.is_file():
+            raise MusicError(f"there's no file at {p}")
+        return p
+
+    def analyze(a: dict[str, Any]) -> str:
+        f = user_file(str(a.get("file") or ""))
+        r = AN.analyze(f)
+        text = r.text()
+        if studio.active:  # keep the report with the project
+            folder = studio.folder(studio.active) / "Analysis"
+            folder.mkdir(parents=True, exist_ok=True)
+            import time as _t
+            (folder / f"{f.stem}_{_t.strftime('%Y%m%d-%H%M%S')}.txt").write_text(
+                text, encoding="utf-8")
+        return text + "\n(Measurements of the actual audio; tempo and key are estimates.)"
+
+    def find_sounds(a: dict[str, Any]) -> str:
+        if a.get("add_folder"):
+            folders = library.add_folder(Path(str(a["add_folder"])))
+            return library.index() + f" Folders: {len(folders)}."
+        library.load()
+        if a.get("reindex") or not library.samples:
+            note = library.index()
+            if not library.samples:
+                return (note + " No sounds found. Tell me which folder your samples are in "
+                        "(add_folder) and I'll index it.")
+        desc = str(a.get("description") or "")
+        hits = library.search(desc, int(a.get("limit") or 8), str(a.get("category") or ""))
+        if not hits:
+            return (f"No sound in the index matches {desc!r} ({len(library.samples)} sounds "
+                    f"indexed {library.indexed_at}).")
+        return (f"Best matches for {desc!r} (from {len(library.samples)} sounds):\n"
+                + "\n".join(f"{i}. {SM.describe(s, why)}" for i, (_, s, why) in
+                            enumerate(hits, 1))
+                + "\nSay which one to preview or use.")
+
+    def preview(a: dict[str, Any]) -> str:
+        f = user_file(str(a.get("file") or ""))
+        x, sr = AN.load(f, max_seconds=15)
+        try:
+            import sounddevice as sd
+
+            sd.play(x, sr)
+        except Exception as e:  # noqa: BLE001 - no audio device: say so
+            return f"Couldn't play it ({e})."
+        return f"Playing {f.name} ({min(15.0, x.shape[0] / sr):.1f} s) on the PC speakers."
+
+    def use_sound(a: dict[str, Any]) -> str:
+        p = studio.load()
+        f = user_file(str(a.get("file") or ""))
+        role = str(a.get("role") or SM.category_of(f.stem) or "sound")[:30]
+        p.samples[role] = str(f)   # a reference: the user's file is never copied or moved
+        studio.save(p, f"chose {f.name} as the {role}")
+        return f"Using {f.name} as the {role} in {p.name} (left where it is: {f})."
+
+    def daw(a: dict[str, Any]) -> str:
+        action = str(a.get("action") or "status")
+        if action == "status":
+            found = D.detect()
+            lines = [f"- {d.name}: " + ("installed" if d.installed else "not in the app list")
+                     + (", running" if d.running else "") + f"; works through {d.control}"
+                     for d in found] or ["- No DAW found on this PC (Ableton, FL Studio, "
+                                         "REAPER, Logic, Pro Tools, Studio One, Bitwig...)."]
+            if any(d.name == "Ableton Live" for d in found):
+                st = ableton.status()
+                lines.append("Ableton control: " + (f"connected (Live {st.get('version', '?')}, "
+                             f"{st.get('tempo', '?')} BPM, {st.get('tracks', '?')} tracks)"
+                             if st["connected"] else f"not connected: {st['error']}. "
+                             + D.SETUP_ABLETON))
+            return "DAWs on this PC:\n" + "\n".join(lines)
+        if action == "open_midi":
+            p = studio.load()
+            full = studio.combine(p)
+            import os
+            import sys
+            if sys.platform == "win32":
+                os.startfile(str(full))  # type: ignore[attr-defined]  # noqa: S606
+            else:
+                import subprocess
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open",  # noqa: S603
+                                  str(full)])
+            return (f"Opened {full.name} with the app set for MIDI files. If no DAW opens it, "
+                    f"drag it into your DAW: {full}")
+        try:
+            if action == "tempo":
+                return ableton.set_tempo(float(a.get("value") or studio.load().bpm))
+            if action in ("play", "stop"):
+                return ableton.play(action == "play")
+            if action == "send_project":
+                p = studio.load()
+                ableton.set_tempo(p.bpm)
+                done = []
+                from jarvis.music import midi as MI
+                for part, fname in p.parts.items():
+                    mf = MI.read(studio.folder(p.name) / "MIDI" / fname)
+                    for t in mf.tracks:
+                        length = max(4.0, -(-t.end() // 4) * 4)
+                        done.append(ableton.add_midi_clip(f"{p.name} {part}", t.notes, length))
+                return "In Ableton Live:\n" + "\n".join(f"- {d}" for d in done)
+        except ConnectionError as e:
+            return f"Not done in Ableton: {e}. {D.SETUP_ABLETON}"
+        return "Unknown DAW action."
+
+    box.add(Tool("music_analyze_audio", "Analyse an audio file (WAV/AIFF; MP3/FLAC need "
+                 "ffmpeg): loudness (LUFS), peaks, clipping, dynamics, stereo/phase, frequency "
+                 "balance, silence, tempo and key estimates, and likely mix problems. Use for "
+                 "'analyze this beat', 'what's wrong with my mix'.", Risk.SAFE, safe(analyze),
+                 {"file": Param("string", "Full path of the audio file (or a file name in the "
+                                "project's Exports)", max_len=500)},
+                 ("file",), summary=lambda a: f"Analyse {a.get('file')}"))
+    box.add(Tool("music_find_sounds", "Search the user's sample library by description "
+                 "('dark atmospheric bell', 'hard 808 that slides', 'warm analog pad'). Indexes "
+                 "the sample folders (read-only) the first time; add_folder adds one.",
+                 Risk.SAFE, safe(find_sounds),
+                 {"description": Param("string", "What sound", max_len=200),
+                  "category": Param("string", "Instrument category if clear",
+                                    enum=tuple(SM.CATEGORIES)),
+                  "limit": Param("integer", "How many results"),
+                  "add_folder": Param("string", "A sample folder to add and index",
+                                      max_len=400),
+                  "reindex": Param("boolean", "Rescan the folders")},
+                 (), summary=lambda a: f"Find sounds: {a.get('description', '')}"))
+    box.add(Tool("music_preview_sound", "Play an audio file (up to 15 s) on the PC speakers so "
+                 "the user can hear it.", Risk.MONITOR, safe(preview),
+                 {"file": Param("string", "Full path of the sound", max_len=500)},
+                 ("file",), summary=lambda a: f"Preview {a.get('file')}"))
+    box.add(Tool("music_use_sound", "Choose a sound for the active music project (e.g. as the "
+                 "808 or the kick). The file stays where it is.", Risk.SAFE, safe(use_sound),
+                 {"file": Param("string", "Full path of the sound", max_len=500),
+                  "role": Param("string", "Its job: 808, kick, snare, bell...", max_len=30)},
+                 ("file",), summary=lambda a: f"Use {a.get('file')}"))
+    box.add(Tool("music_daw", "The DAW: 'status' (which DAWs are installed/running and if "
+                 "Ableton is connected), 'send_project' (put the active project's parts into "
+                 "Ableton as MIDI clips), 'tempo', 'play', 'stop' (Ableton), 'open_midi' (open "
+                 "the project's MIDI with the MIDI app, e.g. FL Studio). Only reports what the "
+                 "DAW confirmed.", Risk.MONITOR, safe(daw),
+                 {"action": Param("string", "What to do", enum=("status", "send_project",
+                                                               "tempo", "play", "stop",
+                                                               "open_midi")),
+                  "value": Param("number", "Tempo for 'tempo'")},
+                 ("action",), summary=lambda a: f"DAW: {a.get('action')}"))
     return studio
