@@ -457,3 +457,12 @@
 - Mac parity: update Download/Install (.dmg, SHA-256 checked, data backed up), "Open the web page" in the menu bar. Exe rebuilt (JARVIS-Setup-0.3.5.exe, sha256 00a82b22…4837). Push needs GitHub Desktop.
 - Live view: web Live page (real steps, results, page text, real page screenshots via headless Edge/Chrome), JARVIS Live pop-up on Windows + Mac. Mac CI update tests fixed.
 - Live player (scenes, real pages scrolling, replay) + project planner (web Projects page, plan_project tool).
+
+## 2026-12-11: master brief, audit, Stock Market World trading core
+- The user's master brief (JARVIS + AI Agent World + Media Factory + Stock Market World) is saved in
+  `docs/requests/AGENT_WORLD_BRIEF.md`; the audit and the architecture decision are in `PROJECT_AUDIT.md`.
+- Windows: Settings > Linked PCs has "Copy face" and "Load face from a file" (a new PC showed the
+  wire face because face.png is never in the installer). dotnet build clean; not yet tried on the laptop.
+- New standalone package `src/worlds` (no imports from jarvis). `worlds/trading`: indicators, 8
+  strategies with filters, risk manager (explicit Low/Medium/High numbers, brakes, kill switches),
+  paper broker, backtester, walk-forward, metrics. `tests/test_trading.py`: 32 passed. Paper only.

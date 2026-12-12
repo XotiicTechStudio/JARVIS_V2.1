@@ -79,7 +79,7 @@ ignore = ["S101"]  # assert is fine in tests
 
 [tool.mypy]
 python_version = "3.11"
-packages = ["jarvis"]
+packages = ["jarvis", "worlds"]
 mypy_path = "src"
 ignore_missing_imports = true
 check_untyped_defs = true
