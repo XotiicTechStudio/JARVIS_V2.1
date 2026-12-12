@@ -521,3 +521,7 @@
 - "Thinking then back to listening": the log shows every command at 20:29 failed with "Ollama is not running". I had stopped an Ollama I started for the Agent World test, and JARVIS was using it. Ollama is running again; rule saved never to stop it.
 - Missed "Jarvis": when the wake detector is sure, a close mishearing of the name ("Garvis", "Jarviss") now counts (strict similarity, so "Charvis"/"Travis" don't). When the detector is sure but the name isn't in the words, the words are now logged (own mic only) so the next miss can be diagnosed. 3 tests.
 - Found: "He hears sound from this computer" is on, so he transcribes everything the PC plays (videos, games). It's meant for Discord calls and adds CPU load and mic confusion when speakers are on. Asked the user whether to turn it off.
+
+## 2026-12-11: short-term memory
+- JARVIS already had long-term memory (notes about the user, learned and searchable, editable on the Memory page). Added short-term memory in core/chat.py: (1) older questions of a long chat that fell out of the 16-message window, (2) what the user asked in the last 12 hours in other chats or by voice, with times. Only the user's own words (never guests or Discord); deleting a chat removes its entries; survives a restart (prefs). Not added after a change of subject. He's told about it in his app notes. 2 tests.
+- The user's queued Discord/brain requests are listed in the XVault checkpoint (Active.md) in order.

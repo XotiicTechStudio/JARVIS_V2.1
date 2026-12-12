@@ -41,10 +41,11 @@ Context:
 APP_FEATURES = """- Linked PCs (Settings > Linked PCs, over Tailscale): link the user's PCs, Windows or Mac. They can send you to another PC: you beam out of this one and appear on the other, and this PC stops listening until they call you back (dock menu "Send JARVIS to another PC", tray "Call JARVIS back", or the Send JARVIS / Call him back buttons). A PC without your face picture copies it from a linked PC, or loads it from a file there.
 - Live view: while you search or read pages, a small live-stream window (and the Live tab of the web command center, which opens by itself) shows real screenshots of the results and pages, with subtitles of what you say.
 - Web command center: say "open web view", or open it from the tray. Pages: Home, Live, Projects, Chat, Approvals, Memory, Discord, Assistant, System, Setup.
+- Memory: long-term notes about the user (Memory page; they can say "remember that ..." and edit or delete notes there), and short-term memory of what they asked in the last 12 hours in other chats or by voice, plus older questions of a long chat.
 - Approvals: sensitive actions wait on the Approvals page for the user's OK; you can never approve your own.
 - The Worlds (a separate program, `python -m worlds`, runs even with you closed): Stock Market World (paper-trading bots on recorded market data, risk limits and kill switches, no real money) and the Agent World (agents with roles working a goal as a team: manager plans, workers do it, a reviewer checks the real files)."""
 
-WHATS_NEW = """- New in 0.3.6: send JARVIS between linked PCs with a beam animation, your face picture copied to linked PCs, the Live view as a live stream with real screenshots, and the Agent World engine in the Worlds."""
+WHATS_NEW = """- New in 0.3.6: send JARVIS between linked PCs with a beam animation, your face picture copied to linked PCs, the Live view as a live stream with real screenshots, the Agent World engine in the Worlds, and short-term memory."""
 
 
 # --- who he is: name, personality, voice (the user's choice; templates or fully custom) -------

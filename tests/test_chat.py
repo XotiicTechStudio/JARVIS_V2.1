@@ -345,3 +345,44 @@ def test_tiny_cut_off_replies_are_left_out_of_history() -> None:
          MessageView(3, "assistant", "A longer answer that was cut off", "", None, "stopped",
                      None)]
     assert [m.id for m in fit_history(h, 9999)] == [1, 3]
+
+
+async def test_short_term_memory_other_chats_voice_and_older_messages(chat):
+    from jarvis.core.chat import MAX_TURNS
+
+    svc, seen, _ = chat
+    a = await svc.new_conversation()
+    [c async for c in svc.send(a, "Search YouTube for Markiplier", voice=True)]
+    [c async for c in svc.send(a, "Bob: what is his best video?", guest="Bob")]  # a guest
+    b = await svc.new_conversation()
+    [c async for c in svc.send(b, "What did I ask you earlier?")]
+    system = seen[-1][1]["messages"][0]["content"]
+    assert "Earlier today in other chats or by voice" in system
+    assert "(voice): Search YouTube for Markiplier" in system
+    assert "best video" not in system           # guests' words never go into his short-term memory
+
+    for i in range(MAX_TURNS):                  # a long chat: early questions leave the window
+        [c async for c in svc.send(b, f"and question number {i} about the earlier list")]
+    system = seen[-1][1]["messages"][0]["content"]
+    assert "Earlier in this chat (older than the messages below)" in system
+    assert "- and question number 0 about the earlier list" in system
+
+    await svc.delete(a)                          # deleting a chat removes what it remembered
+    assert all(e["cid"] != a for e in await svc.short_term())
+
+
+def test_short_term_notes_skip_this_chat_and_old_entries():
+    from datetime import timedelta
+
+    from jarvis.core.chat import earlier_note, recent_note
+    from jarvis.core.clock import utcnow
+
+    now = utcnow()
+    entries = [{"ts": (now - timedelta(hours=13)).isoformat(), "cid": 1, "text": "too old"},
+               {"ts": (now - timedelta(hours=1)).isoformat(), "cid": 2, "text": "this chat"},
+               {"ts": (now - timedelta(minutes=5)).isoformat(), "cid": 3, "text": "other chat"},
+               {"ts": "garbage", "cid": 4, "text": "bad time"}]
+    note = recent_note(entries, 2, now)
+    assert "other chat" in note and "too old" not in note and "this chat" not in note
+    assert "bad time" not in note and recent_note([], 2) == ""
+    assert earlier_note([], []) == ""

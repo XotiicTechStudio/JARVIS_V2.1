@@ -14,7 +14,7 @@ import re
 import unicodedata
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import delete, select, update
@@ -282,6 +282,52 @@ def context_window(history: list[MessageView], text: str,
     return msgs, False
 
 
+# --- short-term memory ------------------------------------------------------------------
+SHORT_TERM_PREF = "memory.short_term"
+SHORT_TERM_HOURS = 12   # how long he keeps what you asked recently (other chats, voice)
+SHORT_TERM_KEEP = 30    # at most this many recent requests
+SHORT_TERM_SHOW = 6     # ...of which this many go into a prompt
+EARLIER_SHOW = 8        # older questions from this chat (beyond the recent window) shown
+
+
+def earlier_note(history: list[MessageView], kept: list[MessageView]) -> str:
+    """What the user asked earlier in this chat, before the messages he still sees, so a long
+    chat isn't forgotten. Their own words, shortened; no AI summary that could be wrong."""
+    first = kept[0].id if kept else None
+    older = [m for m in history if first is not None and m.id < first and m.role == "user"]
+    if not older:
+        return ""
+    lines = [f"- {m.content.strip()[:100]}" for m in older[-EARLIER_SHOW:]]
+    return ("Earlier in this chat (older than the messages below), the user asked:\n"
+            + "\n".join(lines) + "\nUse this only if the user refers back to it.")
+
+
+def recent_note(entries: list[dict[str, Any]], conversation_id: int,
+                now: datetime | None = None) -> str:
+    """What the user asked recently in OTHER chats or by voice (their own words only)."""
+    now = now or utcnow()
+    cutoff = now - timedelta(hours=SHORT_TERM_HOURS)
+    mine = [e for e in entries if e.get("cid") != conversation_id
+            and (_when(e) or datetime.min) >= cutoff][-SHORT_TERM_SHOW:]
+    if not mine:
+        return ""
+    lines = []
+    for e in mine:
+        w = _when(e)
+        assert w is not None
+        local = w.replace(tzinfo=UTC).astimezone().strftime("%H:%M")
+        lines.append(f"- {local}{' (voice)' if e.get('voice') else ''}: {e['text'][:120]}")
+    return ("Earlier today in other chats or by voice, the user asked you:\n" + "\n".join(lines)
+            + "\nUse this only if the user refers back to it (\"what did I ask earlier?\").")
+
+
+def _when(e: dict[str, Any]) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(e.get("ts")))
+    except ValueError:
+        return None
+
+
 _PERSONAL = re.compile(r"\b(i|i'm|im|i've|ive|i'd|my|mine|me|we|our|us)\b", re.I)
 _SKIP = re.compile(r"^\s*(?:skip|next|pass|next question|i'?d rather not( say)?)\W*$", re.I)
 _STOP_ASKING = re.compile(r"^\s*(?:stop|no more)( asking| questions)?\W*$|"
@@ -437,10 +483,27 @@ class ChatService:
     async def set_unfiltered(self, actor: Actor, on: bool) -> None:
         await self.set_style(actor, "unfiltered", on)
 
+    async def short_term(self) -> list[dict[str, Any]]:
+        raw = await self.router.prefs.get(SHORT_TERM_PREF, [])
+        return [e for e in raw if isinstance(e, dict) and isinstance(e.get("text"), str)] \
+            if isinstance(raw, list) else []
+
+    async def _note_short_term(self, conversation_id: int, text: str, voice: bool) -> None:
+        cutoff = utcnow() - timedelta(hours=SHORT_TERM_HOURS)
+        keep = [e for e in await self.short_term() if (_when(e) or cutoff) > cutoff]
+        keep.append({"ts": utcnow().isoformat(), "cid": conversation_id,
+                     "text": text[:200], "voice": voice})
+        await self.router.prefs.set(SHORT_TERM_PREF, keep[-SHORT_TERM_KEEP:])
+
+    async def forget_short_term(self) -> None:
+        await self.router.prefs.set(SHORT_TERM_PREF, [])
+
     async def delete(self, conversation_id: int) -> None:
         """Deletes a conversation and its messages (the UI asks the user first)."""
         await self.db.write(lambda s: s.execute(
             delete(Conversation).where(Conversation.id == conversation_id)))
+        left = [e for e in await self.short_term() if e.get("cid") != conversation_id]
+        await self.router.prefs.set(SHORT_TERM_PREF, left)
         await self.audit.record(USER, "chat.delete_conversation", "ok",
                                 {"conversation_id": conversation_id})
 
@@ -475,7 +538,8 @@ class ChatService:
     async def build_messages(self, conversation_id: int, model: str | None = None,
                              query: str = "", note: str = "",
                              recall: bool = True) -> list[dict[str, Any]]:
-        history, changed = context_window(await self.messages(conversation_id), query,
+        everything = await self.messages(conversation_id)
+        history, changed = context_window(everything, query,
                                           min(self.history_chars, RECENT_CHARS))
         if changed:
             note = ("The user just changed the subject. Answer only the new message; don't "
@@ -484,7 +548,12 @@ class ChatService:
         # guests and Discord never get the user's private memories in the prompt
         remembered = await self.memory.relevant(query) if self.memory and recall else []
         known = ""  # people memory is kept but not put in prompts (it confused him in calls)
-        parts = (prompt_block(remembered), known, variety_note(history), note)
+        short = ""  # short-term memory: only for the user's own messages, not after a new topic
+        if recall and not changed:
+            short = "\n\n".join(x for x in (
+                earlier_note(everything, history),
+                recent_note(await self.short_term(), conversation_id)) if x)
+        parts = (prompt_block(remembered), known, short, variety_note(history), note)
         extra = "\n\n".join(p for p in parts if p)
         from jarvis.core.persona import PERSONA_PREF, persona_from
 
@@ -518,6 +587,8 @@ class ChatService:
             raise ValueError(f"message is too long (max {MAX_INPUT} characters)")
         first = not await self.messages(conversation_id)
         await self._add(conversation_id, "user", text, retitle=first)
+        if not guest and remember:  # short-term memory keeps only the user's own words
+            await self._note_short_term(conversation_id, text, voice)
         switch = None if guest else style_switch(text)
         if switch is not None:  # only the user's own words can change how he talks
             await self.set_style(USER, "unfiltered", switch)
