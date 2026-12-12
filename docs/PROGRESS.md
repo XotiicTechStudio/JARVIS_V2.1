@@ -548,3 +548,10 @@
 - Whole dashboard re-coloured crimson red and black.
 - Tests: 60 worlds/trading tests pass (new: scanner distances, speed endpoint, vendored static
   files); ruff + mypy clean; checked in the browser on a synthetic replay.
+
+## 2026-12-11: separate Discord brain
+- All Discord chats (call, text channels, AI friend) now use their own ChatService on a separate database file (data/discord.db): never in the user's chat list, no memory access, wiped at every start. Same persona and app knowledge as the main brain.
+- Own model: `discord.model` pref (falls back to the main brain if empty or not installed; the fun brain still wins in unfiltered/funny mode). Settable from the bot's control panel ("Discord brain" menu, owner only).
+- Discord calls may now use web search (like Discord text), so searches can be posted in the call chat. Still no PC tools for anyone in Discord.
+- Tests: test_engine Discord tests updated + new test for own model and wipe. Full suite before the last 3 test fixes: 421 passed, 2 failed (both fixed; related files 91 passed). Not tried in a real Discord call.
+- Open question for the user: GitHub installs show the wireframe face because face.png is (by the user's rule) not bundled. Bundle it, or keep the rule?
