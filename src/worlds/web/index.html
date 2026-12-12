@@ -127,7 +127,8 @@
 <dialog id="confirm"><form method="dialog"><p id="confirmText"></p>
   <div class="actions"><button value="no">Cancel</button><button value="yes" class="danger">Yes</button></div></form></dialog>
 
-<script src="/static/city.js"></script>
-<script src="/static/app.js"></script>
+<script type="importmap">{"imports": {"three": "/static/vendor/three/three.module.min.js", "three/addons/": "/static/vendor/three/addons/"}}</script>
+<script type="module" src="/static/city3d.js"></script>
+<script defer src="/static/app.js"></script>
 </body>
 </html>

@@ -84,6 +84,11 @@ async def test_bot_api_replay_trades_and_performance(srv: WorldsServer, tmp_path
         assert r.status == 400
         r = await s.post(o + "/api/feed", json={"files": {"QQQ": str(csv_path)}, "speed": 0})
         assert r.status == 200 and (await r.json())["feed"]["mode"] == "paper-replay"
+        r = await s.post(o + "/api/speed", json={"speed": 300})
+        assert r.status == 200 and (await r.json())["feed"]["speed"] == 300
+        assert (await s.post(o + "/api/speed", json={"speed": 0})).status == 400
+        assert (await s.post(o + "/api/speed", json={"speed": True})).status == 400
+        await s.post(o + "/api/speed", json={"speed": 100_000})
         assert (await s.post(o + "/api/bots/qqq/start")).status == 200
         task = srv.sup.runners["qqq"].task
         assert task is not None
@@ -97,6 +102,9 @@ async def test_bot_api_replay_trades_and_performance(srv: WorldsServer, tmp_path
         assert perf["metrics"]["trades"] == len(trades)
         assert perf["metrics"]["net_pnl"] == pytest.approx(sum(t["pnl"] for t in trades), abs=0.05)
         assert (await s.get(o + "/api/performance?period=year")).status == 400
+        bot_state = next(b for b in (await (await s.get(o + "/api/state")).json())["bots"])
+        sc = bot_state["scanner"]
+        assert sc is None or (0 <= sc["charge"] <= 1 and sc["direction"] in ("long", "short"))
         chart = await (await s.get(o + "/api/bots/qqq/chart?limit=120")).json()
         assert len(chart["bars"]) == 120 and len(chart["ema50"]) == 120
         assert (await s.post(o + "/api/bots/qqq/explode")).status == 400
@@ -131,3 +139,8 @@ async def test_static_files_stay_in_their_folder(srv: WorldsServer):
     async with aiohttp.ClientSession(headers=auth()) as s:
         assert (await s.get(srv.origin + "/static/..%2Fserver.py")).status == 404
         assert (await s.get(srv.origin + "/static/nope.js")).status == 404
+        r = await s.get(srv.origin + "/static/vendor/three/three.module.min.js")
+        assert r.status == 200 and r.headers["Content-Type"].startswith("text/javascript")
+        r = await s.get(srv.origin + "/static/vendor/three/addons/controls/OrbitControls.js")
+        assert r.status == 200
+        assert (await s.get(srv.origin + "/static/vendor/..%2F..%2Fserver.py")).status == 404

@@ -245,3 +245,82 @@ def evaluate(c: Context, i: int, cfg: StrategyConfig) -> Signal | None:
     stop = b.close - sign * risk
     target = b.close + sign * cfg.target_r * risk if cfg.style in ("scalp", "both") else None
     return Signal(direction, why, stop, target)
+
+
+def _gap(value: float | None, line: float | None, atr: float, label: str) -> dict[str, Any] | None:
+    """How far a value is from the line it has to cross, in ATRs, and which way that cross goes."""
+    if value is None or line is None:
+        return None
+    away = (value - line) / atr
+    direction: Direction = "short" if away > 0 else "long"  # above the line: the next cross is down
+    return {"label": label, "direction": direction, "away": round(abs(away), 2), "unit": "ATR"}
+
+
+def proximity(c: Context, i: int, cfg: StrategyConfig) -> dict[str, Any] | None:
+    """For the signal scanner screen: how close the strategy's next entry signal is, measured on the
+    real bars. `charge` goes 0..1 as the price nears the trigger. Read-only: never makes a signal.
+    Returns None when the indicators are not warmed up yet."""
+    if i < 1 or cfg.kind not in RULES:
+        return None
+    a = c.atr[i]
+    if a is None or a <= 0:
+        return None
+    close = c.closes[i]
+    out: dict[str, Any] | None
+    if cfg.kind == "ema50_cross":
+        out = _gap(close, c.ema50[i], a, "EMA50 cross")
+    elif cfg.kind == "vwap_cross":
+        out = _gap(close, c.vwap[i], a, "VWAP cross")
+    elif cfg.kind == "ema_crossover":
+        out = _gap(c.ema9[i], c.ema21[i], a, "EMA9/21 cross")
+    elif cfg.kind == "trend_continuation":
+        e21, e50 = c.ema21[i], c.ema50[i]
+        if e21 is None or e50 is None:
+            return None
+        trend: Direction = "long" if e21 > e50 else "short"
+        out = {"label": "EMA21 pullback", "direction": trend,
+               "away": round(abs(close - e21) / a, 2), "unit": "ATR"}
+    elif cfg.kind == "mean_reversion":
+        v = c.vwap[i]
+        if v is None:
+            return None
+        k = cfg.p("stretch_atr", 1.5)
+        stretch = (close - v) / a  # positive = above VWAP
+        direction: Direction = "short" if stretch > 0 else "long"
+        out = {"label": "VWAP stretch", "direction": direction,
+               "away": round(max(0.0, k - abs(stretch)), 2), "unit": "ATR"}
+    elif cfg.kind == "breakout":
+        hi, lo = c.high20[i - 1], c.low20[i - 1]
+        if hi is None or lo is None:
+            return None
+        up, down = (hi - close) / a, (close - lo) / a
+        side: Direction = "long" if up <= down else "short"
+        out = {"label": "20-bar breakout", "direction": side,
+               "away": round(max(0.0, min(up, down)), 2), "unit": "ATR"}
+    elif cfg.kind == "momentum":
+        r = c.rsi[i]
+        if r is None:
+            return None
+        side2: Direction = "long" if r >= 50 else "short"
+        pts = max(0.0, 60 - r) if side2 == "long" else max(0.0, r - 40)
+        return {"label": "RSI push", "direction": side2, "away": round(pts, 1), "unit": "RSI pts",
+                "charge": round(max(0.0, 1 - pts / 10), 2), "short_allowed": cfg.allow_short}
+    else:  # orb: distance to the nearer edge of today's opening range, once it is set
+        n = cfg.p("range_minutes", 15)
+        day = session_date(c.bars[i].ts)
+        if minutes_since_open(c.bars[i].ts) < n:
+            return None
+        rng = [b for b in c.bars[max(0, i - 500): i + 1]
+               if session_date(b.ts) == day and 0 <= minutes_since_open(b.ts) < n]
+        if not rng:
+            return None
+        hi2, lo2 = max(b.high for b in rng), min(b.low for b in rng)
+        up2, down2 = (hi2 - close) / a, (close - lo2) / a
+        side3: Direction = "long" if up2 <= down2 else "short"
+        out = {"label": "Opening range", "direction": side3,
+               "away": round(max(0.0, min(up2, down2)), 2), "unit": "ATR"}
+    if out is None:
+        return None
+    out["charge"] = round(max(0.0, 1 - out["away"] / 2), 2)  # 2 ATR or more away = empty
+    out["short_allowed"] = cfg.allow_short
+    return out

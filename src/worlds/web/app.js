@@ -2,6 +2,8 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
+// the 3D city (city3d.js) sets window.City; if 3D could not load, the rest of the page still works
+window.City = window.City || { selected: null, update() {}, event() {}, redraw() {}, onSelect() {}, open() {} };
 let S = null, STRATS = null, PROFILES = null, editing = null;
 
 async function api(path, opts = {}) {
@@ -80,7 +82,7 @@ function render() {
   $("dInfo").textContent = f ? `Loaded: ${f.source} (${f.symbols.join(", ")}), ${f.mode}, ${f.timezone}.` : "No feed loaded.";
 }
 
-const ST_COL = { stopped: "#3a3566", watching: "#4fe3ff", signal: "#ffb547", in_position: "#38e08c", paused: "#8f8ab8", stopping: "#ffb547", error: "#ff4d6d" };
+const ST_COL = { stopped: "#4a3036", watching: "#ffd6dc", signal: "#ffb547", in_position: "#38e08c", paused: "#a88a90", stopping: "#ffb547", error: "#ff4d6d" };
 
 function renderCards() {
   const bots = S.bots;
@@ -170,7 +172,7 @@ async function startStream() {
   const es = new EventSource("/api/stream");
   let pending = false;
   es.onmessage = m => {
-    const e = JSON.parse(m.data); addLog(e);
+    const e = JSON.parse(m.data); addLog(e); City.event(e);
     if (!pending) { pending = true; setTimeout(() => { pending = false; refresh(); if (tab === "charts") loadChart(); }, 400); }
   };
 }
@@ -251,7 +253,7 @@ function drawChart() {
   const cv = $("chart"), c = cv.getContext("2d"), r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
   cv.width = r.width * d; cv.height = r.height * d; c.setTransform(d, 0, 0, d, 0, 0);
   const W = r.width, H = r.height; c.clearRect(0, 0, W, H); chartHits = [];
-  c.font = "12px Segoe UI"; c.fillStyle = "#9a95c9";
+  c.font = "12px Segoe UI"; c.fillStyle = "#a8898f";
   if (!chartData || !chartData.bars.length) {
     c.textAlign = "center"; c.fillText(S && S.bots.length ? "No bars yet: start the bot (it charts the data it has seen)." : "Create a bot first.", W / 2, H / 2);
     $("cInfo").textContent = ""; return;
@@ -260,7 +262,7 @@ function drawChart() {
   const vals = B.flatMap(b => [b[2], b[3]]).concat(["ema9", "ema21", "ema50", "vwap"].flatMap(k => chartData[k].filter(v => v != null)));
   const lo = Math.min(...vals), hi = Math.max(...vals), sx = (W - padL - padR) / n;
   const y = p => top + (hi - p) / (hi - lo || 1) * priceH, x = i => padL + i * sx + sx / 2;
-  c.strokeStyle = "#ffffff10"; c.fillStyle = "#9a95c9"; c.textAlign = "left";
+  c.strokeStyle = "#ffffff10"; c.fillStyle = "#a8898f"; c.textAlign = "left";
   for (let k = 0; k <= 5; k++) { const p = lo + (hi - lo) * k / 5, yy = y(p); c.beginPath(); c.moveTo(padL, yy); c.lineTo(W - padR, yy); c.stroke(); c.fillText(p.toFixed(2), W - padR + 6, yy + 4); }
   const vmax = Math.max(...B.map(b => b[5])) || 1;
   B.forEach((b, i) => {
@@ -271,7 +273,7 @@ function drawChart() {
     c.globalAlpha = .35; const vh = b[5] / vmax * volH; c.fillRect(x(i) - Math.max(1, sx * .35), top + priceH + volH + 6 - vh, Math.max(2, sx * .7), vh); c.globalAlpha = 1;
   });
   const line = (arr, col, yf) => { c.strokeStyle = col; c.lineWidth = 1.4; c.beginPath(); let on = false; arr.forEach((v, i) => { if (v == null) { on = false; return; } on ? c.lineTo(x(i), yf(v)) : c.moveTo(x(i), yf(v)); on = true; }); c.stroke(); c.lineWidth = 1; };
-  line(chartData.ema9, "#4fe3ff", y); line(chartData.ema21, "#7c6cff", y); line(chartData.ema50, "#ffd36a", y); line(chartData.vwap, "#ff7ad9", y);
+  line(chartData.ema9, "#ffd6dc", y); line(chartData.ema21, "#dc143c", y); line(chartData.ema50, "#ffd36a", y); line(chartData.vwap, "#ff7ad9", y);
   const t0 = new Date(B[0][0]).getTime(), step = n > 1 ? new Date(B[1][0]).getTime() - t0 : 60000;
   chartData.markers.forEach(m => {
     const i = Math.round((new Date(m.ts).getTime() - t0) / step); if (i < 0 || i >= n) return;
@@ -282,10 +284,10 @@ function drawChart() {
   });
   // RSI
   const ry = v => rsiTop + (100 - v) / 100 * rsiH;
-  c.strokeStyle = "#ffffff14"; [30, 50, 70].forEach(v => { c.beginPath(); c.moveTo(padL, ry(v)); c.lineTo(W - padR, ry(v)); c.stroke(); c.fillStyle = "#9a95c9"; c.fillText(v, W - padR + 6, ry(v) + 4); });
-  line(chartData.rsi, "#c9b8ff", ry);
-  c.fillStyle = "#9a95c9"; c.fillText("RSI 14", padL + 4, rsiTop - 6);
-  const legend = [["EMA9", "#4fe3ff"], ["EMA21", "#7c6cff"], ["EMA50", "#ffd36a"], ["VWAP", "#ff7ad9"]];
+  c.strokeStyle = "#ffffff14"; [30, 50, 70].forEach(v => { c.beginPath(); c.moveTo(padL, ry(v)); c.lineTo(W - padR, ry(v)); c.stroke(); c.fillStyle = "#a8898f"; c.fillText(v, W - padR + 6, ry(v) + 4); });
+  line(chartData.rsi, "#ffb3c1", ry);
+  c.fillStyle = "#a8898f"; c.fillText("RSI 14", padL + 4, rsiTop - 6);
+  const legend = [["EMA9", "#ffd6dc"], ["EMA21", "#dc143c"], ["EMA50", "#ffd36a"], ["VWAP", "#ff7ad9"]];
   legend.forEach(([t, col], k) => { c.fillStyle = col; c.fillText(t, padL + 6 + k * 62, top + 12); });
   const last = B[n - 1];
   $("cInfo").textContent = `${n} bars · last ${when(last[0])} · close ${last[4].toFixed(2)} · ${S.feed ? S.feed.mode : ""}`;
@@ -325,15 +327,15 @@ function tiles(m, el) {
 function drawCurve(cv, curve, start) {
   const c = cv.getContext("2d"), r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
   cv.width = r.width * d; cv.height = r.height * d; c.setTransform(d, 0, 0, d, 0, 0);
-  const W = r.width, H = r.height; c.clearRect(0, 0, W, H); c.font = "12px Segoe UI"; c.fillStyle = "#9a95c9";
+  const W = r.width, H = r.height; c.clearRect(0, 0, W, H); c.font = "12px Segoe UI"; c.fillStyle = "#a8898f";
   if (!curve.length) { c.textAlign = "center"; c.fillText("No closed trades yet, so there is no equity curve.", W / 2, H / 2); return; }
   const v = [start, ...curve.map(p => p[1])], lo = Math.min(...v), hi = Math.max(...v);
   const x = i => 12 + i / (v.length - 1 || 1) * (W - 80), y = p => 14 + (hi - p) / (hi - lo || 1) * (H - 30);
   c.strokeStyle = "#ffffff14"; c.beginPath(); c.moveTo(12, y(start)); c.lineTo(W - 68, y(start)); c.stroke();
-  const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#7c6cff66"); g.addColorStop(1, "#7c6cff00");
+  const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#dc143c66"); g.addColorStop(1, "#dc143c00");
   c.beginPath(); v.forEach((p, i) => i ? c.lineTo(x(i), y(p)) : c.moveTo(x(i), y(p)));
-  c.strokeStyle = "#a99cff"; c.lineWidth = 2; c.stroke(); c.lineTo(x(v.length - 1), H); c.lineTo(x(0), H); c.fillStyle = g; c.fill();
-  c.fillStyle = "#9a95c9"; c.fillText(money(hi), W - 64, 18); c.fillText(money(lo), W - 64, H - 8);
+  c.strokeStyle = "#ff6b81"; c.lineWidth = 2; c.stroke(); c.lineTo(x(v.length - 1), H); c.lineTo(x(0), H); c.fillStyle = g; c.fill();
+  c.fillStyle = "#a8898f"; c.fillText(money(hi), W - 64, 18); c.fillText(money(lo), W - 64, H - 8);
 }
 async function loadPerf() {
   const q = new URLSearchParams({ bot: $("pBot").value, period: $("pPeriod").value });

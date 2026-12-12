@@ -1,0 +1,792 @@
+// Trading city in 3D (three.js, MIT, vendored in vendor/three). Everything shown comes from the
+// Worlds server: bot status, the signal scanner, recorded trades and P/L. Nothing is invented: a
+// tower with no trades says $0, a bot with no bars says "warming up".
+//
+// Two views: the CITY (one tower per bot around the Vault) and a DESK (the bot's robot at its
+// desk with three screens: signal scanner + thoughts, live chart, earnings). Click a tower or a
+// chip to sit at its desk; "City" or Esc goes back.
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+
+const ET = "America/New_York";
+const wrap = document.querySelector(".city-wrap");
+const canvas = document.getElementById("city");
+const hint = document.getElementById("cityHint");
+
+// --- small helpers ----------------------------------------------------------------------------
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const usd = v => (v < 0 ? "-$" : "+$") + Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: Math.abs(v) < 100 ? 2 : 0 });
+const hhmm = iso => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: ET });
+const dayName = iso => new Date(iso).toLocaleDateString([], { weekday: "short", month: "numeric", day: "numeric", timeZone: ET });
+const dayKey = d => { const [y, m, dd] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1, dd, 17)); };
+const arrow = dir => dir === "long" ? "▲" : "▼";
+async function getJSON(path) { const r = await fetch(path); if (!r.ok) throw new Error(r.statusText); return r.json(); }
+function rng(seed) { let s = (seed >>> 0) || 1; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); }
+function hash(str) { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; }
+
+function canvasTex(w, h) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return { c, g: c.getContext("2d"), t };
+}
+function windowTex(seed, cols, rows, lit = .55) {
+  const { g, t } = canvasTex(cols * 16, rows * 16), r = rng(seed);
+  g.fillStyle = "#050103"; g.fillRect(0, 0, cols * 16, rows * 16);
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const on = r() < lit;
+    g.fillStyle = on ? (r() < .3 ? "#ff3355" : "#fff1e6") : "#1c0509";
+    g.fillRect(x * 16 + 4, y * 16 + 3, 8, 10);
+  }
+  return t;
+}
+function gradientTex(stops) {
+  const { g, t } = canvasTex(4, 512), gr = g.createLinearGradient(0, 0, 0, 512);
+  stops.forEach(([o, c]) => gr.addColorStop(o, c)); g.fillStyle = gr; g.fillRect(0, 0, 4, 512);
+  return t;
+}
+function stars(n, radius, yMin) {
+  const pos = [], r = rng(7);
+  for (let i = 0; i < n; i++) {
+    const a = r() * Math.PI * 2, y = yMin + r() * radius * .7, d = radius * (.7 + r() * .3);
+    pos.push(Math.cos(a) * d, y, Math.sin(a) * d);
+  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  return new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false }));
+}
+function roundRect(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+function fit(g, text, maxW) { // cut text to fit a width, with an ellipsis
+  if (g.measureText(text).width <= maxW) return text;
+  while (text.length > 1 && g.measureText(text + "…").width > maxW) text = text.slice(0, -1);
+  return text + "…";
+}
+
+// --- renderer, bloom ----------------------------------------------------------------------------
+let renderer, composer, renderPass, bloom;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+} catch (err) {
+  hint.textContent = "This browser can't draw 3D (WebGL is off). The Dashboard tab has everything the city shows.";
+}
+const S3 = { state: null, perf: null, trades: [], events: {}, chart: {}, botPerf: {}, botTrades: {}, celebrate: {}, selected: null, onSelect: () => {} };
+
+if (renderer) {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+}
+
+// --- CITY scene ---------------------------------------------------------------------------------
+const city = new THREE.Scene();
+city.background = gradientTex([[0, "#030002"], [.5, "#14020a"], [.78, "#5a0818"], [1, "#0a0003"]]);
+city.fog = new THREE.FogExp2(0x1a0309, .0032);
+const cityCam = new THREE.PerspectiveCamera(48, 1, .5, 1500);
+cityCam.position.set(0, 55, 105);
+city.add(new THREE.HemisphereLight(0xff8a9e, 0x100205, 1.0));
+const moon = new THREE.DirectionalLight(0xffd6dc, 1.3); moon.position.set(-60, 120, 40); city.add(moon);
+city.add(stars(700, 600, 60));
+
+// --- the island: a raised disc of land with cliffs, a beach and a dark sea all around ----------
+const ISLAND = 125;
+const sea = new THREE.Mesh(new THREE.CircleGeometry(1400, 96),
+  new THREE.MeshStandardMaterial({ color: 0x14040a, emissive: 0x4a0818, emissiveIntensity: .55, metalness: .6, roughness: .25 }));
+sea.rotation.x = -Math.PI / 2; sea.position.y = -7; city.add(sea);
+{
+  // cliffs: a cone of rock, its edge pushed in and out a little so it isn't a perfect cylinder
+  const cliffGeo = new THREE.CylinderGeometry(ISLAND, ISLAND * .62, 30, 120, 8, true);
+  const pos = cliffGeo.attributes.position, r = rng(31), v = new THREE.Vector3();
+  const bumps = Array.from({ length: 120 }, () => .94 + r() * .1);
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const a = Math.atan2(v.z, v.x), k = bumps[Math.floor(((a + Math.PI) / (Math.PI * 2)) * 120) % 120];
+    const depth = (15 - v.y) / 30; // 0 at the top edge, 1 at the bottom
+    const f = 1 + (k - 1) * Math.min(1, depth * 3);
+    pos.setXYZ(i, v.x * f, v.y, v.z * f);
+  }
+  cliffGeo.computeVertexNormals();
+  const cliff = new THREE.Mesh(cliffGeo, new THREE.MeshStandardMaterial({ color: 0x4a2028, emissive: 0x2a0610, emissiveIntensity: .5, roughness: .95, flatShading: true }));
+  cliff.position.y = -15.05; city.add(cliff);
+  const top = new THREE.Mesh(new THREE.CircleGeometry(ISLAND, 120), new THREE.MeshStandardMaterial({ color: 0x0b0306, roughness: .9 }));
+  top.rotation.x = -Math.PI / 2; city.add(top);
+  // grid lines painted on the island only
+  const G = canvasTex(64, 64);
+  G.g.strokeStyle = "#dc143c"; G.g.globalAlpha = .55; G.g.lineWidth = 2; G.g.strokeRect(0, 0, 64, 64);
+  G.t.wrapS = G.t.wrapT = THREE.RepeatWrapping; G.t.repeat.set(ISLAND / 3.5, ISLAND / 3.5);
+  const gridDisc = new THREE.Mesh(new THREE.CircleGeometry(ISLAND - 6, 120), new THREE.MeshBasicMaterial({ map: G.t, transparent: true, opacity: .5, depthWrite: false, toneMapped: false }));
+  gridDisc.rotation.x = -Math.PI / 2; gridDisc.position.y = .04; city.add(gridDisc);
+  const beach = new THREE.Mesh(new THREE.RingGeometry(ISLAND - 6, ISLAND + .5, 120), new THREE.MeshStandardMaterial({ color: 0x3a1a20, roughness: 1 }));
+  beach.rotation.x = -Math.PI / 2; beach.position.y = .03; city.add(beach);
+  const edge = new THREE.Mesh(new THREE.TorusGeometry(ISLAND + .2, .25, 6, 160), new THREE.MeshBasicMaterial({ color: 0xff2a4a, toneMapped: false }));
+  edge.rotation.x = Math.PI / 2; edge.position.y = .2; city.add(edge);
+}
+// surf: a pale ring on the water that breathes in and out
+const surf = new THREE.Mesh(new THREE.RingGeometry(ISLAND * .64, ISLAND * .64 + 5, 120),
+  new THREE.MeshBasicMaterial({ color: 0xffc2cc, transparent: true, opacity: .25, depthWrite: false, toneMapped: false }));
+surf.rotation.x = -Math.PI / 2; surf.position.y = -6.9; city.add(surf);
+// far-off islands on the horizon, dark silhouettes with a few lights
+{
+  const r = rng(77), tex = windowTex(13, 4, 12, .25);
+  const rock = new THREE.MeshStandardMaterial({ color: 0x2a0e14, emissive: 0x1a0408, emissiveIntensity: .5, roughness: 1, flatShading: true });
+  const bmat = new THREE.MeshStandardMaterial({ color: 0x080205, map: tex, emissiveMap: tex, emissive: 0xffb0bd, emissiveIntensity: .45 });
+  for (let i = 0; i < 9; i++) {
+    const a = i / 9 * Math.PI * 2 + r() * .3, d = 420 + r() * 180, rad = 30 + r() * 40;
+    const isle = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad * 1.6, 14, 18), rock);
+    isle.position.set(Math.cos(a) * d, -2, Math.sin(a) * d); city.add(isle);
+    for (let j = 0; j < 6; j++) {
+      const h = 10 + r() * 35, w = 6 + r() * 7, b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), bmat);
+      b.position.set(isle.position.x + (r() - .5) * rad, 5 + h / 2, isle.position.z + (r() - .5) * rad); city.add(b);
+    }
+  }
+}
+
+// ring road with a necklace of lights
+const ringMat = new THREE.MeshBasicMaterial({ color: 0xdc143c, toneMapped: false });
+const ringRoad = new THREE.Mesh(new THREE.RingGeometry(27, 28.2, 96), ringMat);
+ringRoad.rotation.x = -Math.PI / 2; ringRoad.position.y = .1; city.add(ringRoad);
+const lampGeo = new THREE.BoxGeometry(1.2, .35, .6), lampMat = new THREE.MeshBasicMaterial({ color: 0xffe2e6, toneMapped: false });
+const lamps = new THREE.InstancedMesh(lampGeo, lampMat, 48), m4 = new THREE.Matrix4();
+for (let i = 0; i < 48; i++) {
+  const a = i / 48 * Math.PI * 2;
+  m4.makeRotationY(-a); m4.setPosition(Math.cos(a) * 29.5, .3, Math.sin(a) * 29.5); lamps.setMatrixAt(i, m4);
+}
+city.add(lamps);
+
+// the background skyline: a ring of lit buildings far out
+{
+  const r = rng(42), tex = windowTex(99, 4, 8, .35);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  const mat = new THREE.MeshStandardMaterial({ color: 0x080205, map: tex, emissiveMap: tex, emissive: 0xffd0d8, emissiveIntensity: .42, roughness: .8 });
+  for (let i = 0; i < 70; i++) {
+    if (r() < .2) continue; // a few gaps so the island edge shows
+    const a = i / 70 * Math.PI * 2 + r() * .03, d = 90 + r() * 22, h = 5 + r() * 18, w = 5 + r() * 5;
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), mat);
+    b.position.set(Math.cos(a) * d, h / 2, Math.sin(a) * d); b.rotation.y = -a; city.add(b);
+  }
+}
+
+// the Vault: dome on a pillared drum. White = trading allowed, red = kill switch / halt.
+const vault = new THREE.Group(); city.add(vault);
+const vaultGlow = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe6c8, emissiveIntensity: 1.6, roughness: .3 });
+const dome = new THREE.Mesh(new THREE.SphereGeometry(9, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2), vaultGlow);
+dome.position.y = 6; vault.add(dome);
+const drum = new THREE.Mesh(new THREE.CylinderGeometry(9, 9.6, 6, 48), new THREE.MeshStandardMaterial({ color: 0x14040a, roughness: .5 }));
+drum.position.y = 3; vault.add(drum);
+const pillarMat = new THREE.MeshStandardMaterial({ color: 0xff3355, emissive: 0xdc143c, emissiveIntensity: 1.3 });
+for (let i = 0; i < 20; i++) {
+  const a = i / 20 * Math.PI * 2, p = new THREE.Mesh(new THREE.BoxGeometry(.9, 5.6, .5), pillarMat);
+  p.position.set(Math.cos(a) * 9.55, 3, Math.sin(a) * 9.55); p.rotation.y = -a + Math.PI / 2; vault.add(p);
+}
+const plaza = new THREE.Mesh(new THREE.RingGeometry(10.5, 13, 64), new THREE.MeshBasicMaterial({ color: 0xdc143c, toneMapped: false, transparent: true, opacity: .75 }));
+plaza.rotation.x = -Math.PI / 2; plaza.position.y = .12; vault.add(plaza);
+const vaultLabel = makeLabel(34, 10.5); vaultLabel.position.set(0, 27, 0); vault.add(vaultLabel);
+
+// --- labels (canvas sprites) ------------------------------------------------------------------
+function makeLabel(w = 16, h = 7) {
+  const L = canvasTex(512, 224);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: L.t, transparent: true, depthWrite: false, toneMapped: false, fog: false }));
+  s.scale.set(w, h, 1); s.userData.L = L; s.userData.key = ""; s.renderOrder = 5;
+  return s;
+}
+function drawLabel(sprite, lines, accent) {
+  const key = JSON.stringify([lines, accent]);
+  if (sprite.userData.key === key) return;
+  sprite.userData.key = key;
+  const { g, t } = sprite.userData.L;
+  g.clearRect(0, 0, 512, 224);
+  const h = 24 + lines.reduce((a, l) => a + l.size * 1.25, 0), y0 = (224 - h) / 2;
+  roundRect(g, 12, y0, 488, h, 16); g.fillStyle = "rgba(10,1,4,.88)"; g.fill();
+  g.lineWidth = 4; g.strokeStyle = accent; g.stroke();
+  let y = y0 + 12;
+  g.textAlign = "center"; g.textBaseline = "top";
+  for (const l of lines) {
+    g.font = `${l.bold ? 800 : 600} ${l.size}px "Segoe UI", system-ui, sans-serif`;
+    g.fillStyle = l.color; g.fillText(fit(g, l.text, 460), 256, y); y += l.size * 1.25;
+  }
+  t.needsUpdate = true;
+}
+
+// --- bot towers ---------------------------------------------------------------------------------
+const LOOK = {
+  stopped: { c: 0x553038, i: .12, css: "#9a7f86" },
+  watching: { c: 0xffd6dc, i: .8, css: "#ff6b81" },
+  signal: { c: 0xfff0a8, i: 1.2, css: "#ffe27a" },
+  in_position: { c: 0xffd27a, i: 1.35, css: "#ffc35a" },
+  paused: { c: 0xc9a0a8, i: .45, css: "#c9a0a8" },
+  stopping: { c: 0xffa0c0, i: .6, css: "#ff9fc0" },
+  error: { c: 0xff0022, i: 1.1, css: "#ff2a3a" },
+};
+const towers = new Map(); // bot id -> {group, mats, label, beam, halo, hit, line}
+const hitTargets = [];
+
+function buildTower(id, k, n) {
+  const g = new THREE.Group(), r = rng(hash(id));
+  const R = Math.min(72, Math.max(42, n * 8)), a = -Math.PI / 2 + ((k + .5) / n) * Math.PI * 2;
+  g.position.set(Math.cos(a) * R, 0, Math.sin(a) * R);
+  const mats = [];
+  const tierMat = (seed, cols, rows) => {
+    const tex = windowTex(seed, cols, rows, .6);
+    const m = new THREE.MeshStandardMaterial({ color: 0x080205, map: tex, emissiveMap: tex, emissive: 0xffd6dc, emissiveIntensity: 1, roughness: .55, metalness: .2 });
+    mats.push(m); return m;
+  };
+  const base = new THREE.Mesh(new THREE.BoxGeometry(16, 1.2, 16), new THREE.MeshStandardMaterial({ color: 0x1a060c, roughness: .7 }));
+  base.position.y = .6; g.add(base);
+  // stacked tiers, each a bit narrower
+  let y = 1.2, w = 9;
+  const tiers = 4 + Math.floor(r() * 2);
+  for (let i = 0; i < tiers; i++) {
+    const h = 7 + r() * 4, m = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), tierMat(hash(id) + i, 7, 9));
+    m.position.y = y + h / 2; g.add(m);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(w + .5, .35, w + .5), new THREE.MeshBasicMaterial({ color: 0xdc143c, toneMapped: false }));
+    trim.position.y = y + h; g.add(trim);
+    y += h; w *= .8;
+  }
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(.9, 7, 8), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffd6dc, emissiveIntensity: 1.5 }));
+  spire.position.y = y + 3.5; g.add(spire); mats.push(spire.material);
+  // little neighbours around the tower
+  const small = tierMat(hash(id) + 77, 4, 8);
+  for (let i = 0; i < 6; i++) {
+    const h = 4 + r() * 8, s = new THREE.Mesh(new THREE.BoxGeometry(3, h, 3), small), q = i / 6 * Math.PI * 2 + .4;
+    s.position.set(Math.cos(q) * 6.3, 1.2 + h / 2, Math.sin(q) * 6.3); g.add(s);
+  }
+  // halo ring + light beam (shown when the bot works / holds a trade)
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(5.5, .18, 8, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
+  halo.rotation.x = Math.PI / 2; halo.position.y = y + 1; g.add(halo);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.6, 140, 24, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: .32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+  beam.position.y = y + 70; g.add(beam);
+  const label = makeLabel(25, 11); label.position.y = y + 15; g.add(label);
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(16, y + 10, 16), new THREE.MeshBasicMaterial({ visible: false }));
+  hit.position.y = (y + 10) / 2; hit.userData.bot = id; g.add(hit); hitTargets.push(hit);
+  // a thin light line to the Vault
+  const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, y + 1, 0), new THREE.Vector3(-g.position.x, 14, -g.position.z)]);
+  const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xff4d6d, transparent: true, opacity: .35, toneMapped: false }));
+  g.add(line);
+  city.add(g);
+  return { group: g, mats, label, beam, halo, hit, line, top: y };
+}
+function rebuildTowers(bots) {
+  for (const t of towers.values()) city.remove(t.group);
+  towers.clear(); hitTargets.length = 0;
+  bots.forEach((b, k) => towers.set(b.id, buildTower(b.id, k, bots.length)));
+}
+
+// what a bot is doing, in a few words (from its real status)
+function statusLine(b) {
+  if (b.killed) return { text: "killed: no new orders", look: LOOK.error };
+  if (b.status === "error") return { text: "error: " + (b.error || "stopped"), look: LOOK.error };
+  if (b.status === "stopped") return { text: b.finished ? "stopped · " + b.finished : "stopped", look: LOOK.stopped };
+  if (b.status === "paused") return { text: "paused", look: LOOK.paused };
+  if (b.status === "stopping") return { text: "closing up", look: LOOK.stopping };
+  if (b.position) {
+    const p = b.position, mark = p.mark ?? p.entry, open = (mark - p.entry) * p.qty * (p.direction === "long" ? 1 : -1);
+    return { text: `in ${p.direction} ${p.qty} @ ${p.entry.toFixed(2)} · ${usd(open)}`, look: LOOK.in_position };
+  }
+  const sc = b.scanner;
+  const watch = b.config.auto_trade ? "" : " · watch only";
+  if (!sc) return { text: "watching · warming up" + watch, look: LOOK.watching };
+  return { text: `charging ${arrow(sc.direction)} ${sc.direction.toUpperCase()} ${Math.round(sc.charge * 100)}%${watch}`, look: b.status === "signal" ? LOOK.signal : LOOK.watching };
+}
+function goalHit(b) {
+  const p = b.profile?.profit_brake_pct, eq = S3.state?.account?.start_cash;
+  return p > 0 && eq && b.today.pnl >= eq * p / 100;
+}
+
+function updateTowers() {
+  const S = S3.state; if (!S) return;
+  const ids = S.bots.map(b => b.id).join("|");
+  if (ids !== [...towers.keys()].join("|")) rebuildTowers(S.bots);
+  for (const b of S.bots) {
+    const t = towers.get(b.id), st = statusLine(b), look = st.look;
+    for (const m of t.mats) { m.emissive.setHex(look.c); m.emissiveIntensity = look.i; }
+    const working = !["stopped", "error"].includes(b.status) && !b.killed;
+    t.halo.visible = working;
+    t.halo.material.color.setHex(look.c);
+    const goal = goalHit(b);
+    t.beam.visible = !!b.position || goal;
+    t.beam.material.color.setHex(goal ? 0xffe9a8 : 0xffc35a);
+    t.line.material.opacity = working ? .45 : .1;
+    const earned = S3.perf?.by_bot?.[b.id] ?? 0;
+    drawLabel(t.label, [
+      { text: (goal ? "★ " : "") + b.config.name, color: "#ffffff", size: 40, bold: true },
+      { text: goal ? "goal hit today · " + usd(b.today.pnl) : st.text, color: goal ? "#ffe27a" : look.css, size: 28 },
+      { text: `earned ${usd(earned)} · ${b.config.symbol}`, color: earned > 0 ? "#3dff9a" : earned < 0 ? "#ff5d7a" : "#e0c4ca", size: 28, bold: true },
+    ], goal ? "#ffe27a" : look.css);
+  }
+  // the Vault
+  const blocked = S.global_kill || S.halt;
+  vaultGlow.emissive.setHex(blocked ? 0xff0022 : 0xffe6c8);
+  pillarMat.emissive.setHex(blocked ? 0xff0022 : 0xdc143c);
+  vault.userData.blocked = !!blocked;
+  const net = S3.perf?.metrics?.net_pnl ?? 0, days = Object.keys(S3.perf?.daily || {}).length;
+  drawLabel(vaultLabel, [
+    { text: blocked ? "RISK CONTROL · TRADING BLOCKED" : `THE VAULT · ${days} TRADING DAY${days === 1 ? "" : "S"}`, color: blocked ? "#ff8a9e" : "#ffd27a", size: 30, bold: true },
+    { text: usd(net), color: net > 0 ? "#3dff9a" : net < 0 ? "#ff5d7a" : "#ffffff", size: 64, bold: true },
+    { text: "paper money · closed trades only", color: "#e0c4ca", size: 22 },
+  ], blocked ? "#ff4d6d" : "#ffd27a");
+}
+
+// --- DESK scene ---------------------------------------------------------------------------------
+const desk = new THREE.Scene();
+desk.background = gradientTex([[0, "#050002"], [.55, "#3a0610"], [1, "#0d0004"]]);
+desk.fog = new THREE.Fog(0x22040b, 40, 140);
+const deskCam = new THREE.PerspectiveCamera(42, 1, .1, 400);
+deskCam.position.set(7.5, 8.2, 13);
+desk.add(new THREE.HemisphereLight(0xffb0bd, 0x120205, 1.15));
+const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(4, 10, 6); desk.add(key);
+const rim = new THREE.PointLight(0xff2a4a, 34, 30); rim.position.set(-5, 6, 2); desk.add(rim);
+desk.add(stars(300, 160, 25));
+{
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x070103, roughness: .9 }));
+  floor.rotation.x = -Math.PI / 2; desk.add(floor);
+  const g2 = new THREE.GridHelper(200, 100, 0xdc143c, 0x4a0814); g2.position.y = .02; desk.add(g2);
+  const r = rng(5), tex = windowTex(11, 5, 14, .4);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x080205, map: tex, emissiveMap: tex, emissive: 0xffd6dc, emissiveIntensity: .7 });
+  for (let i = 0; i < 26; i++) {
+    const h = 14 + r() * 30, w = 6 + r() * 6, b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), mat);
+    b.position.set(-70 + i * 5.6 + r() * 2, h / 2, -38 - r() * 25); desk.add(b);
+  }
+}
+const deskMat = new THREE.MeshStandardMaterial({ color: 0x120306, roughness: .45, metalness: .3 });
+const legMat = new THREE.MeshStandardMaterial({ color: 0xa00f2c, emissive: 0xdc143c, emissiveIntensity: .55 });
+{
+  const top = new THREE.Mesh(new THREE.BoxGeometry(11, .3, 3.4), deskMat); top.position.set(0, 2.2, -2.6); desk.add(top);
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(11, .06, 1.2), new THREE.MeshStandardMaterial({ color: 0xff4d6d, emissive: 0xdc143c, emissiveIntensity: .6 }));
+  strip.position.set(2.5, 2.38, -1.6); desk.add(strip);
+  for (const x of [-5, 5]) for (const z of [-1.2, -4]) {
+    const l = new THREE.Mesh(new THREE.BoxGeometry(.4, 2.1, .4), legMat); l.position.set(x, 1.05, z); desk.add(l);
+  }
+}
+const kb = new THREE.Mesh(new THREE.BoxGeometry(1.6, .08, .55), new THREE.MeshStandardMaterial({ color: 0x2a0710, emissive: 0xff3355, emissiveIntensity: .8 }));
+kb.position.set(-.1, 2.4, -1.75); desk.add(kb);
+const redBtnMat = new THREE.MeshStandardMaterial({ color: 0xff3a5a, emissive: 0xff1a3a, emissiveIntensity: .9, roughness: .4 });
+const redBtn = new THREE.Mesh(new THREE.CylinderGeometry(.62, .7, .32, 32), redBtnMat);
+redBtn.position.set(1.6, 2.52, -2.1); desk.add(redBtn);
+const cup = new THREE.Mesh(new THREE.CylinderGeometry(.24, .2, .5, 20), new THREE.MeshStandardMaterial({ color: 0xfff2a0, emissive: 0xffe060, emissiveIntensity: .5 }));
+cup.position.set(3.6, 2.6, -2); desk.add(cup);
+// chair
+{
+  const cm = new THREE.MeshStandardMaterial({ color: 0x0a0204, roughness: .6 });
+  const back = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.2, .3), cm); back.position.set(0, 2.6, 1.25); desk.add(back);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(2.2, .3, 2), cm); seat.position.set(0, 1.45, .4); desk.add(seat);
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(.12, 1.8, .05), new THREE.MeshBasicMaterial({ color: 0xff4d6d, toneMapped: false }));
+  strip.position.set(0, 2.6, 1.42); desk.add(strip);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(.12, .12, 1.3), legMat); post.position.set(0, .7, .4); desk.add(post);
+}
+
+// screens on stands: a canvas each, redrawn from real data
+function makeScreen(w, h, x, y, z, ry, px = 1024) {
+  const T = canvasTex(px, Math.round(px * h / w));
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(w + .2, h + .2, .15), new THREE.MeshStandardMaterial({ color: 0x0a0204, roughness: .4 }));
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: T.t, toneMapped: false }));
+  face.position.z = .08; frame.add(face);
+  frame.position.set(x, y, z); frame.rotation.y = ry; desk.add(frame);
+  const stand = new THREE.Mesh(new THREE.CylinderGeometry(.12, .12, y - h / 2 - 2.3), legMat);
+  stand.position.set(x, 2.3 + (y - h / 2 - 2.3) / 2, z); desk.add(stand);
+  return T;
+}
+const scrScan = makeScreen(5, 3.4, -4.7, 4.6, -3.2, .42);
+const scrChart = makeScreen(6.4, 3.8, 0, 5, -4.2, 0);
+const scrEarn = makeScreen(5, 3.4, 4.9, 4.6, -3.2, -.42);
+
+// --- the robot (built from simple shapes, posed by code) ----------------------------------------
+const robot = (() => {
+  const white = new THREE.MeshStandardMaterial({ color: 0xf1e9ea, roughness: .22, metalness: .35 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x0f1124, roughness: .45, metalness: .2 });
+  const glow = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff2a4a, emissiveIntensity: 2.2 });
+  const tip = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffd6dc, emissiveIntensity: 2 });
+  const root = new THREE.Group(); root.position.set(0, 0, .3); desk.add(root);
+  const add = (parent, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
+  add(root, new THREE.CylinderGeometry(.6, .55, .5, 24), white, 0, 1.85, 0);            // hips
+  const torso = add(root, new THREE.SphereGeometry(.85, 32, 24), white, 0, 2.75, 0); torso.scale.set(1, 1.05, .78);
+  add(root, new THREE.TorusGeometry(.62, .09, 10, 32), dark, 0, 2.15, 0).rotation.x = Math.PI / 2;
+  add(root, new THREE.CylinderGeometry(.24, .3, .35, 16), dark, 0, 3.55, 0);              // neck
+  const head = new THREE.Group(); head.position.set(0, 4.25, 0); root.add(head);
+  add(head, new THREE.SphereGeometry(.88, 40, 30), white, 0, 0, 0);
+  const band = add(head, new THREE.TorusGeometry(.9, .07, 8, 40, Math.PI), dark, 0, 0, 0); band.rotation.y = Math.PI / 2;
+  for (const s of [-1, 1]) {
+    const ear = add(head, new THREE.CylinderGeometry(.38, .38, .3, 28), dark, s * .88, -.05, 0); ear.rotation.z = Math.PI / 2;
+    const ring = add(head, new THREE.TorusGeometry(.26, .06, 8, 28), glow, s * 1.04, -.05, 0); ring.rotation.y = Math.PI / 2;
+  }
+  add(head, new THREE.CylinderGeometry(.035, .035, .8), dark, .25, 1.15, 0).rotation.z = -.2;
+  const antenna = add(head, new THREE.SphereGeometry(.14, 16, 12), tip, .33, 1.55, 0);
+  const arms = [-1, 1].map(s => {
+    const shoulder = new THREE.Group(); shoulder.position.set(s * .95, 3.15, 0); root.add(shoulder);
+    add(shoulder, new THREE.SphereGeometry(.32, 20, 16), white, 0, 0, 0);
+    add(shoulder, new THREE.CylinderGeometry(.2, .18, .95, 16), white, 0, -.55, 0);
+    const elbow = new THREE.Group(); elbow.position.set(0, -1.05, 0); shoulder.add(elbow);
+    add(elbow, new THREE.SphereGeometry(.21, 16, 12), dark, 0, 0, 0);
+    add(elbow, new THREE.CylinderGeometry(.17, .16, .8, 16), white, 0, -.45, 0);
+    add(elbow, new THREE.CylinderGeometry(.19, .19, .12, 16), dark, 0, -.86, 0);
+    const hand = new THREE.Group(); hand.position.set(0, -1, 0); elbow.add(hand);
+    for (let f = 0; f < 4; f++) add(hand, new THREE.BoxGeometry(.06, .26, .07), white, -.12 + f * .08, -.08, .05);
+    return { shoulder, elbow, s };
+  });
+  for (const s of [-1, 1]) { // seated legs: thigh forward, shin down
+    const hip = new THREE.Group(); hip.position.set(s * .35, 1.75, 0); hip.rotation.x = Math.PI / 2; root.add(hip);
+    add(hip, new THREE.CylinderGeometry(.24, .22, 1.2, 16), white, 0, -.6, 0);
+    const knee = new THREE.Group(); knee.position.set(0, -1.25, 0); knee.rotation.x = -Math.PI / 2; hip.add(knee);
+    add(knee, new THREE.SphereGeometry(.24, 16, 12), dark, 0, 0, 0);
+    add(knee, new THREE.CylinderGeometry(.2, .24, 1.2, 16), white, 0, -.6, 0);
+  }
+  return { root, head, arms, tip, glow };
+})();
+
+function poseRobot(t, b) {
+  const now = performance.now();
+  const celebrating = b && S3.celebrate[b.id] > now;
+  const asleep = !b || b.killed || ["stopped", "error", "paused"].includes(b.status);
+  const inTrade = b && b.position;
+  robot.tip.emissive.setHex(!b ? 0x443338 : b.killed || b.status === "error" ? 0xff0022 : inTrade ? 0xffc35a : asleep ? 0x331a20 : 0xffd6dc);
+  robot.glow.emissiveIntensity = asleep ? .4 : 2.2;
+  robot.head.rotation.set(asleep ? .38 : Math.sin(t * .7) * .05, asleep ? 0 : Math.sin(t * .4) * .25, 0);
+  robot.root.position.y = Math.sin(t * 1.6) * .02;
+  for (const a of robot.arms) {
+    if (celebrating) {
+      a.shoulder.rotation.set(2.75 + Math.sin(t * 9 + a.s) * .15, 0, a.s * (.35 + Math.sin(t * 6) * .12));
+      a.elbow.rotation.set(.35, 0, 0);
+    } else if (asleep) {
+      a.shoulder.rotation.set(.75, 0, a.s * .08); a.elbow.rotation.set(.55, 0, 0);
+    } else {
+      const typing = Math.sin(t * (inTrade ? 9 : 15) + (a.s > 0 ? 0 : Math.PI)) * .07;
+      a.shoulder.rotation.set(1.05 + typing, 0, a.s * .12); a.elbow.rotation.set(.62 - typing, 0, 0);
+    }
+  }
+}
+
+// --- desk screens ---------------------------------------------------------------------------------
+function screenBg(g, w, h, accent) {
+  g.fillStyle = "#050103"; g.fillRect(0, 0, w, h);
+  g.strokeStyle = accent; g.lineWidth = 6; g.strokeRect(3, 3, w - 6, h - 6);
+}
+function drawScanner(b) {
+  const { c, g, t } = scrScan, W = c.width, H = c.height;
+  screenBg(g, W, H, "#8a0f26");
+  g.textBaseline = "top"; g.textAlign = "left";
+  g.fillStyle = "#ff3355"; g.font = "800 58px 'Segoe UI', sans-serif"; g.fillText("SIGNAL SCANNER", 34, 26);
+  const sc = b?.scanner;
+  g.fillStyle = "#ffffff"; g.font = "700 34px 'Segoe UI', sans-serif";
+  const sub = !b ? "no bot" : !sc ? (b.status === "stopped" ? "bot stopped" : "warming up: needs more bars")
+    : `${sc.label} ${arrow(sc.direction)} ${sc.direction.toUpperCase()} · ${sc.away} ${sc.unit} away`;
+  g.fillText(fit(g, sub, W - 70), 34, 96);
+  const charge = sc ? sc.charge : 0;
+  g.fillStyle = "#2a0610"; g.fillRect(34, 148, W - 68, 46);
+  g.fillStyle = charge > .66 ? "#3dff9a" : charge > .33 ? "#ffd23d" : "#ff4d6d"; g.fillRect(34, 148, (W - 68) * charge, 46);
+  g.fillStyle = "#050103"; g.font = "800 28px 'Segoe UI', sans-serif";
+  g.fillText(`${Math.round(charge * 100)}% CHARGED`, 46, 156);
+  if (sc && sc.direction === "short" && !sc.short_allowed) {
+    g.fillStyle = "#e0c4ca"; g.font = "600 24px 'Segoe UI', sans-serif"; g.fillText("shorts are off: this side won't trade", 34, 204);
+  }
+  g.fillStyle = "#ffffff"; g.font = "800 32px 'Segoe UI', sans-serif"; g.fillText("THOUGHTS", 34, 246);
+  const evs = (b && S3.events[b.id]) || [];
+  g.font = "600 27px Consolas, 'Cascadia Mono', monospace";
+  evs.slice(0, 11).forEach((e, i) => {
+    const y = 290 + i * 36;
+    g.fillStyle = "#ff6b81"; g.fillText(hhmm(e.ts), 34, y);
+    const col = { entry: "#3dff9a", exit: /[-]\d/.test(e.text.split(":").pop()) ? "#ff7a90" : "#3dff9a", signal: "#ffe27a", rejected: "#a08a90", kill: "#ff4d6d" }[e.kind] || "#f0dde1";
+    g.fillStyle = col; g.fillText(fit(g, e.text, W - 190), 150, y);
+  });
+  if (!evs.length) { g.fillStyle = "#a08a90"; g.fillText("nothing yet: real events show up here", 34, 290); }
+  t.needsUpdate = true;
+}
+function drawChart(b) {
+  const { c, g, t } = scrChart, W = c.width, H = c.height, ch = b && S3.chart[b.id];
+  screenBg(g, W, H, "#dc143c");
+  g.textBaseline = "top"; g.textAlign = "left";
+  const bars = ch?.bars?.slice(-150) || [];
+  const last = bars[bars.length - 1];
+  g.fillStyle = "#ffffff"; g.font = "800 44px 'Segoe UI', sans-serif";
+  g.fillText(`${b?.config.symbol ?? "—"} · ${(b?.config.timeframe ?? "1Min").replace("Min", "-MIN").toUpperCase()}${last ? " · " + hhmm(last[0]) : ""}`, 32, 24);
+  g.textAlign = "right"; g.font = "800 30px 'Segoe UI', sans-serif";
+  g.fillStyle = "#c08bff"; g.fillText("VWAP", W - 170, 32); g.fillStyle = "#ffb03d"; g.fillText("EMA50", W - 34, 32);
+  if (bars.length < 2) {
+    g.textAlign = "center"; g.fillStyle = "#a08a90"; g.font = "600 32px 'Segoe UI', sans-serif";
+    g.fillText(b ? "no bars yet: start the bot with a data feed" : "", W / 2, H / 2); t.needsUpdate = true; return;
+  }
+  const off = ch.bars.length - bars.length;
+  const vw = ch.vwap.slice(off), e50 = ch.ema50.slice(off);
+  let lo = Infinity, hi = -Infinity;
+  bars.forEach((x, i) => { lo = Math.min(lo, x[3], vw[i] ?? lo, e50[i] ?? lo); hi = Math.max(hi, x[2], vw[i] ?? hi, e50[i] ?? hi); });
+  const pad = (hi - lo) * .08 || 1; lo -= pad; hi += pad;
+  const X0 = 30, X1 = W - 150, Y0 = 100, Y1 = H - 30;
+  const X = i => X0 + (X1 - X0) * i / (bars.length - 1), Y = v => Y1 - (Y1 - Y0) * (v - lo) / (hi - lo);
+  const line = (vals, color, w) => {
+    g.strokeStyle = color; g.lineWidth = w; g.beginPath(); let on = false;
+    vals.forEach((v, i) => { if (v == null) { on = false; return; } on ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)); on = true; });
+    g.stroke();
+  };
+  line(e50, "#ffb03d", 4); line(vw, "#c08bff", 4); line(bars.map(x => x[4]), "#ffffff", 4);
+  // trade marks
+  const times = bars.map(x => Date.parse(x[0]));
+  for (const m of ch.markers || []) {
+    const ts = Date.parse(m.ts); if (ts < times[0]) continue;
+    let i = times.findIndex(v => v >= ts); if (i < 0) i = times.length - 1;
+    g.fillStyle = m.kind === "entry" ? "#3dff9a" : /-\d/.test(m.text) ? "#ff4d6d" : "#ffe27a";
+    g.beginPath(); g.arc(X(i), Y(m.price), 10, 0, Math.PI * 2); g.fill();
+  }
+  // last price tag
+  const y = Y(last[4]);
+  g.fillStyle = "#ffffff"; g.fillRect(X1 + 14, y - 22, 120, 44);
+  g.fillStyle = "#050103"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = "800 28px 'Segoe UI', sans-serif";
+  g.fillText(last[4].toFixed(2), X1 + 74, y);
+  t.needsUpdate = true;
+}
+function drawEarned(b) {
+  const { c, g, t } = scrEarn, W = c.width, H = c.height;
+  screenBg(g, W, H, "#8a0f26");
+  const p = b && S3.botPerf[b.id], m = p?.metrics, days = Object.keys(p?.daily || {}).length;
+  g.textBaseline = "top"; g.textAlign = "left";
+  g.fillStyle = "#ffd27a"; g.font = "800 40px 'Segoe UI', sans-serif";
+  g.fillText(`EARNED · ${days} TRADING DAY${days === 1 ? "" : "S"}`, 34, 28);
+  const net = m?.net_pnl ?? 0;
+  g.fillStyle = net > 0 ? "#3dff9a" : net < 0 ? "#ff5d7a" : "#ffffff"; g.font = "800 110px 'Segoe UI', sans-serif";
+  g.fillText(usd(net), 30, 80);
+  g.fillStyle = "#ffffff"; g.font = "700 30px 'Segoe UI', sans-serif";
+  g.fillText(m ? `${m.trades} trades · ${(m.win_rate ?? 0).toFixed(0)}% win rate · paper` : "no trades yet", 34, 206);
+  g.fillStyle = "#e0c4ca"; g.font = "800 26px 'Segoe UI', sans-serif"; g.fillText("LAST TRADES", 34, 262);
+  g.font = "600 27px Consolas, 'Cascadia Mono', monospace";
+  ((b && S3.botTrades[b.id]) || []).slice(0, 7).forEach((tr, i) => {
+    const y = 302 + i * 38;
+    g.textAlign = "left"; g.fillStyle = "#ffffff"; g.fillText(hhmm(tr.exit_ts), 34, y);
+    g.fillStyle = "#f0dde1"; g.fillText(fit(g, `${tr.direction} ${tr.qty} · ${tr.exit_reason}`, W - 360), 150, y);
+    g.textAlign = "right"; g.fillStyle = tr.pnl >= 0 ? "#3dff9a" : "#ff5d7a"; g.fillText(usd(tr.pnl), W - 34, y);
+  });
+  t.needsUpdate = true;
+}
+function drawDesk() {
+  const b = S3.state?.bots.find(x => x.id === S3.selected);
+  drawScanner(b); drawChart(b); drawEarned(b);
+  redBtnMat.emissiveIntensity = b?.killed ? 2.2 : .9;
+}
+
+// --- HTML overlays: clock, chips, day strip, ticker, speed ---------------------------------------
+wrap.insertAdjacentHTML("beforeend", `
+  <div class="c3-top"><div class="c3-clock" id="c3Clock"></div>
+    <div class="c3-row"><button class="c3-back" id="c3Back" hidden>◀ City</button><div class="c3-chips" id="c3Chips"></div></div></div>
+  <div class="c3-speed" id="c3Speed" hidden></div>
+  <div class="c3-bottom"><div class="c3-days" id="c3Days"></div><div class="c3-ticker"><div class="c3-tape" id="c3Tape"></div></div></div>`);
+const $ = id => document.getElementById(id);
+
+function updateOverlays() {
+  const S = S3.state; if (!S) return;
+  const lastBars = S.bots.map(b => b.last_bar?.ts).filter(Boolean).sort();
+  const lb = lastBars[lastBars.length - 1];
+  $("c3Clock").innerHTML = lb ? `<span>MARKET TIME</span> ${esc(dayName(lb))} · ${esc(hhmm(lb))} ET <em>${esc(S.feed?.mode || "")}${S.feed && !S.feed.realtime ? " · not live" : ""}</em>`
+    : `<span>MARKET TIME</span> no bars yet <em>${esc(S.feed ? S.feed.mode : "no data feed")}</em>`;
+  $("c3Chips").innerHTML = S.bots.map(b => {
+    const st = statusLine(b);
+    return `<button class="c3-chip${b.id === S3.selected && view === "desk" ? " on" : ""}" data-id="${esc(b.id)}" style="--c:${st.look.css}"><b>${esc(b.config.name)}</b> ${esc(st.text)}</button>`;
+  }).join("");
+  hint.textContent = S.bots.length ? "" : "No bots yet. Make one on the Setup Card, load market data, then press Start.";
+  // replay speed (only for a replay feed)
+  const sp = $("c3Speed");
+  if (S.feed && !S.feed.realtime && S.feed.speed != null) {
+    sp.hidden = false;
+    const cur = S.feed.speed;
+    const key = String(cur);
+    if (sp.dataset.key !== key) {
+      sp.dataset.key = key;
+      sp.innerHTML = `<span>replay speed</span>` + [60, 300, 1000, 3000].map(v => `<button data-speed="${v}" class="${v === cur ? "on" : ""}">${v}x</button>`).join("")
+        + (cur === 0 || ![60, 300, 1000, 3000].includes(cur) ? `<i>${cur === 0 ? "instant" : cur + "x"}</i>` : "");
+    }
+  } else sp.hidden = true;
+  updateStrip();
+}
+function updateStrip() {
+  const daily = (view === "desk" ? S3.botPerf[S3.selected]?.daily : S3.perf?.daily) || {};
+  const days = Object.keys(daily).sort().slice(-18);
+  const k = JSON.stringify([view, days.map(d => daily[d])]);
+  const el = $("c3Days");
+  if (el.dataset.key !== k) {
+    el.dataset.key = k;
+    el.innerHTML = days.length ? days.map(d => {
+      const v = daily[d];
+      return `<div class="c3-day ${v > 0 ? "pos" : v < 0 ? "neg" : ""}"><small>${esc(dayKey(d).toLocaleDateString([], { weekday: "short", month: "numeric", day: "numeric", timeZone: "UTC" }))}</small><b>${esc(usd(v))}</b></div>`;
+    }).join("") : `<div class="c3-day empty"><small>trading days</small><b>no closed trades yet</b></div>`;
+  }
+  const trades = view === "desk" ? (S3.botTrades[S3.selected] || []) : S3.trades;
+  const tk = trades.map(t => t.id ?? t.exit_ts).join(",");
+  const tape = $("c3Tape");
+  if (tape.dataset.key !== tk) {
+    tape.dataset.key = tk;
+    const names = Object.fromEntries((S3.state?.bots || []).map(b => [b.id, b.config.name]));
+    const items = trades.slice(0, 20).map(t => `<span><b>${esc(names[t.bot] || t.bot)}</b> ${esc(dayName(t.exit_ts))} ${esc(hhmm(t.exit_ts))} ${t.direction === "long" ? "▲" : "▼"} ${esc(t.direction)} ${t.qty} @ ${t.entry_price.toFixed(2)} → ${t.exit_price.toFixed(2)} <i class="${t.pnl >= 0 ? "pos" : "neg"}">${esc(usd(t.pnl))}</i> · ${esc(t.exit_reason)}</span>`).join("");
+    tape.innerHTML = items ? items + items : `<span>No trades yet. Every trade the bots make shows up here.</span>`;
+    tape.style.animationDuration = Math.max(20, trades.length * 6) + "s";
+    tape.classList.toggle("still", !items);
+  }
+}
+
+$("c3Chips").addEventListener("click", e => { const b = e.target.closest(".c3-chip"); if (b) enterDesk(b.dataset.id); });
+$("c3Back").addEventListener("click", () => leaveDesk());
+$("c3Speed").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-speed]"); if (!b) return;
+  try { const S = await window.api("/api/speed", { method: "POST", body: { speed: Number(b.dataset.speed) } }); City.update(S); }
+  catch (err) { hint.textContent = err.message; }
+});
+addEventListener("keydown", e => { if (e.key === "Escape" && view === "desk" && !document.querySelector("dialog[open]")) leaveDesk(); });
+
+// --- views, picking, controls ------------------------------------------------------------------
+let view = "city";
+let cityCtl, deskCtl;
+if (renderer) {
+  cityCtl = new OrbitControls(cityCam, canvas);
+  cityCtl.target.set(0, 10, 0); cityCtl.enableDamping = true; cityCtl.maxPolarAngle = 1.25; cityCtl.minDistance = 30; cityCtl.maxDistance = 330;
+  cityCtl.autoRotate = true; cityCtl.autoRotateSpeed = .35;
+  cityCtl.addEventListener("start", () => { cityCtl.autoRotate = false; clearTimeout(cityCtl._t); });
+  cityCtl.addEventListener("end", () => { cityCtl._t = setTimeout(() => { cityCtl.autoRotate = true; }, 15000); });
+  deskCtl = new OrbitControls(deskCam, canvas);
+  deskCtl.target.set(0, 4, -2.8); deskCtl.enableDamping = true; deskCtl.minDistance = 4; deskCtl.maxDistance = 22;
+  deskCtl.maxPolarAngle = 1.5; deskCtl.minAzimuthAngle = -1.2; deskCtl.maxAzimuthAngle = 1.2; deskCtl.enabled = false;
+}
+function enterDesk(id) {
+  if (!S3.state?.bots.some(b => b.id === id)) return;
+  S3.selected = id; City.selected = id; view = "desk";
+  if (cityCtl) { cityCtl.enabled = false; deskCtl.enabled = true; }
+  $("c3Back").hidden = false;
+  loadDesk(); updateOverlays(); kick();
+}
+function leaveDesk() {
+  view = "city"; $("c3Back").hidden = true;
+  if (cityCtl) { cityCtl.enabled = true; deskCtl.enabled = false; }
+  updateOverlays(); kick();
+}
+
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let down = null;
+canvas.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
+canvas.addEventListener("pointerup", async e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+  const r = canvas.getBoundingClientRect();
+  ptr.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  if (view === "city") {
+    ray.setFromCamera(ptr, cityCam);
+    const hit = ray.intersectObjects(hitTargets)[0];
+    if (hit) enterDesk(hit.object.userData.bot);
+  } else {
+    ray.setFromCamera(ptr, deskCam);
+    if (ray.intersectObject(redBtn)[0]) await pressRedButton();
+  }
+});
+canvas.addEventListener("pointermove", e => {
+  if (!renderer || down) return;
+  const r = canvas.getBoundingClientRect();
+  ptr.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ptr, view === "city" ? cityCam : deskCam);
+  const over = view === "city" ? ray.intersectObjects(hitTargets).length : ray.intersectObject(redBtn).length;
+  canvas.style.cursor = over ? "pointer" : "grab";
+});
+addEventListener("pointerup", () => { setTimeout(() => { down = null; }, 0); });
+
+// the red button on the desk is this bot's own kill switch (a real control, with a confirm)
+async function pressRedButton() {
+  const b = S3.state?.bots.find(x => x.id === S3.selected); if (!b) return;
+  const on = !b.killed;
+  const ok = await window.confirmBox(on
+    ? `Kill ${b.config.name}? New orders stop at once; an open position closes at the next bar's open.`
+    : `Turn ${b.config.name}'s kill switch off? It can trade again (paper) when started.`);
+  if (!ok) return;
+  try { await window.api(`/api/bots/${encodeURIComponent(b.id)}/${on ? "kill" : "unkill"}`, { method: "POST" }); }
+  catch (err) { hint.textContent = err.message; }
+}
+
+// --- data loading -------------------------------------------------------------------------------
+let lastCityLoad = 0, lastDeskLoad = 0;
+async function loadCity() {
+  lastCityLoad = Date.now();
+  try {
+    const [perf, trades] = await Promise.all([getJSON("/api/performance"), getJSON("/api/trades?limit=25")]);
+    S3.perf = perf; S3.trades = trades; updateTowers(); updateOverlays();
+  } catch { /* the next poll tries again */ }
+}
+async function loadDesk() {
+  const id = S3.selected; if (!id) return;
+  lastDeskLoad = Date.now();
+  const q = encodeURIComponent(id);
+  try {
+    const [chart, perf, trades] = await Promise.all([
+      getJSON(`/api/bots/${q}/chart?limit=150`), getJSON(`/api/performance?bot=${q}`), getJSON(`/api/trades?bot=${q}&limit=10`)]);
+    S3.chart[id] = chart; S3.botPerf[id] = perf; S3.botTrades[id] = trades;
+    drawDesk(); updateStrip();
+  } catch { /* the next poll tries again */ }
+}
+async function loadEvents() {
+  try { (await getJSON("/api/events")).slice().reverse().forEach(addEvent); } catch { /* ignore */ }
+}
+function addEvent(e) {
+  if (!e.bot || e.bot === "*") return;
+  const list = (S3.events[e.bot] ||= []);
+  if (list.some(x => x.id === e.id && e.id != null)) return;
+  list.unshift(e); if (list.length > 40) list.length = 40;
+}
+
+// --- render loop: runs only while the City tab is on screen -------------------------------------
+const clock = new THREE.Clock();
+let raf = 0, size = [0, 0];
+function visible() { return wrap.offsetWidth > 50 && wrap.offsetHeight > 50 && !document.hidden; }
+function resize() {
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  if (w === size[0] && h === size[1]) return;
+  size = [w, h];
+  renderer.setSize(w, h, false); composer.setSize(w, h);
+  for (const cam of [cityCam, deskCam]) { cam.aspect = w / h; cam.updateProjectionMatrix(); }
+}
+function frame() {
+  raf = 0;
+  if (!renderer || !visible()) return;
+  resize();
+  const t = clock.getElapsedTime();
+  if (view === "city") {
+    cityCtl.update();
+    for (const tw of towers.values()) { tw.halo.rotation.z = t * .8; tw.halo.position.y = tw.top + 1 + Math.sin(t * 2) * .4; tw.beam.material.opacity = .22 + Math.sin(t * 3) * .08; }
+    plaza.rotation.z = t * .1;
+    surf.material.opacity = .14 + Math.sin(t * .9) * .1; surf.scale.setScalar(1 + Math.sin(t * .9) * .012);
+    if (vault.userData.blocked) vaultGlow.emissiveIntensity = 1.2 + Math.sin(t * 6) * .6; else vaultGlow.emissiveIntensity = 1.6;
+    renderPass.scene = city; renderPass.camera = cityCam;
+  } else {
+    deskCtl.update();
+    poseRobot(t, S3.state?.bots.find(x => x.id === S3.selected));
+    renderPass.scene = desk; renderPass.camera = deskCam;
+  }
+  composer.render();
+  raf = requestAnimationFrame(frame);
+}
+function kick() { if (!raf && renderer) raf = requestAnimationFrame(frame); }
+document.addEventListener("visibilitychange", kick);
+
+if (renderer) {
+  composer = new EffectComposer(renderer);
+  renderPass = new RenderPass(city, cityCam); composer.addPass(renderPass);
+  bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .6, .5, .66); composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+  new ResizeObserver(kick).observe(wrap);
+}
+
+// --- public API used by app.js --------------------------------------------------------------------
+const City = {
+  selected: null,
+  update(S) {
+    S3.state = S;
+    if (S3.selected && !S.bots.some(b => b.id === S3.selected)) { S3.selected = null; if (view === "desk") leaveDesk(); }
+    updateTowers(); updateOverlays();
+    if (Date.now() - lastCityLoad > 4000) loadCity();
+    if (view === "desk") { drawDesk(); if (Date.now() - lastDeskLoad > 2000) loadDesk(); }
+    kick();
+  },
+  event(e) {
+    addEvent(e);
+    if (e.kind === "exit" && e.bot) {
+      const m = /([+-]?\d+(?:\.\d+)?)\s*$/.exec(e.text || "");
+      if (m && Number(m[1]) > 0) S3.celebrate[e.bot] = performance.now() + 5000;
+    }
+    if (view === "desk" && e.bot === S3.selected) drawScanner(S3.state?.bots.find(x => x.id === S3.selected));
+  },
+  redraw() { kick(); },
+  onSelect(cb) { S3.onSelect = cb; },
+  open(id) { enterDesk(id); },
+};
+window.City = City;
+loadEvents();
+drawDesk();

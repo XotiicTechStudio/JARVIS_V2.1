@@ -21,7 +21,7 @@ from worlds.trading.broker import PaperBroker
 from worlds.trading.clock import minutes_to_close, session_date
 from worlds.trading.models import Position, Side, Trade
 from worlds.trading.risk import Account, OrderRequest, RiskManager
-from worlds.trading.strategies import Context, Signal, StrategyConfig, evaluate
+from worlds.trading.strategies import Context, Signal, StrategyConfig, evaluate, proximity
 
 Mode = Literal["backtest", "paper"]
 
@@ -136,6 +136,7 @@ class BotEngine:
         self.cooldown_until = -(10**9)
         self.n = 0  # bars seen (cooldown counts bars)
         self.last_signal: Event | None = None
+        self.scanner: dict[str, Any] | None = None  # how close the next signal is (screen only)
         self.trades: list[Trade] = []
 
     @property
@@ -194,6 +195,11 @@ class BotEngine:
         d = session_date(bar.ts)
         self.book.new_day_if_needed(d)
         self.book.marks[self.symbol] = bar.open
+        if self.mode != "backtest":
+            try:
+                self.scanner = proximity(ctx, i, self.cfg)
+            except Exception:  # noqa: BLE001 - a display helper must never stop trading
+                self.scanner = None
 
         # 0. a stop / kill asked us to get flat: at this bar's open
         if self.flatten_requested and self.position is not None:

@@ -262,3 +262,23 @@ async def test_settings_locked_while_running(tmp_path: Path):
     await sup.shutdown()
     sup.update_bot("qqq", {"profile": "high"})
     assert sup.bot_state("qqq")["profile"]["name"] == "high"
+
+
+def test_signal_scanner_measures_real_distance_to_the_trigger():
+    from worlds.trading.strategies import RULES, Context, StrategyConfig, proximity
+
+    bars = synth(2, seed=5)
+    c = Context(bars)
+    assert proximity(c, 0, StrategyConfig()) is None  # nothing to measure on the first bar
+    for kind in RULES:
+        seen = [proximity(c, i, StrategyConfig(kind=kind)) for i in range(60, len(bars), 37)]
+        got = [p for p in seen if p is not None]
+        assert got, kind
+        for p in got:
+            assert 0 <= p["charge"] <= 1 and p["away"] >= 0 and p["direction"] in ("long", "short")
+    # EMA50 cross: the reading is the real gap between close and EMA50, in ATRs
+    i = 200
+    p = proximity(c, i, StrategyConfig(kind="ema50_cross"))
+    assert p is not None
+    assert p["away"] == round(abs(c.closes[i] - c.ema50[i]) / c.atr[i], 2)
+    assert p["direction"] == ("short" if c.closes[i] > c.ema50[i] else "long")

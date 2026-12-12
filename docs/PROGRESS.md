@@ -532,3 +532,19 @@
 - Searches, plans, lists: after he answers, the answer and the real links from his web results are posted in the call chat with the asker @mentioned (only that user can be pinged).
 - New tools for the user only: say_in_call ("tell Bob in the call ...") and talk_to_ai_friend ("talk to Mochi"), which starts the friend chat in the saved channel. Mochi's channel 1404350183369867405 saved in the user's settings (the user gave it). The Settings screen doesn't show the channel yet.
 - 4 tests (tests/test_discord_live.py). Not tried in a real Discord call yet.
+
+## 2026-12-11 (later): 3D trading city, island, crimson theme
+- The City tab is now 3D (three.js r170, MIT, vendored unmodified in `src/worlds/web/vendor/three`):
+  an island with cliffs, beach and a sea, one lit skyscraper per bot around the Vault dome (dome
+  pulses red on kill/halt), halo when a bot works, a light beam while it holds a trade or after
+  its daily goal (profit brake) is hit, signs with real status and earnings.
+- Click a tower (or a chip) to sit at that bot's desk: a robot that types while watching, throws
+  its arms up after a winning exit and sleeps when stopped; screens for the SIGNAL SCANNER (new
+  `strategies.proximity`: how many ATRs to the next trigger, charge bar) + thoughts, a live 1-min
+  chart with VWAP/EMA50 and trade dots, and EARNED with the last trades. The red desk button is
+  that bot's kill switch (asks first).
+- Bottom: trading-day strip (P/L per New York trading day), ticker tape of real trades, replay
+  speed buttons (new `POST /api/speed`, replay feeds only).
+- Whole dashboard re-coloured crimson red and black.
+- Tests: 60 worlds/trading tests pass (new: scanner distances, speed endpoint, vendored static
+  files); ruff + mypy clean; checked in the browser on a synthetic replay.

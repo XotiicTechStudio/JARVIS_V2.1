@@ -34,6 +34,7 @@ from worlds.store import data_dir
 from worlds.supervisor import Supervisor
 from worlds.trading import indicators as ind
 from worlds.trading.backtest import run as run_backtest
+from worlds.trading.clock import session_date
 from worlds.trading.metrics import summarize
 from worlds.trading.models import Trade, load_csv
 from worlds.trading.risk import PROFILES
@@ -41,6 +42,11 @@ from worlds.trading.strategies import RULES
 
 COOKIE = "worlds_session"
 STATIC = Path(__file__).parent / "web"
+STATIC_TYPES = {
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".html": "text/html; charset=utf-8",
+}
 Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 
 
@@ -181,10 +187,15 @@ class WorldsServer:
 
     async def static(self, request: web.Request) -> web.StreamResponse:
         name = request.match_info["name"]
-        path = (STATIC / name).resolve()
-        if path.parent != STATIC.resolve() or not path.is_file():
+        root = STATIC.resolve()
+        path = (root / name).resolve()
+        if not path.is_relative_to(root) or not path.is_file():
             raise web.HTTPNotFound()
-        return web.FileResponse(path, headers={"Cache-Control": "no-store"})
+        headers = {"Cache-Control": "no-store"}
+        kind = STATIC_TYPES.get(path.suffix.lower())
+        if kind:  # Windows can map .js to text/plain, which browsers refuse for modules
+            headers["Content-Type"] = kind
+        return web.FileResponse(path, headers=headers)
 
     # --- read -------------------------------------------------------------------------------
     async def health(self, request: web.Request) -> web.Response:
@@ -252,7 +263,7 @@ class WorldsServer:
         for t in trades:
             eq += t.pnl
             curve.append((t.exit_ts, round(eq, 2)))
-            d = t.exit_ts.date().isoformat()
+            d = session_date(t.exit_ts).isoformat()  # the trading day in New York
             daily[d] = round(daily.get(d, 0.0) + t.pnl, 2)
         m = summarize(trades, curve)
         by_bot: dict[str, float] = {}
@@ -349,6 +360,21 @@ class WorldsServer:
         if isinstance(amount, bool) or not isinstance(amount, (int, float)):
             raise BadRequest("start_cash must be a number")
         self.sup.set_start_cash(float(amount))
+        return web.json_response(self.sup.state())
+
+    async def speed(self, request: web.Request) -> web.Response:
+        """Change how fast the replay plays (market seconds per real second), while it runs."""
+        d = await self._body(request)
+        speed = d.get("speed")
+        if isinstance(speed, bool) or not isinstance(speed, (int, float)):
+            raise BadRequest("speed must be 1-100000")
+        if not 1 <= speed <= 100_000:
+            raise BadRequest("speed must be 1-100000")
+        feed = self.sup.feed
+        if not isinstance(feed, ReplayFeed):
+            raise BadRequest("only a replay feed has a speed")
+        feed.speed = float(speed)
+        self.sup.note("*", "info", f"replay speed set to {speed:g}x")
         return web.json_response(self.sup.state())
 
     async def feed(self, request: web.Request) -> web.Response:
@@ -510,7 +536,7 @@ class WorldsServer:
         g, p = app.router.add_get, app.router.add_post
         g("/open", self.open_page)
         g("/", self.index)
-        g("/static/{name}", self.static)
+        g("/static/{name:.+}", self.static)
         g("/api/health", self.health)
         g("/api/state", self.state)
         g("/api/profiles", self.profiles)
@@ -528,6 +554,7 @@ class WorldsServer:
         p("/api/resume", self.resume)
         p("/api/account", self.account)
         p("/api/feed", self.feed)
+        p("/api/speed", self.speed)
         p("/api/backtest", self.backtest)
         g("/api/agents", self.agent_list)
         g("/api/agents/templates", self.agent_templates)

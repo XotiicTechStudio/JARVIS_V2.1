@@ -397,6 +397,7 @@ class Supervisor:
             "last_signal": eng.last_signal.as_dict()
             if eng is not None and eng.last_signal
             else None,
+            "scanner": eng.scanner if eng is not None else None,
             "last_bar": None
             if r.last_bar is None
             else {"ts": r.last_bar.ts.isoformat(), "close": r.last_bar.close},
@@ -418,6 +419,7 @@ class Supervisor:
                 "source": i.source,
                 "timezone": i.timezone,
                 "symbols": self.feed.symbols(),
+                "speed": getattr(self.feed, "speed", None),
             }
         return {
             "mode": "paper",
