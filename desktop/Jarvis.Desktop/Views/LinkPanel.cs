@@ -19,6 +19,7 @@ public sealed class LinkPanel : StackPanel
     private readonly TextBox _pcode = Ui.Input("Code shown on the other PC", 20);
     private readonly TextBlock _note = Ui.Text("", "Small", 11.5, "Muted", wrap: true);
     private readonly StackPanel _peers = new() { Margin = new Thickness(0, 8, 0, 0) };
+    private readonly TextBlock _face = Ui.Text("", "Small", 12, "Muted", wrap: true);
 
     public LinkPanel()
     {
@@ -49,7 +50,46 @@ public sealed class LinkPanel : StackPanel
             "Small", 11.5, "Muted", wrap: true);
         help.Margin = new Thickness(0, 8, 0, 0);
         Children.Add(help);
-        Loaded += async (_, _) => await Load();
+
+        // His face (the picture hologram) is personal art: it is never in the installer, so a new
+        // PC shows the wireframe face until the picture is copied over (from a linked PC or a file).
+        var faceTitle = Ui.Text("His face", "PanelTitle", 14);
+        faceTitle.Margin = new Thickness(0, 14, 0, 2);
+        Children.Add(faceTitle);
+        Children.Add(_face);
+        var pick = Ui.Button("Load face from a file…", click: async (_, _) => await PickFace(),
+            tip: "Pick face.png (face.json must be next to it). On your main PC they are in D:\\JARVIS Files\\App\\data\\avatar");
+        pick.Margin = new Thickness(0, 6, 0, 0);
+        pick.HorizontalAlignment = HorizontalAlignment.Left;
+        Children.Add(pick);
+        Loaded += async (_, _) => { await Load(); await LoadFaceState(); };
+    }
+
+    private async Task LoadFaceState()
+    {
+        try
+        {
+            var a = await App.Engine.Call("avatar.info");
+            _face.Text = a?["available"]?.GetValue<bool>() == true
+                ? "This PC has his picture face."
+                : "This PC has no picture face yet, so he shows the wireframe face. Copy it from a linked PC (Copy face, below " +
+                  "each linked PC) or load face.png + face.json from your main PC's D:\\JARVIS Files\\App\\data\\avatar folder.";
+        }
+        catch (EngineException ex) { _face.Text = ex.Message; }
+    }
+
+    private async Task PickFace()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Pick face.png (face.json must be next to it)", Filter = "face.png|face.png" };
+        if (dlg.ShowDialog() != true) return;
+        await Face("avatar.import", new JsonObject { ["path"] = dlg.FileName });
+    }
+
+    private async Task Face(string method, JsonObject body)
+    {
+        try { await App.Engine.Call(method, body); _note.Text = "Face loaded. The hologram uses it now."; }
+        catch (EngineException ex) { _note.Text = ex.Message; }
+        await LoadFaceState();
     }
 
     private async Task Do(string method, JsonObject? body = null)
@@ -105,6 +145,11 @@ public sealed class LinkPanel : StackPanel
             });
             DockPanel.SetDock(unlink, Dock.Right);
             row.Children.Add(unlink);
+            var copy = Ui.Button("Copy face", click: async (_, _) => await Face("link.get_face", new JsonObject { ["id"] = id }),
+                tip: $"Copies his picture face from {name} to this PC");
+            copy.Margin = new Thickness(0, 0, 6, 0);
+            DockPanel.SetDock(copy, Dock.Right);
+            row.Children.Add(copy);
             row.Children.Add(Ui.Text($"{name} ({peer["os"]})", "Body", 13.5));
             _peers.Children.Add(row);
         }

@@ -638,6 +638,7 @@ public sealed class DockWindow : Window
         switch (name)
         {
             case "ready":
+            case "avatar.changed": // a face was loaded from a file or copied from a linked PC
                 _ = LoadFace();
                 break;
             case "voice.state":
