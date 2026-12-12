@@ -466,3 +466,32 @@
 - New standalone package `src/worlds` (no imports from jarvis). `worlds/trading`: indicators, 8
   strategies with filters, risk manager (explicit Low/Medium/High numbers, brakes, kill switches),
   paper broker, backtester, walk-forward, metrics. `tests/test_trading.py`: 32 passed. Paper only.
+
+## 2026-12-11: Send JARVIS between linked PCs (Windows ↔ Windows, Windows ↔ Mac)
+- Engine: `link.send_jarvis {id, conversation_id?}` and `link.recall`; link calls `jump` (he
+  arrives here, maybe with a chat) and `recall` (he leaves here). The PC he leaves stops listening
+  for "Jarvis" until he comes back (not saved as the user's mute; a restart brings him home).
+  Events `presence.left` / `presence.arrived`; `link.status` has `away`.
+- Windows: dock beam-out (powers up, folds into a line of light, vertical beam, hides) and
+  beam-in (unfolds out of the beam, face rebuilds itself). Dock menu "Send JARVIS to another PC",
+  tray "Call JARVIS back to this PC", Settings > Linked PCs "Send JARVIS" per PC and "Call him
+  back here". Snapshots `dock-transfer-beam`, `dock-transfer-unfold` checked.
+- Mac: same effect on a see-through stand-in window (qtapp/transfer.py), same buttons and tray item.
+- Same hologram everywhere: a PC without the face picture copies it from a linked PC at startup,
+  after pairing, and when he jumps over.
+- Tests: engine (send/recall/jump/face copy), Qt (Mac beam frames, hide/show). Not yet tried on
+  two real PCs.
+
+## 2026-12-11 (later): Stock Market World service and dashboard
+- `python -m worlds` starts the Worlds server on 127.0.0.1:8765 and opens the dashboard (token in
+  `D:\JARVIS Files\Worlds\api_token`, or $WORLDS_TOKEN). Paper trading only; there is no live broker code.
+- New: `worlds/bots.py` (validated configs, QQQ / QQQ OG / QQQ TREND templates, watch-only by default),
+  `feed.py` (CSV replay, 5-min resampling), `supervisor.py` (task per bot, kill switches, stale halt),
+  `server.py` (API, SSE), `web/` (City, Dashboard, Setup Card, Strategies, Charts, Trades,
+  Performance, Backtest, Market Data).
+- Use it: Market Data tab → load a CSV of real 1-minute bars (ts,open,high,low,close,volume) →
+  Setup Card → create a bot → Dashboard → Start. `python -m worlds --replay QQQ=D:\data\qqq.csv`.
+- Tests: tests/test_worlds.py (17) + tests/test_worlds_server.py (5) + tests/test_trading.py (32) +
+  bot-config cases = 59 passed. Checked in the browser on a synthetic replay (city, cards, chart,
+  trades, performance, kill switch, backtest); fixed a city crash when its tab was hidden and showed
+  market times in New York time.

@@ -65,14 +65,14 @@ session say so.
 | Indicators (EMA, VWAP, RSI, ATR, volume, trend, chop) | COMPLETE | `src/worlds/trading/indicators.py`. Known values + no-look-ahead tests (recompute on truncated data) |
 | Strategies (EMA50 cross, VWAP cross, EMA9/21, trend continuation, mean reversion, momentum, breakout, ORB) | PARTIAL | `strategies.py`: 8 distinct rule sets + trend/chop/session filters + Scalp/Trend/Both. Scanner, volatility and portfolio-monitor bots still MISSING |
 | Risk manager (profiles with explicit numbers, brakes, kill switches, stale data, duplicates) | COMPLETE (engine) | `risk.py`: low/medium/high numbers, loss & profit brakes, loss-streak cooldown, global + per-bot kill, halt, stale data, duplicate ids, exposure, no borrowing, shorts off by default. Every rule tested. Not yet wired to a UI |
-| Paper broker (simulated fills, fees, slippage) | COMPLETE (backtest use) | `broker.py`. Live-market paper runner still MISSING |
+| Paper broker + paper runner | COMPLETE (replay) | `broker.py`, `trading/engine.py` (one bar engine for backtests and bots, shared paper `Book`). Runs on recorded data; live-market paper needs a live feed (BLOCKED, below) |
 | Alpaca adapter (paper endpoint) | BLOCKED | Needs the user's Alpaca **paper** keys in `.env`. Live endpoint will not be wired to any control |
-| Market data | BLOCKED (live) / MISSING (CSV import) | CSV import works offline; Alpaca data needs keys |
+| Market data | COMPLETE (CSV replay) / BLOCKED (live) | `feed.py`: CSV replay labelled "paper-replay · not live" everywhere, 5-min resampling. Live Alpaca data needs paper keys. The user must supply real recorded bars (CSV) to use it today |
 | Backtester (walk-forward, out-of-sample, fees, slippage) | COMPLETE (engine) | `backtest.py`, `metrics.py`: next-bar-open fills, stop-first rule, trailing stop, profit lock, quick target, end-of-day exit, reasons for every event; walk-forward reports only unseen days. CSV import in `models.load_csv` |
-| Bot supervisor (isolated bots, combined exposure) | MISSING | |
-| Trade records + performance metrics | MISSING | Only from real records |
+| Bot supervisor (isolated bots, combined exposure) | COMPLETE | `supervisor.py`: task per bot (a crash marks only that bot "error"), shared account limits, start/stop (flatten at next open)/pause/resume, per-bot + global kill (flatten at next open, survives restart), stale-feed halt until Resume. Tested |
+| Trade records + performance metrics | COMPLETE | `store.py` (own SQLite, D:\JARVIS Files\Worlds), `/api/trades` (+CSV), `/api/performance` (per bot / period, equity curve, daily P/L). Paper cash rebuilt from recorded trades on restart |
 | Discord notifications (after a confirmed fill) | MISSING | Webhook URL in `.env` |
-| Dashboard (bot cards, Setup Card, charts, trades, performance) and trading city view | MISSING | |
+| API server + dashboard + trading city | COMPLETE (first version) | `server.py` (`python -m worlds`, token auth, host check), `web/`: City, Dashboard, Setup Card, Strategies, Charts, Trades, Performance, Backtest, Market Data. Checked in the browser on a synthetic replay (2026-12-11). Win/loss calendar, strategy comparison and drawdown chart still MISSING |
 
 ## Architecture decision (2026-12-11)
 
@@ -100,5 +100,6 @@ session say so.
 ## Log
 
 - 2026-12-11: audit written. Baseline test run started.
+- 2026-12-11 (later): bots, replay feed, supervisor, API server and dashboard (commits ebcfdc0, 42f26ab, 36671b3). 59 worlds/trading tests pass; ruff + mypy clean. Still to do: Alpaca paper + Discord (need keys), scanner/volatility/portfolio bots, options (paper, needs a broker that supports them), JARVIS client, Agent World.
 - 2026-12-11: trading core built (`src/worlds/trading`), tests/test_trading.py 32 passed, ruff + mypy clean.
   No network, no keys, no new packages (US DST rule written by hand instead of installing tzdata).
