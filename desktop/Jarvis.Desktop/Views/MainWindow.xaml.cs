@@ -15,6 +15,7 @@ public partial class MainWindow : Window
         ("home", "Home", ""), ("chat", "Chat", ""), ("approvals", "Approvals", ""),
         ("agents", "Agent HQ", ""), ("tasks", "Tasks", ""),
         ("research", "Research", ""), ("discord", "Discord", ""),
+        ("stocks", "Stock Lab", "\uE9D2"),
         ("automations", "Automations", ""), ("system", "System Monitor", ""),
         ("files", "File Manager", ""), ("memory", "Memory", ""),
         ("activity", "Activity Log", ""), ("settings", "Settings", ""), ("updates", "Updates", ""),

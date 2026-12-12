@@ -555,3 +555,16 @@
 - Discord calls may now use web search (like Discord text), so searches can be posted in the call chat. Still no PC tools for anyone in Discord.
 - Tests: test_engine Discord tests updated + new test for own model and wipe. Full suite before the last 3 test fixes: 421 passed, 2 failed (both fixed; related files 91 passed). Not tried in a real Discord call.
 - Open question for the user: GitHub installs show the wireframe face because face.png is (by the user's rule) not bundled. Bundle it, or keep the rule?
+
+## 2026-12-12: Stock Lab in JARVIS + live market data + test installer
+- Live data: `worlds.feed.LiveYahooFeed` (real 1-minute bars, free, delayed up to ~1 min, only
+  complete regular-session bars). Default for `python -m worlds`. Bots warm up on recent bars
+  without trading them; no stale halt while the market is closed. Still paper trading only.
+- JARVIS: new sidebar page "Stock Lab" (`desktop/.../Views/StocksPage.cs`): starts the Worlds
+  server (`jarvis-engine.exe --worlds` when installed), shows paper equity, today's P/L, bots,
+  data source, a kill switch (asks first) and "Open Stock Market World" (3D city in the browser).
+- Packaging: `worlds` packed into the engine; `build.ps1 -Test` builds a test installer in
+  D:\JARVIS Build\test\release (never the real release folder). Built and checked:
+  JARVIS-Setup-0.3.7-test.exe; the packed engine serves the Worlds API and 3D files.
+- Full suite 428 passed. Not yet tried: installing the test build, and bots trading on live data
+  during market hours.

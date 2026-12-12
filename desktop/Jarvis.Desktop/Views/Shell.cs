@@ -62,7 +62,7 @@ public static class Shell
         "tasks" => FuturePages.Tasks(),
         "research" => FuturePages.Research(),
         "bots" => FuturePages.Bots(),
-        "stocks" => FuturePages.Stocks(),
+        "stocks" => new StocksPage(),
         "automations" => FuturePages.Automations(),
         "files" => FuturePages.Files(),
         _ => new PlaceholderView(key),

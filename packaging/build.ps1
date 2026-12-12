@@ -1,9 +1,12 @@
 # Builds JARVIS-Setup-<version>.exe and SHA256SUMS.txt in D:\JARVIS Build\release.
 # Run from the project folder:  powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 # Only program files go in; data\, logs\, .env and models never do (checked at the end).
+# -Test builds a test installer in D:\JARVIS Build\test (JARVIS-Setup-<version>-test.exe), so a
+# real release in D:\JARVIS Build\release is never overwritten.
+param([switch]$Test)
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
-$out = "D:\JARVIS Build"
+$out = if ($Test) { "D:\JARVIS Build\test" } else { "D:\JARVIS Build" }
 $stage = "$out\stage"
 $version = ([xml](Get-Content "$root\desktop\Jarvis.Desktop\Jarvis.Desktop.csproj")).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -30,11 +33,12 @@ $bad = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Name -in @(".env"
 if ($bad) { throw "user data found in the package: $($bad.FullName -join ', ')" }
 
 Write-Host "4/4 installer (Inno Setup)"
-& $iscc "/DAppVersion=$version" "/DStage=$stage" /Q "$root\packaging\jarvis.iss"
+$name = if ($Test) { "JARVIS-Setup-$version-test" } else { "JARVIS-Setup-$version" }
+& $iscc "/DAppVersion=$version" "/DStage=$stage" "/O$out\release" "/F$name" /Q "$root\packaging\jarvis.iss"
 if ($LASTEXITCODE) { throw "installer build failed" }
-$setup = "$out\release\JARVIS-Setup-$version.exe"
+$setup = "$out\release\$name.exe"
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
-"$hash  JARVIS-Setup-$version.exe" | Set-Content "$out\release\SHA256SUMS.txt" -Encoding ascii
+"$hash  $name.exe" | Set-Content "$out\release\SHA256SUMS.txt" -Encoding ascii
 $size = [math]::Round((Get-Item $setup).Length / 1MB)
 Write-Host "Done: $setup ($size MB)"
 Write-Host "SHA-256: $hash"
