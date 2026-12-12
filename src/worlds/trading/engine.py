@@ -284,11 +284,11 @@ class BotEngine:
             and self.mode == "backtest"
         ):
             return
-        sig = evaluate(ctx, i, self.cfg)
-        if sig is None:
+        new_sig = evaluate(ctx, i, self.cfg)
+        if new_sig is None:
             return
         cid = f"{self.bot}-{bar.ts.strftime('%Y%m%d%H%M')}"
-        what = f"{sig.direction}: {sig.reason}"
+        what = f"{new_sig.direction}: {new_sig.reason}"
         if not self.auto_trade or self.paused:
             self.last_signal = self._emit(
                 close_ts,
@@ -299,12 +299,19 @@ class BotEngine:
             return
         dec = self.risk.approve(
             OrderRequest(
-                self.bot, self.symbol, sig.direction, bar.close, sig.stop, cid, close_ts, close_ts
+                self.bot,
+                self.symbol,
+                new_sig.direction,
+                bar.close,
+                new_sig.stop,
+                cid,
+                close_ts,
+                close_ts,
             ),
             self.book.account_for(self.bot),
         )
         if dec.ok:
-            self.pending = (sig, dec.qty, cid, d)
+            self.pending = (new_sig, dec.qty, cid, d)
             self.last_signal = self._emit(close_ts, "signal", f"{what}; {dec.reason}", bar.close)
         else:
             self.last_signal = self._emit(close_ts, "rejected", f"{what}; {dec.reason}", bar.close)

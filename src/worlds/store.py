@@ -119,7 +119,7 @@ class Store:
     def trades(
         self, bot: str | None = None, since: str | None = None, limit: int = 1000
     ) -> list[dict[str, Any]]:
-        q, args = "SELECT * FROM trades WHERE 1=1", []
+        q, args = "SELECT * FROM trades WHERE 1=1", list[Any]()
         if bot:
             q += " AND bot=?"
             args.append(bot)
@@ -148,7 +148,7 @@ class Store:
     def events(
         self, bot: str | None = None, after: int = 0, limit: int = 200
     ) -> list[dict[str, Any]]:
-        q, args = "SELECT * FROM events WHERE id>?", [after]
+        q, args = "SELECT * FROM events WHERE id>?", list[Any]([after])
         if bot:
             q += " AND bot=?"
             args.append(bot)
