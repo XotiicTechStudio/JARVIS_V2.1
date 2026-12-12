@@ -134,3 +134,52 @@ async def test_music_tools_make_a_beat_and_revise(tmp_path: Path) -> None:
     assert "150 BPM" in await box.tools["music_status"].run({})
     assert "full_v2.mid" in await box.tools["music_save"].run({})
     assert studio.active and len(studio.names()) == 1
+
+
+def test_brief_reading_and_the_team_with_quality_control(tmp_path: Path) -> None:
+    from jarvis.music import team as TM
+
+    b = TM.read_brief("Jarvis, make me a dark melodic trap beat in F minor at 140 BPM, 16 bars")
+    assert (b.genre, b.mood, b.key, b.bpm, b.bars) == ("melodic trap", "dark", "F minor", 140, 16)
+    assert TM.read_brief("chill house groove").key == ""
+    s = Studio(tmp_path)
+    sess = TM.produce(s, "dark melodic trap beat in F minor at 140 BPM")
+    who = [st.who for st in sess.steps]
+    assert who[0] == "Music Director" and who[-1] == "Quality Control"
+    assert {"Music Theory", "Beat Producer", "Composer"} <= set(who)
+    assert sess.steps[-1].ok, sess.steps[-1].did
+    assert set(sess.project.parts) >= {"drums", "bass", "chords", "melody"}
+    p = sess.project
+    (s.folder(p.name) / "MIDI" / p.parts["melody"]).write_bytes(b"broken")
+    assert any("can't be read back" in i for i in TM.quality_check(s, p))  # QC catches it
+    assert "✓ Music Director" in TM.report(sess, "x")
+
+
+def test_music_tools_only_offered_when_talking_about_music() -> None:
+    from jarvis.music.tools import TOPIC
+
+    for s in ("let's make some music", "make the drums hit harder", "master this track",
+              "find me a better 808", "open ableton"):
+        assert TOPIC.search(s), s
+    for s in ("what's the weather", "open discord", "remind me at 5"):
+        assert not TOPIC.search(s), s
+
+
+async def test_chat_offers_music_tools_only_in_music_talk(services) -> None:
+    from jarvis.models.ollama import ChatChunk
+
+    seen: list[set[str]] = []
+
+    async def fake_chat(messages, *, tools=None, **kw):
+        seen.append({t["function"]["name"] for t in tools or []})
+        yield ChatChunk(content="ok", done=True, done_reason="stop")
+
+    services.models.chat = fake_chat
+    cid = await services.chat.new_conversation()
+    async for _ in services.chat.send(cid, "what's the weather like"):
+        pass
+    assert seen[-1] and not any(n.startswith("music_") for n in seen[-1])
+    assert "list_apps" in seen[-1]
+    async for _ in services.chat.send(cid, "let's make a dark trap beat"):
+        pass
+    assert "music_produce" in seen[-1] and "music_make_beat" in seen[-1]

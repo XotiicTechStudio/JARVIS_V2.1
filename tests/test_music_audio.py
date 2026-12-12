@@ -221,3 +221,26 @@ async def test_music_tools_analyze_find_and_daw(tmp_path: Path) -> None:
     assert "Not done" in await box.tools["music_analyze_audio"].run({"file": "nope.wav"})
     assert "DAWs on this PC" in await box.tools["music_daw"].run({"action": "status"})
     assert "Not done" in await box.tools["music_use_sound"].run({"file": str(f)})  # no project
+
+
+def test_mastering_makes_a_new_file_on_target(tmp_path: Path) -> None:
+    from jarvis.music import mastering as MA
+
+    rng = np.random.default_rng(1)
+    t = np.arange(SR * 8) / SR
+    beat = (0.25 * np.sin(2 * np.pi * 55 * t) * (np.sin(2 * np.pi * 2 * t) > 0)
+            + 0.05 * np.sin(2 * np.pi * 440 * t) + 0.02 * rng.standard_normal(t.size))
+    src = wav(tmp_path / "mix.wav", np.stack([beat, beat * 0.9], axis=1))
+    original = src.read_bytes()
+    out, report = MA.master(src, tmp_path / "Exports", "streaming")
+    assert out.exists() and out != src and src.read_bytes() == original
+    after = A.analyze(out)
+    assert after.lufs == pytest.approx(-14, abs=1.0)
+    assert after.true_peak_db <= -0.8 and after.clipped_runs == 0
+    assert "Before:" in report and "After:" in report
+    out2, _ = MA.master(src, tmp_path / "Exports", "club")
+    assert out2.name == "mix_master_v2.wav"             # never overwrites the first one
+    tips = MA.mix_advice(A.analyze(src), "the 808 is overpowering the melody")
+    assert any("sidechain" in t for t in tips)
+    with pytest.raises(ValueError):
+        MA.plan(A.analyze(src), "moon radio")

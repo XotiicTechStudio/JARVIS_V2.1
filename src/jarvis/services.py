@@ -203,6 +203,7 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     from jarvis.music import tools as music_tools
 
     music_tools.install(toolbox, settings.files_dir / "Music")
+    music_gate = (music_tools.PREFIX, music_tools.TOPIC)
     from jarvis.core.memory import install_tools as memory_tools
     from jarvis.core.projects import Projects, summary_text
 
@@ -240,6 +241,7 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     memory_tools(toolbox, memory)
     chat = ChatService(db, models, audit, num_ctx=settings.num_ctx, memory=memory, tools=toolbox,
                        people=people)
+    chat.gates.append(music_gate)
     discord_db = Database(settings.data_dir / "discord.db")
     await asyncio.to_thread(discord_db.migrate)
     discord_chat = ChatService(discord_db, models, audit, num_ctx=settings.num_ctx,

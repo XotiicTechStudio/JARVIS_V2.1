@@ -415,6 +415,9 @@ class ChatService:
         self.memory = memory
         self.num_ctx = num_ctx
         self.model_pref = ""  # a prefs key with this chat's own model (the Discord brain)
+        # tool groups offered only when the talk is about them (keeps the small model's
+        # prompt short): (name prefix, words that switch them on)
+        self.gates: list[tuple[str, re.Pattern[str]]] = []
         # Rough budget: ~3 characters per token, keeping room for the system prompt and reply.
         self.history_chars = max(2000, (num_ctx - 1500) * 3)
         self._learning: set[asyncio.Task[list[str]]] = set()
@@ -653,6 +656,14 @@ class ChatService:
             allowed = self.tools.guest_names() if guest_tools else set()
         if only_tools is not None and not guest_tools and self.tools is not None:
             allowed = only_tools & set(self.tools.tools)  # e.g. Discord: web search only
+        if self.gates and self.tools is not None:
+            recent = " ".join([text] + [str(m.get("content") or "")[:300]
+                                        for m in messages[-6:] if m.get("role") != "system"])
+            names = set(self.tools.tools) if allowed is None else set(allowed)
+            for prefix, words in self.gates:
+                if not words.search(recent):
+                    names = {n for n in names if not n.startswith(prefix)}
+            allowed = names
         schemas = ((self.tools.schemas(allowed) or None)
                    if self.tools and self.tools.tools else None)
         # False must be sent, not left out: qwen3 and other thinking models otherwise

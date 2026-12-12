@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,15 @@ from jarvis.music import theory as T
 from jarvis.music.project import PARTS, MusicError, Studio
 
 log = logging.getLogger(__name__)
+
+PREFIX = "music_"
+# the music tools are offered to the model only when the talk is about music
+TOPIC = re.compile(r"\b(music|beat|beats|song|songs|track|melody|melodies|chords?|"
+                   r"progression|808s?|drums?|hi-?hats?|snare|kick|bass(line)?|bpm|tempo|"
+                   r"key of|minor|major|midi|samples?|sounds?|mix(ing)?|master(ing)?|"
+                   r"ableton|fl studio|daw|reaper|producer|produce|trap|drill|hip-?hop|"
+                   r"r&b|house|techno|lo-?fi|ambient|cinematic|vocals?|loudness|lufs|"
+                   r"verse|chorus|hook|instrumental)\b", re.I)
 
 
 def install(box: Any, music_dir: Path) -> Studio:
@@ -277,6 +287,68 @@ def install(box: Any, music_dir: Path) -> Studio:
             return f"Not done in Ableton: {e}. {D.SETUP_ABLETON}"
         return "Unknown DAW action."
 
+    def mix(a: dict[str, Any]) -> str:
+        from jarvis.music import mastering as MA
+
+        f = user_file(str(a.get("file") or ""))
+        r = AN.analyze(f)
+        tips = MA.mix_advice(r, str(a.get("complaint") or ""))
+        return (r.text() + "\nSuggestions (not applied; tell me which to do in the DAW):\n"
+                + "\n".join(f"- {t}" for t in tips))
+
+    def master(a: dict[str, Any]) -> str:
+        from jarvis.music import mastering as MA
+
+        f = user_file(str(a.get("file") or ""))
+        out_dir = (studio.folder(studio.active) / "Exports") if studio.active else f.parent
+        out, report = MA.master(f, out_dir, str(a.get("target") or "streaming"))
+        if studio.active:
+            p = studio.load()
+            p.exports.append(str(out))
+            studio.save(p, f"mastered {f.name} -> {out.name}")
+        return report
+
+    def produce(a: dict[str, Any]) -> str:
+        from jarvis.music import team as TM
+
+        library.load()
+        finder = ((lambda d: [h[1] for h in library.search(d, 1)]) if library.samples
+                  else None)
+        sender = None
+        if a.get("to_ableton"):
+            def sender() -> str:
+                if not ableton.connected():
+                    raise ConnectionError("Ableton isn't connected (" + ableton.last_error + ")")
+                return daw({"action": "send_project"})
+        sess = TM.produce(studio, str(a.get("brief") or "a beat"), str(a.get("name") or ""),
+                          finder, sender)
+        return TM.report(sess, str(studio.folder(sess.project.name)))
+
+    box.add(Tool("music_produce", "Produce a track with the full music team (director, theory, "
+                 "beat producer, composer, sound designer, DAW operator, quality control): "
+                 "reads genre/mood/key/BPM/bars from the request, writes every part as MIDI, "
+                 "picks sounds from the library, optionally puts it in Ableton, and checks "
+                 "every file. Best tool for 'let's make some music' / 'make me a ... beat'.",
+                 Risk.SAFE, safe(produce),
+                 {"brief": Param("string", "The user's request, in their words", max_len=500),
+                  "name": Param("string", "Project name if given", max_len=60),
+                  "to_ableton": Param("boolean", "Also put it into Ableton Live")},
+                 ("brief",), summary=lambda a: f"Produce: {a.get('brief', '')}"))
+    box.add(Tool("music_mix_analyze", "Check a mix (audio file) and give mixing suggestions "
+                 "tied to the measurements and the user's complaint ('808 too loud', "
+                 "'vocals buried', 'drums need to hit harder').", Risk.SAFE, safe(mix),
+                 {"file": Param("string", "Full path of the mix", max_len=500),
+                  "complaint": Param("string", "What the user doesn't like", max_len=200)},
+                 ("file",), summary=lambda a: f"Mix check {a.get('file')}"))
+    box.add(Tool("music_master_audio", "Master a finished mix into a NEW file (the original is "
+                 "never changed): EQ only where measured problems are, glue compression, "
+                 "loudness for the target and a true-peak limiter, then before/after numbers.",
+                 Risk.SAFE, safe(master),
+                 {"file": Param("string", "Full path of the mix", max_len=500),
+                  "target": Param("string", "Where it's going", enum=(
+                      "streaming", "spotify", "youtube", "apple music", "soundcloud", "club",
+                      "podcast", "demo"))},
+                 ("file",), summary=lambda a: f"Master {a.get('file')}"))
     box.add(Tool("music_analyze_audio", "Analyse an audio file (WAV/AIFF; MP3/FLAC need "
                  "ffmpeg): loudness (LUFS), peaks, clipping, dynamics, stereo/phase, frequency "
                  "balance, silence, tempo and key estimates, and likely mix problems. Use for "
