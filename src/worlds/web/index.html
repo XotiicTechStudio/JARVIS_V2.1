@@ -222,10 +222,14 @@
 </section>
 
 <section id="tab-factory" class="tab">
+  <div class="factory-top">
+      <div class="factory-wrap" id="factoryWrap"><canvas id="factory3d"></canvas><div id="factoryTips" class="ftips"></div>
+        <button id="factoryHome" class="factory-home" hidden>◀ Floor</button>
+        <div class="city-hint">Drag to look around · click a station to walk up to it · Esc goes back</div></div>
+  </div>
   <div class="factory">
     <div class="factory-main">
-      <div class="factory-wrap" id="factoryWrap"><canvas id="factory3d"></canvas>
-        <div class="city-hint">Drag to look around · click a card · blue = agents working, amber = waiting for you, red = stuck</div></div>
+
       <div class="panel"><h3>The floor right now <small>real state only</small></h3><p class="small" id="fMsg"></p><div id="fBoard" class="fboard"></div></div>
     </div>
     <aside class="factory-side">

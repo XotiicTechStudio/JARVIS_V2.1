@@ -211,3 +211,17 @@ dialog::backdrop { background: #000a; }
 .fj { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 4px 0; }
 @media (max-width: 1000px) { .factory { grid-template-columns: 1fr; } }
 .factory-wrap .city-hint { bottom: 8px; left: 12px; right: 12px; text-align: left; font-size: 12px; font-weight: 400; }
+.c3-team { background: #dc143c; color: #fff; border: 1px solid #ff5c7a; border-radius: 9px; padding: 6px 14px; font-weight: 700; box-shadow: var(--glow); pointer-events: auto; }
+.c3-team.on { background: #1c060b; color: #ff8095; }
+.factory-wrap { height: 72vh; min-height: 520px; }
+.ftips { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.ftip { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; min-width: 190px; max-width: 250px;
+  background: rgba(14, 16, 22, .92); border: 1px solid #2c313b; border-radius: 10px; padding: 8px 11px; font-size: 12.5px; box-shadow: 0 6px 20px #0008; }
+.ftip .ft-a { color: #cfd6e2; } .ftip .ft-b { font-size: 16px; font-weight: 700; margin: 2px 0; color: #fff; }
+.ftip.s-working .ft-a { color: #7fd3ff; } .ftip.s-needs_you .ft-a { color: #ffc56b; } .ftip.s-stuck .ft-a { color: #ff8fa3; }
+.ft-bar { height: 4px; background: #2c313b; border-radius: 4px; margin: 5px 0; } .ft-bar i { display: block; height: 100%; background: #4fc3ff; border-radius: 4px; }
+.factory-home { position: absolute; top: 12px; left: 12px; z-index: 2; }
+.factory-top { padding: 14px 18px 0; }
+.c3-payroll { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 460px; max-height: 70%; overflow: auto; background: rgba(12, 2, 6, .94); border: 1px solid #ff2a4f; border-radius: 14px; padding: 12px 16px; box-shadow: var(--glow); z-index: 5; }
+.c3-pay-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; color: #ffd27a; }
+.c3-pay-head button { margin-left: auto; padding: 2px 10px; }
