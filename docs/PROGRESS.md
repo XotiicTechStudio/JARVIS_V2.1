@@ -593,3 +593,7 @@
 - team.py + music_produce: Director (reads genre/mood/key/BPM/bars from the words), Theory, Beat Producer, Composer, Sound Designer (library), DAW Operator (Ableton if connected), Quality Control (re-reads every MIDI: valid, tempo, in key, ranges). QC failures are shown.
 - Music tools are offered to the model only when the talk is about music (ChatService.gates), so everyday chat keeps a short prompt (all tools ~5200 tokens, music ~2000).
 - Not done from the prompt: the Music workspace UI (code first, UI later), plugin (VST) discovery/control, applying mix moves inside a DAW, online music research notes (web_search/read_webpage already work; a saved music-knowledge store is next). No DAW on this PC: Ableton control only tested against a fake AbletonOSC.
+
+## 2026-12-12: GitHub research -> everyday tools
+- research/RESEARCH.md section 8 (Leon MIT, isair/jarvis ideas only, Zyron MIT, bertrandmbanwi MIT...).
+- tools/everyday.py: weather, find_files, read_file, read_clipboard, calculate (+ unit conversion). tests/test_everyday.py 4 pass (weather tested with a mock server, not the live service).

@@ -134,3 +134,13 @@ Unauthenticated GitHub search API. All star counts and licences are from the API
   - `Xeakaes/NexaDesk` (MIT) supports several providers.
   - No project found builds a permission-checked tool registry like ours.
 - No ready-made "JARVIS persona" prompt repos were found, so we write our own persona (M4.2).
+
+## 8. JARVIS tools: what other assistants have (GitHub API, 2026-12-12)
+Licences and stars from the GitHub API today. Ideas only; no code copied.
+- `leon-ai/leon` (17.8k★, MIT): native skills for controlled actions + SKILL.md agent skills. Idea kept: skills as small, permission-checked units (we already do this as tools).
+- `isair/jarvis` (2.5k★, licence NOASSERTION, so ideas only): built-ins for web search, weather, time, screenshot OCR, file access inside home, opt-in search of text/Markdown folders, MCP tools.
+- `Surajkumar5050/zyron-assistant` (123★, MIT): "find that PDF I opened yesterday", clipboard history, system health, process reaper, Telegram remote.
+- `bertrandmbanwi/Jarvis` (48★, MIT): 106-tool registry, MCP both ways (use MCP servers, and offer its tools to other agents), Playwright browser automation.
+- `MohitRawat017/ASSISTANT` (MIT), `hasan-murad1/personal-ai-agent` (MIT): Gmail/Calendar tools, confirmation before risky actions, email only to approved recipients.
+**Gaps JARVIS had, now built (tools/everyday.py):** weather (Open-Meteo, free, no key; only the place name is sent), find_files (own folders, by name/kind/age, read-only), read_file (text/docx; PDF needs pypdf, not installed), read_clipboard, calculate (AST, never eval; unit conversions).
+**Next candidates:** MCP client (use any MCP server's tools; biggest jump in usefulness, needs care with permissions), opt-in document search over chosen folders (we have memory search already), Gmail/Calendar (needs OAuth: user's call), clipboard history.

@@ -200,6 +200,9 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
         return str(await toolbox.tools["web_search"].run({"query": q}))
 
     app_tools.install(toolbox, app_tools.AppKnowledge(settings.data_dir, app_search))
+    from jarvis.tools import everyday
+
+    everyday.install(toolbox)
     from jarvis.music import tools as music_tools
 
     music_tools.install(toolbox, settings.files_dir / "Music")
