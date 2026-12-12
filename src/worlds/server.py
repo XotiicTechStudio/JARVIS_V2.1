@@ -29,6 +29,8 @@ from worlds import bots as botcfg
 from worlds.agents.models import TEMPLATES
 from worlds.agents.store import AgentStore
 from worlds.agents.world import AgentWorld
+from worlds.botlab import TEAM, BotLab
+from worlds.custom import CustomBots
 from worlds.feed import LiveYahooFeed, ReplayFeed
 from worlds.live import AlpacaError
 from worlds.store import data_dir
@@ -104,6 +106,8 @@ class WorldsServer:
         host: str = "127.0.0.1",
         port: int = 0,
         agents: AgentWorld | None = None,
+        custom: CustomBots | None = None,
+        lab: BotLab | None = None,
     ) -> None:
         if host not in ("127.0.0.1", "localhost", "::1"):
             raise ValueError("the Worlds server only runs on this PC (127.0.0.1)")
@@ -112,6 +116,8 @@ class WorldsServer:
             AgentStore(sup.store.db), sup.store.path.parent / "agents", sup.store.get, sup.store.set
         )
         self._runner: web.AppRunner | None = None
+        self.custom = custom or CustomBots(sup.store.path.parent)
+        self.lab = lab or BotLab()
 
     @property
     def origin(self) -> str:
@@ -454,18 +460,19 @@ class WorldsServer:
             raise BadRequest("speed must be 1-100000")
         if any(r.running for r in self.sup.runners.values()):
             raise BadRequest("stop every bot before starting a paper test")
+        team = TEAM if d.get("team", True) else botcfg.TEMPLATES
         if kind == "live":
             self.sup.feed = LiveYahooFeed()
         else:
-            bars = await LiveYahooFeed().warmup("QQQ")
-            if len(bars) < 100:
-                raise BadRequest("couldn't get recent market data (check the internet connection)")
-            days = sorted({b.ts.date() for b in bars})
+            got = await self._recent(sorted({t["symbol"] for t in team.values()}))
+            days = len({b.ts.date() for b in next(iter(got.values()))})
+            n = sum(len(v) for v in got.values())
             self.sup.feed = ReplayFeed.from_bars(
-                {"QQQ": bars}, float(speed), f"QQQ, {len(days)} real trading days, {len(bars)} bars"
+                got, float(speed), f"{', '.join(got)}, {days} real trading days, {n} bars"
             )
+            team = {k: t for k, t in team.items() if t["symbol"] in got}
         started = []
-        for key, tpl in botcfg.TEMPLATES.items():
+        for key, tpl in team.items():
             cfg = {**tpl, "id": key, "auto_trade": True, "broker_orders": False}
             if key in self.sup.runners:
                 self.sup.update_bot(key, {"auto_trade": True, "broker_orders": False})
@@ -480,6 +487,74 @@ class WorldsServer:
             "*", "info", f"PAPER TEST started on the {what}: {', '.join(started)} (simulated money)"
         )
         return web.json_response({**self.sup.state(), "started": started})
+
+    # --- Bot Lab: the team, your own bots, the AI bot writer ----------------------------------
+    async def _recent(self, symbols: list[str]) -> dict[str, list[Any]]:
+        out = {}
+        for sym in symbols:
+            bars = await LiveYahooFeed().warmup(sym)
+            if len(bars) >= 100:
+                out[sym] = bars
+        if not out:
+            raise BadRequest("couldn't get recent market data (check the internet connection)")
+        return out
+
+    async def lab_info(self, request: web.Request) -> web.Response:
+        return web.json_response(
+            {**self.custom.describe(), "team": TEAM, "existing": sorted(self.sup.runners)}
+        )
+
+    async def lab_write(self, request: web.Request) -> web.Response:
+        try:
+            return web.json_response(
+                await self.lab.write(str((await self._body(request)).get("description", "")))
+            )
+        except ValueError as e:
+            raise BadRequest(str(e)) from e
+
+    async def lab_test(self, request: web.Request) -> web.Response:
+        d = await self._body(request)
+        code, sym = d.get("code"), str(d.get("symbol", "QQQ")).upper()
+        if not isinstance(code, str) or not botcfg.SYMBOL.fullmatch(sym):
+            raise BadRequest("send code and a symbol")
+        bars = (await self._recent([sym]))[sym]
+        try:
+            res = await self.lab.test_code(code, bars, sym)
+        except ValueError as e:
+            raise BadRequest(str(e)) from e
+        return web.json_response({**res, "bars": len(bars), "symbol": sym})
+
+    async def lab_save(self, request: web.Request) -> web.Response:
+        d = await self._body(request)
+        name, code = d.get("name"), d.get("code")
+        if not isinstance(name, str) or not isinstance(code, str):
+            raise BadRequest("send name and code")
+        bot = self.custom.save(name, code)
+        self.sup.note("*", "info", f"custom bot saved: {bot.title} (strategy custom:{bot.name})")
+        return web.json_response(self.custom.describe())
+
+    async def lab_reload(self, request: web.Request) -> web.Response:
+        self.custom.load()
+        return web.json_response(self.custom.describe())
+
+    async def lab_code(self, request: web.Request) -> web.Response:
+        return web.json_response({"code": self.custom.code(request.match_info["name"])})
+
+    async def lab_team(self, request: web.Request) -> web.Response:
+        """Add every team bot that isn't there yet, watch-only (automatic trading off)."""
+        added = []
+        for key, t in TEAM.items():
+            if key not in self.sup.runners:
+                self.sup.create_bot({**t, "id": key, "auto_trade": False, "profile": "low"})
+                added.append(key)
+        return web.json_response({"added": added, **self.sup.state()})
+
+    async def lab_tryout(self, request: web.Request) -> web.Response:
+        syms = sorted({t["symbol"] for t in TEAM.values()})
+        bars = await self._recent(syms)
+        rows = await self.lab.tryout(bars, list(self.custom.bots))
+        days = len({b.ts.date() for b in next(iter(bars.values()))})
+        return web.json_response({"rows": rows, "days": days})
 
     async def speed(self, request: web.Request) -> web.Response:
         """Change how fast the replay plays (market seconds per real second), while it runs."""
@@ -682,6 +757,14 @@ class WorldsServer:
         p("/api/feed", self.feed)
         p("/api/speed", self.speed)
         p("/api/papertest", self.papertest)
+        g("/api/lab", self.lab_info)
+        g("/api/lab/code/{name}", self.lab_code)
+        p("/api/lab/write", self.lab_write)
+        p("/api/lab/test", self.lab_test)
+        p("/api/lab/save", self.lab_save)
+        p("/api/lab/team", self.lab_team)
+        p("/api/lab/tryout", self.lab_tryout)
+        p("/api/lab/reload", self.lab_reload)
         g("/api/broker", self.broker_status)
         g("/api/broker/account", self.broker_account)
         g("/api/broker/trades", self.broker_trades)

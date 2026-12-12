@@ -183,3 +183,6 @@ dialog::backdrop { background: #000a; }
 .modes button.danger { background: #1c060b; color: var(--text); border-color: #ff2a4f55; }
 .modes button.danger.on { background: #5a0818; border-color: #ff2a4f; }
 #tab-broker button:disabled { opacity: .45; cursor: not-allowed; }
+#tab-lab textarea { width: 100%; background: #0b0205; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font: 13px/1.45 Consolas, "Cascadia Mono", monospace; margin: 8px 0; resize: vertical; }
+#labOut { white-space: pre-wrap; background: #0b020599; border-radius: 10px; padding: 8px; min-height: 1em; }
+#labList .bot { border-bottom: 1px solid var(--line); padding: 6px 0; }

@@ -45,6 +45,7 @@ $("tabs").addEventListener("click", e => {
   if (tab === "charts") loadChart();
   if (tab === "city") City.redraw();
   if (tab === "broker" && window.Broker) Broker.load();
+  if (tab === "lab" && window.Lab) Lab.load();
 });
 function go(name) { document.querySelector(`#tabs button[data-tab="${name}"]`).click(); }
 
@@ -188,6 +189,12 @@ const NUMS = [["stop_atr", "Stop (ATR)", .25], ["target_r", "Quick target (R)", 
   ["max_hold_bars", "Max bars held", 1], ["cooldown_bars", "Cooldown bars", 1]];
 const DEFAULTS = { stop_atr: 1.5, target_r: 1.5, trail_atr: 2, profit_lock_r: 1, profit_lock_keep_r: .25, chop_max: 61.8, max_hold_bars: 120, cooldown_bars: 5 };
 
+window.reloadStrategies = async () => {
+  STRATS = await api("/api/strategies");
+  const cur = $("sKind").value;
+  $("sKind").innerHTML = Object.keys(STRATS.rules).map(k => `<option value="${k}">${k.replace(/_/g, " ")}</option>`).join("");
+  if (STRATS.rules[cur]) $("sKind").value = cur;
+};
 function buildSetup() {
   $("sKind").innerHTML = Object.keys(STRATS.rules).map(k => `<option value="${k}">${k.replace(/_/g, " ")}</option>`).join("");
   $("sTpl").innerHTML += Object.entries(STRATS.templates).map(([k, t]) => `<option value="${k}">${esc(t.name)}: ${esc(t.notes)}</option>`).join("");

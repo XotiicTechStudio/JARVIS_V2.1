@@ -167,7 +167,9 @@ async def test_paper_test_replays_recent_days_and_broker_api(tmp_path: Path, mon
             r = await c.post(o + "/api/papertest", json={"kind": "recent", "speed": 100000})
             st = await r.json()
             assert r.status == 200 and st["feed"]["mode"] == "paper-replay"
-            assert set(st["started"]) == {"qqq", "qqq-og", "qqq-trend"}
+            from worlds.botlab import TEAM
+
+            assert set(st["started"]) == set(TEAM)  # the whole team, on QQQ and SPY
             assert all(
                 b["config"]["auto_trade"] and not b["config"]["broker_orders"] for b in st["bots"]
             )

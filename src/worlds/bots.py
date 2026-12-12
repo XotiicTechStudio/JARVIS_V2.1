@@ -35,6 +35,7 @@ PARAM_RANGES: dict[str, tuple[float, float]] = {
     "rsi_high": (50, 95),
     "volume_x": (0.5, 10),
     "range_minutes": (1, 120),
+    "gap_pct": (0.1, 10),
 }
 BOOLS = ("trend_filter", "chop_filter", "session_only", "allow_short")
 SYMBOL = re.compile(r"[A-Z][A-Z.]{0,9}")
@@ -105,7 +106,11 @@ def strategy_from_dict(d: Any) -> StrategyConfig:
     if not isinstance(params, dict):
         raise ValueError("params must be an object")
     clean: dict[str, Any] = {}
+    custom = getattr(getattr(RULES[kind][0], "__self__", None), "params", None)
     for k, v in params.items():
+        if isinstance(custom, dict) and k in custom:  # a custom bot's own PARAMS
+            clean[k] = _num(v, k, -1_000_000, 1_000_000)
+            continue
         if k not in PARAM_RANGES:
             raise ValueError(f"unknown strategy parameter {k!r}")
         clean[k] = _num(v, k, *PARAM_RANGES[k])

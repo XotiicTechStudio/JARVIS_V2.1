@@ -17,6 +17,7 @@ import logging
 import webbrowser
 from pathlib import Path
 
+from worlds.custom import CustomBots
 from worlds.feed import Feed, LiveYahooFeed, ReplayFeed
 from worlds.live import BrokerDesk
 from worlds.server import WorldsServer, load_token
@@ -46,6 +47,8 @@ def main(argv: list[str] | None = None) -> int:
 
     folder = data_dir()
     store = Store(folder / "worlds.db")
+    custom = CustomBots(folder)
+    custom.load()  # your own bots in <data>/bots, before the saved bots that use them load
     feed: Feed | None = None
     if args.replay:
         files = {}
@@ -59,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
         feed = LiveYahooFeed()
     sup = Supervisor(store, feed)
     sup.attach_desk(BrokerDesk(store, folder, sup.note))  # Alpaca orders: off until you set it up
-    server = WorldsServer(sup, load_token(folder), port=args.port)
+    server = WorldsServer(sup, load_token(folder), port=args.port, custom=custom)
 
     async def run() -> None:
         await server.start()

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import Any, Literal
 
 from worlds.trading import indicators as ind
@@ -76,6 +77,59 @@ class Context:
         self.vol_ratio = ind.volume_ratio(bars, 20)
         self.high20 = ind.highest([b.high for b in bars], 20)
         self.low20 = ind.lowest([b.low for b in bars], 20)
+
+    # computed only when a strategy needs them
+    @cached_property
+    def bb(self) -> tuple[ind.Series, ind.Series, ind.Series]:
+        return ind.bollinger(self.closes, 20, 2.0)
+
+    @cached_property
+    def bb_width(self) -> ind.Series:
+        mid, up, lo = self.bb
+        return [
+            None if m is None or u is None or lo_ is None or m == 0 else (u - lo_) / m
+            for m, u, lo_ in zip(mid, up, lo, strict=True)
+        ]
+
+    @cached_property
+    def macd(self) -> tuple[ind.Series, ind.Series]:
+        return ind.macd(self.closes)
+
+    @cached_property
+    def rsi2(self) -> ind.Series:
+        return ind.rsi(self.closes, 2)
+
+    @cached_property
+    def supertrend(self) -> tuple[ind.Series, list[int]]:
+        return ind.supertrend(self.bars, 10, 3.0)
+
+    @cached_property
+    def gap(self) -> ind.Series:
+        return ind.day_open_gap(self.bars)
+
+    @cached_property
+    def day_high(self) -> ind.Series:
+        out: ind.Series = [None] * len(self.bars)
+        hi = None
+        for j, b in enumerate(self.bars):
+            if j == 0 or session_date(b.ts) != session_date(self.bars[j - 1].ts):
+                hi = b.high
+            else:
+                hi = max(hi or b.high, b.high)
+            out[j] = hi
+        return out
+
+    @cached_property
+    def day_low(self) -> ind.Series:
+        out: ind.Series = [None] * len(self.bars)
+        lo = None
+        for j, b in enumerate(self.bars):
+            if j == 0 or session_date(b.ts) != session_date(self.bars[j - 1].ts):
+                lo = b.low
+            else:
+                lo = min(lo or b.low, b.low)
+            out[j] = lo
+        return out
 
 
 def _cross(prev_a: float | None, a: float | None, prev_b: float | None, b: float | None) -> int:
@@ -191,6 +245,93 @@ def _orb(c: Context, i: int, cfg: StrategyConfig) -> tuple[int, str]:
     return 0, ""
 
 
+def _bollinger_bounce(c: Context, i: int, cfg: StrategyConfig) -> tuple[int, str]:
+    _, up, lo = c.bb
+    if None in (up[i - 1], up[i], lo[i - 1], lo[i]):
+        return 0, ""
+    p, x = c.closes[i - 1], c.closes[i]
+    if p < lo[i - 1] and x > lo[i]:  # type: ignore[operator]
+        return 1, "closed back inside the lower Bollinger band (bounce)"
+    if p > up[i - 1] and x < up[i]:  # type: ignore[operator]
+        return -1, "closed back inside the upper Bollinger band (rejection)"
+    return 0, ""
+
+
+def _macd_cross(c: Context, i: int, cfg: StrategyConfig) -> tuple[int, str]:
+    line, sig = c.macd
+    x = _cross(line[i - 1], line[i], sig[i - 1], sig[i])
+    if x > 0:
+        return 1, f"MACD crossed above its signal line ({line[i]:+.3f})"
+    if x < 0:
+        return -1, f"MACD crossed below its signal line ({line[i]:+.3f})"
+    return 0, ""
+
+
+def _rsi2_pullback(c: Context, i: int, cfg: StrategyConfig) -> tuple[int, str]:
+    r, e = c.rsi2[i], c.ema50[i]
+    if r is None or e is None:
+        return 0, ""
+    lo, hi = cfg.p("rsi_low", 10), cfg.p("rsi_high", 90)
+    if c.closes[i] > e and r < lo:
+        return 1, f"RSI(2) {r:.0f}: a sharp dip inside an uptrend"
+    if c.closes[i] < e and r > hi:
+        return -1, f"RSI(2) {r:.0f}: a sharp pop inside a downtrend"
+    return 0, ""
+
+
+def _squeeze_breakout(c: Context, i: int, cfg: StrategyConfig) -> tuple[int, str]:
+    w = c.bb_width
+    look = 60
+    if i < look or w[i - 1] is None:
+        return 0, ""
+    past = [v for v in w[i - look : i] if v is not None]
+    if len(past) < look // 2 or w[i - 1] > min(past) * 1.1:  # type: ignore[operator]
+        return 0, ""  # the bands were not squeezed tight
+    _, up, lo = c.bb
+    vr = c.vol_ratio[i] or 0
+    if up[i] is not None and c.closes[i] > up[i] and vr >= cfg.p("volume_x", 1.2):  # type: ignore[operator]
+        return 1, f"broke out of a Bollinger squeeze, up, on {vr:.1f}x volume"
+    if lo[i] is not None and c.closes[i] < lo[i] and vr >= cfg.p("volume_x", 1.2):  # type: ignore[operator]
+        return -1, f"broke out of a Bollinger squeeze, down, on {vr:.1f}x volume"
+    return 0, ""
+
+
+def _vwap_bounce(c: Context, i: int, cfg: StrategyConfig) -> tuple[int, str]:
+    v, e, s = c.vwap[i], c.ema50[i], c.ema50_slope[i]
+    if None in (v, e, s):
+        return 0, ""
+    b = c.bars[i]
+    if c.closes[i] > e and s > 0 and b.low <= v < b.close:  # type: ignore[operator]
+        return 1, "dipped to VWAP in an uptrend and held"
+    if c.closes[i] < e and s < 0 and b.high >= v > b.close:  # type: ignore[operator]
+        return -1, "rallied to VWAP in a downtrend and was rejected"
+    return 0, ""
+
+
+def _supertrend_flip(c: Context, i: int, cfg: StrategyConfig) -> tuple[int, str]:
+    _, t = c.supertrend
+    if t[i - 1] < 0 < t[i]:
+        return 1, "Supertrend flipped up"
+    if t[i - 1] > 0 > t[i]:
+        return -1, "Supertrend flipped down"
+    return 0, ""
+
+
+def _gap_and_go(c: Context, i: int, cfg: StrategyConfig) -> tuple[int, str]:
+    g, b = c.gap[i], c.bars[i]
+    m = minutes_since_open(b.ts)
+    if g is None or not 5 <= m <= cfg.p("range_minutes", 45):
+        return 0, ""
+    need = cfg.p("gap_pct", 0.4) / 100
+    hi, lo, prev_hi, prev_lo = c.day_high[i], c.day_low[i], c.day_high[i - 1], c.day_low[i - 1]
+    if g >= need and prev_hi is not None and c.closes[i] > prev_hi:
+        return 1, f"gapped up {g * 100:.1f}% and made a new high of the day"
+    if g <= -need and prev_lo is not None and c.closes[i] < prev_lo:
+        return -1, f"gapped down {abs(g) * 100:.1f}% and made a new low of the day"
+    _ = hi, lo
+    return 0, ""
+
+
 RULES: dict[str, tuple[Rule, str]] = {
     "ema50_cross": (_ema50_cross, "Enter when the close crosses EMA50 (up = long, down = short)."),
     "vwap_cross": (_vwap_cross, "Enter when the close crosses the day's VWAP."),
@@ -207,6 +348,28 @@ RULES: dict[str, tuple[Rule, str]] = {
     "momentum": (_momentum, "RSI pushes through 60 (40) on at least 1.5x average volume."),
     "breakout": (_breakout, "Close beyond the previous 20-bar high (low) on at least 1.2x volume."),
     "orb": (_orb, "Opening range breakout: first close outside the first 15 minutes' range."),
+    "bollinger_bounce": (
+        _bollinger_bounce,
+        "Mean reversion: a close back inside the Bollinger band (20, 2) after closing outside it. "
+        "Turn the trend filter off for this one.",
+    ),
+    "macd_cross": (_macd_cross, "MACD (12, 26) crosses its 9-bar signal line."),
+    "rsi2_pullback": (
+        _rsi2_pullback,
+        "Buy sharp dips in an uptrend: RSI(2) under 10 while above EMA50 "
+        "(over 90 below it to short).",
+    ),
+    "squeeze_breakout": (
+        _squeeze_breakout,
+        "After the Bollinger bands squeeze to their tightest in 60 bars, "
+        "enter the breakout on volume.",
+    ),
+    "vwap_bounce": (_vwap_bounce, "In a trend, enter when price tests VWAP and holds."),
+    "supertrend": (_supertrend_flip, "Follow the Supertrend (10, 3): enter when it flips."),
+    "gap_and_go": (
+        _gap_and_go,
+        "After a 0.4%+ opening gap, enter on a new high (low) of the day in the first 45 minutes.",
+    ),
 }
 
 
@@ -278,8 +441,12 @@ def proximity(c: Context, i: int, cfg: StrategyConfig) -> dict[str, Any] | None:
         if e21 is None or e50 is None:
             return None
         trend: Direction = "long" if e21 > e50 else "short"
-        out = {"label": "EMA21 pullback", "direction": trend,
-               "away": round(abs(close - e21) / a, 2), "unit": "ATR"}
+        out = {
+            "label": "EMA21 pullback",
+            "direction": trend,
+            "away": round(abs(close - e21) / a, 2),
+            "unit": "ATR",
+        }
     elif cfg.kind == "mean_reversion":
         v = c.vwap[i]
         if v is None:
@@ -287,38 +454,116 @@ def proximity(c: Context, i: int, cfg: StrategyConfig) -> dict[str, Any] | None:
         k = cfg.p("stretch_atr", 1.5)
         stretch = (close - v) / a  # positive = above VWAP
         direction: Direction = "short" if stretch > 0 else "long"
-        out = {"label": "VWAP stretch", "direction": direction,
-               "away": round(max(0.0, k - abs(stretch)), 2), "unit": "ATR"}
+        out = {
+            "label": "VWAP stretch",
+            "direction": direction,
+            "away": round(max(0.0, k - abs(stretch)), 2),
+            "unit": "ATR",
+        }
     elif cfg.kind == "breakout":
         hi, lo = c.high20[i - 1], c.low20[i - 1]
         if hi is None or lo is None:
             return None
         up, down = (hi - close) / a, (close - lo) / a
         side: Direction = "long" if up <= down else "short"
-        out = {"label": "20-bar breakout", "direction": side,
-               "away": round(max(0.0, min(up, down)), 2), "unit": "ATR"}
+        out = {
+            "label": "20-bar breakout",
+            "direction": side,
+            "away": round(max(0.0, min(up, down)), 2),
+            "unit": "ATR",
+        }
     elif cfg.kind == "momentum":
         r = c.rsi[i]
         if r is None:
             return None
         side2: Direction = "long" if r >= 50 else "short"
         pts = max(0.0, 60 - r) if side2 == "long" else max(0.0, r - 40)
-        return {"label": "RSI push", "direction": side2, "away": round(pts, 1), "unit": "RSI pts",
-                "charge": round(max(0.0, 1 - pts / 10), 2), "short_allowed": cfg.allow_short}
+        return {
+            "label": "RSI push",
+            "direction": side2,
+            "away": round(pts, 1),
+            "unit": "RSI pts",
+            "charge": round(max(0.0, 1 - pts / 10), 2),
+            "short_allowed": cfg.allow_short,
+        }
+    elif cfg.kind == "bollinger_bounce":
+        _, ub, lb = c.bb
+        bu, bl = ub[i], lb[i]
+        if bu is None or bl is None:
+            return None
+        u, d = (bu - close) / a, (close - bl) / a
+        out = {
+            "label": "Bollinger band",
+            "direction": "short" if u < d else "long",
+            "away": round(max(0.0, min(u, d)), 2),
+            "unit": "ATR",
+        }
+    elif cfg.kind in ("vwap_bounce",):
+        out = _gap(close, c.vwap[i], a, "VWAP test")
+        if out is not None:
+            out["direction"] = "long" if close > (c.vwap[i] or 0) else "short"
+    elif cfg.kind == "supertrend":
+        line, t = c.supertrend
+        out = _gap(close, line[i], a, "Supertrend flip")
+    elif cfg.kind == "macd_cross":
+        line, sig = c.macd
+        out = _gap(line[i], sig[i], a, "MACD cross")
+    elif cfg.kind == "rsi2_pullback":
+        r2, e50 = c.rsi2[i], c.ema50[i]
+        if r2 is None or e50 is None:
+            return None
+        up_trend = close > e50
+        pts = (
+            max(0.0, r2 - cfg.p("rsi_low", 10))
+            if up_trend
+            else max(0.0, cfg.p("rsi_high", 90) - r2)
+        )
+        return {
+            "label": "RSI(2) dip",
+            "direction": "long" if up_trend else "short",
+            "away": round(pts, 1),
+            "unit": "RSI pts",
+            "charge": round(max(0.0, 1 - pts / 40), 2),
+            "short_allowed": cfg.allow_short,
+        }
+    elif cfg.kind in ("squeeze_breakout", "gap_and_go"):
+        if cfg.kind == "squeeze_breakout":
+            _, ub2, lb2 = c.bb
+            hi3, lo3, label = ub2[i], lb2[i], "Squeeze band"
+        else:
+            hi3, lo3, label = c.day_high[i], c.day_low[i], "Day high / low"
+        if hi3 is None or lo3 is None:
+            return None
+        u3, d3 = (hi3 - close) / a, (close - lo3) / a
+        out = {
+            "label": label,
+            "direction": "long" if u3 <= d3 else "short",
+            "away": round(max(0.0, min(u3, d3)), 2),
+            "unit": "ATR",
+        }
+    elif cfg.kind != "orb":
+        return None  # custom bots: no distance gauge
     else:  # orb: distance to the nearer edge of today's opening range, once it is set
         n = cfg.p("range_minutes", 15)
         day = session_date(c.bars[i].ts)
         if minutes_since_open(c.bars[i].ts) < n:
             return None
-        rng = [b for b in c.bars[max(0, i - 500): i + 1]
-               if session_date(b.ts) == day and 0 <= minutes_since_open(b.ts) < n]
+        rng = [
+            b
+            for b in c.bars[max(0, i - 500) : i + 1]
+            if session_date(b.ts) == day and 0 <= minutes_since_open(b.ts) < n
+        ]
         if not rng:
             return None
         hi2, lo2 = max(b.high for b in rng), min(b.low for b in rng)
         up2, down2 = (hi2 - close) / a, (close - lo2) / a
         side3: Direction = "long" if up2 <= down2 else "short"
-        out = {"label": "Opening range", "direction": side3,
-               "away": round(max(0.0, min(up2, down2)), 2), "unit": "ATR"}
+        out = {
+            "label": "Opening range",
+            "direction": side3,
+            "away": round(max(0.0, min(up2, down2)), 2),
+            "unit": "ATR",
+        }
     if out is None:
         return None
     out["charge"] = round(max(0.0, 1 - out["away"] / 2), 2)  # 2 ATR or more away = empty
