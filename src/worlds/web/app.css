@@ -270,3 +270,15 @@ dialog::backdrop { background: #000a; }
 .brain-strip .bk-skipped { background: #7a7f8c; } .brain-strip .bk-rejected { background: #ff9f43; } .brain-strip .bk-stop_moved { background: #7fe3ff; }
 .brainlog { max-height: 60vh; overflow-y: auto; } .brainlog .bk { color: var(--muted); font-size: 12px; margin-right: 4px; }
 .passrow td { background: #38e08c10; }
+
+/* stock city crew: thought bubbles and the demo show */
+.c3-thoughts { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.c3-thought { position: absolute; left: 0; top: 0; max-width: 200px; font-size: 12px; line-height: 1.3; padding: 4px 8px;
+  border-radius: 10px; background: rgba(12, 4, 8, .72); border: 1px solid #ffffff22; color: #d9c7cb; opacity: .7; transition: opacity .3s; }
+.c3-thought b { color: #fff; margin-right: 3px; }
+.c3-thought.fresh { opacity: 1; max-width: 260px; font-size: 12px; background: rgba(30, 6, 14, .92); border-color: #ff5c7a; box-shadow: 0 0 14px #ff5c7a55; }
+.c3-thought::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 8px; height: 8px; margin-left: -4px; transform: rotate(45deg);
+  background: inherit; border-right: inherit; border-bottom: inherit; }
+.c3-demo-banner { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); background: #ffb547; color: #1a0a00; font-weight: 700;
+  font-size: 12px; padding: 6px 14px; border-radius: 99px; box-shadow: 0 0 20px #ffb54777; pointer-events: none; }
+#c3Demo.on { background: #ffb547; color: #1a0a00; }

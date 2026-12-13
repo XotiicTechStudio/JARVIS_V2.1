@@ -13,6 +13,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { animateRobot, loadRobot, makeRobot, robotReady } from "/static/robot.js";
 
 const ET = "America/New_York";
 const wrap = document.querySelector(".city-wrap");
@@ -830,6 +831,12 @@ function poseRobot(t, b) {
   const leds = desk.userData.rack.userData.leds;
   if (Math.random() < .3) leds[Math.floor(Math.random() * leds.length)].color.setHex(Math.random() < .5 ? 0x330810 : Math.random() < .8 ? 0xff2a4f : 0x3dff9a);
   screenGlow.intensity = 8 + Math.sin(t * 3) * 1.5;
+  // the XTECH robot stands at the desk in place of the old cartoon robot and its chair
+  if (robotReady()) {
+    if (!R.x) { R.swivel.children.forEach(c => { c.visible = false; }); R.x = makeRobot(5.4, 0xff2a4f); R.x.rotation.y = Math.PI; R.swivel.add(R.x); }
+    R.swivel.rotation.y = 0;
+    animateRobot(R.x, t, celebrating ? "cheer" : sad ? "sad" : pointing ? "wave" : signal ? "think" : inTrade ? "work" : asleep ? "idle" : "work");
+  }
 }
 
 // the view out of the window: the real city scene from this bot's tower, every other frame
@@ -1229,6 +1236,114 @@ const life = (() => {
   return { tick, fireworks, pulse };
 })();
 
+// --- the crew: each bot is an XTECH robot in front of its tower, with its latest real thought in a
+// bubble over its head. Beams light up only when a bot just did something. The demo show plays
+// pretend events (clearly labelled) so you can see every animation when the market is closed.
+loadRobot().catch(() => null);
+const KINDS = { signal: "💡", skipped: "✋", rejected: "⛔", entry: "🟢", exit: "🏁", stop_moved: "🛡", info: "ℹ", error: "⚠" };
+const crew = (() => {
+  const layer = document.createElement("div"); layer.className = "c3-thoughts"; wrap.appendChild(layer);
+  const bubbles = new Map();   // bot id -> element
+  const pulses = {};           // bot id -> {at, color}
+  const demo = { on: false, timer: 0, thoughts: {} };
+  const v = new THREE.Vector3();
+  function pulse(bot, color) { pulses[bot] = { at: performance.now(), color }; }
+  function robotOf(tw) {
+    if (tw.robot || !robotReady()) return tw.robot;
+    const r = makeRobot(7, tw.color); r.position.set(0, .05, 11.5); tw.group.add(r); tw.robot = r;
+    r.traverse(o => { if (o.isMesh) o.userData.bot = tw.hit.userData.bot; });
+    return r;
+  }
+  function thought(id) {
+    if (demo.on && demo.thoughts[id]) return demo.thoughts[id];
+    const e = (S3.events[id] || [])[0];
+    return e ? { kind: e.kind, text: e.text, at: Date.parse(e.ts) || 0 } : null;
+  }
+  function hide() { layer.hidden = true; }
+  function tick(t) {
+    layer.hidden = false;
+    const now = performance.now(), rect = wrap.getBoundingClientRect();
+    const seen = new Set();
+    // only the five newest thoughts get a full bubble; the rest show a small icon
+    const newest = new Set([...towers.keys()].map(id => [id, thought(id)]).filter(([, th]) => th && th.kind !== "info")
+      .sort((a, b) => b[1].at - a[1].at).slice(0, 5).map(([id]) => id));
+    for (const [id, tw] of towers) {
+      seen.add(id);
+      const th = thought(id);
+      // the beam: dark until the bot does something, then a bright pulse that fades
+      const p = pulses[id], age = p ? (now - p.at) / 1000 : 99;
+      const k = age < 4 ? (1 - age / 4) : 0;
+      tw.beam.visible = k > 0;
+      if (k > 0) { tw.beam.material.opacity = .55 * k * (1 + Math.sin(age * 14) * .25); tw.beam.material.color.set(p.color ?? tw.color); }
+      const r = robotOf(tw);
+      const b = S3.state?.bots.find(x => x.id === id);
+      const fresh = th && newest.has(id) && (Date.now() - th.at < 20000);
+      if (r) {
+        let mode = "idle";
+        if ((S3.celebrate[id] || 0) > now) mode = "cheer";
+        else if ((anim.sadUntil[id] || 0) > now) mode = "sad";
+        else if ((anim.pointUntil[id] || 0) > now) mode = "wave";
+        else if (b?.position) mode = "work";
+        else if (fresh && (th.kind === "signal" || th.kind === "skipped")) mode = "think";
+        animateRobot(r, t, mode);
+      }
+      // the thought bubble over the robot's head
+      let el = bubbles.get(id);
+      if (!el) { el = document.createElement("div"); el.className = "c3-thought"; layer.appendChild(el); bubbles.set(id, el); }
+      if (!th || !r) { el.hidden = true; continue; }
+      v.set(0, 8.6, 11.5); tw.group.localToWorld(v); v.project(cityCam);
+      const vis = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && view === "city";
+      el.hidden = !vis; if (!vis) continue;
+      el.style.transform = `translate(${(v.x * .5 + .5) * rect.width}px, ${(-v.y * .5 + .5) * rect.height}px) translate(-50%, -100%)`;
+      el.classList.toggle("fresh", !!fresh);
+      const html = fresh ? `<b>${esc(b?.config.name || id)}</b> ${KINDS[th.kind] || "💭"} ${esc(String(th.text || "").slice(0, 120))}` : `${KINDS[th.kind] || "💭"}`;
+      if (el._h !== html) { el.innerHTML = html; el._h = html; }
+    }
+    for (const [id, el] of bubbles) if (!seen.has(id)) { el.remove(); bubbles.delete(id); }
+    if (demo.on && now > demo.timer) { demo.timer = now + 1300; demoStep(); }
+  }
+  // the demo show: pretend events only (labelled DEMO), nothing is traded or saved
+  const SCRIPT = [
+    ["signal", "price bounced off VWAP with rising volume: watching for an entry"],
+    ["skipped", "chop filter: the market is going sideways, no trade"],
+    ["entry", "bought 12 shares at 512.40, stop 511.10"],
+    ["stop_moved", "up 1R: stop moved to lock in profit"],
+    ["exit", "trailing stop: +38.20"],
+    ["rejected", "risk rules: daily loss limit reached, trade blocked"],
+    ["exit", "stop loss: -14.60"],
+  ];
+  function demoStep() {
+    const ids = [...towers.keys()]; if (!ids.length) return;
+    const id = ids[Math.floor(Math.random() * ids.length)];
+    const [kind, text] = SCRIPT[Math.floor(Math.random() * SCRIPT.length)];
+    demo.thoughts[id] = { kind, text: "(demo) " + text, at: Date.now() };
+    effect({ bot: id, kind, text });
+  }
+  function effect(e) {
+    const now = performance.now();
+    if (e.kind === "entry") { anim.pointUntil[e.bot] = now + 2600; life.pulse(e.bot); pulse(e.bot, 0xffffff); }
+    else if (e.kind === "exit") {
+      const m = /([+-]?\d+(?:\.\d+)?)\s*$/.exec(e.text || "");
+      const win = m && Number(m[1]) > 0;
+      if (!m) pulse(e.bot, 0xffffff);
+      else if (win) { S3.celebrate[e.bot] = now + 5000; life.fireworks(e.bot, true); pulse(e.bot, 0x38e08c); }
+      else { anim.sadUntil[e.bot] = now + 4000; life.fireworks(e.bot, false); pulse(e.bot, 0xff2a3a); }
+    } else if (e.kind === "signal") pulse(e.bot, 0xffd36b);
+    else if (e.kind === "rejected") pulse(e.bot, 0xff9f43);
+    else if (e.kind === "stop_moved") pulse(e.bot, 0x7fe3ff);
+  }
+  function setDemo(on) {
+    demo.on = on; demo.thoughts = {};
+    document.getElementById("c3Demo").classList.toggle("on", on);
+    document.getElementById("c3Demo").textContent = on ? "■ Stop demo" : "✨ Demo show";
+    document.getElementById("c3DemoBanner").hidden = !on;
+  }
+  return { tick, hide, effect, setDemo, demo };
+})();
+wrap.insertAdjacentHTML("beforeend", `<div class="c3-demo-banner" id="c3DemoBanner" hidden>DEMO SHOW: pretend events to show the animations. No trades, nothing saved, not real data.</div>`);
+document.getElementById("c3Team").insertAdjacentHTML("afterend", `<button class="c3-team" id="c3Demo" title="Plays pretend events so you can see the animations (nothing is traded)">✨ Demo show</button>`);
+document.getElementById("c3Demo").addEventListener("click", () => crew.setDemo(!crew.demo.on));
+
 // --- render loop: runs only while the City tab is on screen -------------------------------------
 const clock = new THREE.Clock();
 let raf = 0, size = [0, 0];
@@ -1247,14 +1362,14 @@ function frame() {
   const t = clock.getElapsedTime();
   if (view === "city") {
     cityCtl.update();
-    for (const tw of towers.values()) { tw.blink.visible = (t + tw.top) % 1.6 < .25; tw.halo.rotation.z = t * .8; tw.halo.position.y = tw.top + 1 + Math.sin(t * 2) * .4; tw.beam.material.opacity = (.16 + Math.sin(t * 3 + tw.top) * .06) * (tw.beam.userData.boost || 1); }
+    for (const tw of towers.values()) { tw.blink.visible = (t + tw.top) % 1.6 < .25; tw.halo.rotation.z = t * .8; tw.halo.position.y = tw.top + 1 + Math.sin(t * 2) * .4; }
     plaza.rotation.z = t * .1;
-    life.tick(t);
+    life.tick(t); crew.tick(t);
     surf.material.opacity = .14 + Math.sin(t * .9) * .1; surf.scale.setScalar(1 + Math.sin(t * .9) * .012);
     if (vault.userData.blocked) vaultGlow.emissiveIntensity = 1.2 + Math.sin(t * 6) * .6; else vaultGlow.emissiveIntensity = 1.6;
     renderPass.scene = city; renderPass.camera = cityCam;
   } else {
-    deskCtl.update();
+    deskCtl.update(); crew.hide();
     poseRobot(t, S3.state?.bots.find(x => x.id === S3.selected));
     renderWindow(t);
     renderPass.scene = desk; renderPass.camera = deskCam;
@@ -1286,12 +1401,7 @@ const City = {
   },
   event(e) {
     addEvent(e);
-    if (e.kind === "exit" && e.bot) {
-      const m = /([+-]?\d+(?:\.\d+)?)\s*$/.exec(e.text || "");
-      if (m && Number(m[1]) > 0) { S3.celebrate[e.bot] = performance.now() + 5000; life.fireworks(e.bot, true); }
-      else if (m && Number(m[1]) < 0) { anim.sadUntil[e.bot] = performance.now() + 4000; life.fireworks(e.bot, false); }
-    }
-    if (e.kind === "entry" && e.bot) { anim.pointUntil[e.bot] = performance.now() + 2600; life.pulse(e.bot); }
+    if (e.bot && e.bot !== "*") crew.effect(e);
     if (view === "desk" && e.bot === S3.selected) drawScanner(S3.state?.bots.find(x => x.id === S3.selected));
   },
   redraw() { kick(); },

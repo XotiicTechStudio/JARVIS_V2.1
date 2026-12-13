@@ -51,6 +51,7 @@ COOKIE = "worlds_session"
 STATIC = Path(__file__).parent / "web"
 STATIC_TYPES = {
     ".js": "text/javascript; charset=utf-8",
+    ".glb": "model/gltf-binary",
     ".css": "text/css; charset=utf-8",
     ".html": "text/html; charset=utf-8",
 }

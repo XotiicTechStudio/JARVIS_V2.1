@@ -5,6 +5,7 @@
 // project warehouse (the factory), kept as it was and entered from here.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { animateRobot, loadRobot, makeRobot as makeXtech, robotReady } from "/static/robot.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -303,11 +304,15 @@ function placeOf(a) {
 }
 function colorOf(id) { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return new THREE.Color().setHSL((h % 360) / 360, .7, .6); }
 function makeRobot(a) {
-  const g = new THREE.Group(), col = colorOf(a.id);
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(.45, .7, 4, 10), M.white); body.position.y = 1; g.add(body);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(.42, 16, 12), M.white); head.position.y = 2; g.add(head);
-  const visor = new THREE.Mesh(new THREE.SphereGeometry(.36, 16, 10, -Math.PI / 2.2, Math.PI / 1.1, Math.PI / 3, Math.PI / 3), M.visor); visor.position.set(0, 2, .1); g.add(visor);
-  const eyes = new THREE.Mesh(new THREE.BoxGeometry(.4, .07, .05), new THREE.MeshBasicMaterial({ color: col })); eyes.position.set(0, 2.02, .44); g.add(eyes);
+  const col = colorOf(a.id);
+  let g, head = null;
+  if (robotReady()) g = makeXtech(2.4, col);      // the XTECH robot, with joints
+  else {
+    g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(.45, .7, 4, 10), M.white); body.position.y = 1; g.add(body);
+    head = new THREE.Mesh(new THREE.SphereGeometry(.42, 16, 12), M.white); head.position.y = 2; g.add(head);
+    const eyes = new THREE.Mesh(new THREE.BoxGeometry(.4, .07, .05), new THREE.MeshBasicMaterial({ color: col })); eyes.position.set(0, 2.02, .44); g.add(eyes);
+  }
   const ring = new THREE.Mesh(new THREE.RingGeometry(.7, .95, 24), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, side: THREE.DoubleSide }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = .05; g.add(ring);
   g.traverse(o => { if (o.isMesh) { o.userData.agent = a.id; pick.push(o); } });
@@ -428,10 +433,17 @@ function tick() {
     else {
       if (!b.hasTarget || b.g.position.distanceTo(b.target) < .3) { if (b.hasTarget && !b.busy) b.wait = 1 + b.r() * 3; pickTarget(b); b.hasTarget = true; }
       v3.subVectors(b.target, b.g.position); v3.y = 0; const d = v3.length();
-      if (d > .05) { const sp = b.busy ? 6 : 2.2; b.g.position.addScaledVector(v3.normalize(), Math.min(d, sp * dt)); b.g.rotation.y = Math.atan2(v3.x, v3.z); }
+      if (d > .05) { const sp = b.busy ? 6 : 2.2; b.g.position.addScaledVector(v3.normalize(), Math.min(d, sp * dt)); b.g.rotation.y = Math.atan2(v3.x, v3.z); b.moving = true; }
+      else b.moving = false;
     }
+    if (b.wait > 0) b.moving = false;
     if (b.busy && b.g.position.distanceTo(b.target) < .4) b.g.rotation.y = Math.PI;   // face the building
-    b.g.position.y = Math.abs(Math.sin(t * (b.busy ? 9 : 5) + b.phase)) * .12;
+    if (b.g.userData.robot) {
+      const st = b.agent.live?.status;
+      const mode = b.moving ? "walk" : b.busy ? (st === "thinking" || st === "planning" ? "think" : "work")
+        : st === "completed" ? "cheer" : st === "failed" ? "sad" : (Math.sin(t * .3 + b.phase * 3) > .97 ? "wave" : "idle");
+      animateRobot(b.g, t, mode, b.busy && b.moving ? 1.6 : 1);
+    } else b.g.position.y = Math.abs(Math.sin(t * (b.busy ? 9 : 5) + b.phase)) * .12;
     b.ring.material.opacity = b.busy ? .55 + Math.sin(t * 5) * .3 : (sel.kind === "agent" && sel.id === b.agent.id ? .8 : 0);
     // a bubble over busy or selected robots: their real status
     const show = b.busy || (sel.kind === "agent" && sel.id === b.agent.id);
@@ -547,7 +559,8 @@ async function showRun(id) {
   $("pBack").addEventListener("click", showJobs);
 }
 $("pPanel").addEventListener("click", e => {
-  const ag = e.target.closest("[data-agent]"); if (ag && !e.target.closest("button")) { showAgent(ag.dataset.agent); return; }
+  const ag = e.target.closest("[data-agent]");
+  if (ag && !e.target.closest("button")) { showAgent(ag.dataset.agent); const b = robots.get(ag.dataset.agent); if (b) goTo(b.g.position, 7); return; }
   const run = e.target.closest("[data-run]"); if (run) showRun(run.dataset.run);
 });
 
@@ -578,6 +591,7 @@ function live() {
 }
 window.Planet = {
   async open() {
+    await loadRobot().catch(() => null);   // the XTECH robot model (falls back to simple robots)
     init();
     [TEMPLATES, FACTORY_ROWS] = await Promise.all([api("/api/agents/templates").catch(() => ({})), api("/api/factory/rows").catch(() => [])]);
     await load(); live();
