@@ -88,4 +88,5 @@ The settings that passed all use wider stops (2-3 ATR) and trails (4 ATR) than t
 
 ## 5. Next steps
 - Re-run Research weekly; promote a change only if it passes again on new days (walk-forward).
-- Trade caps per day for bots that overtrade.
+- Trade caps already exist per risk profile (low: 3 a day, medium: 6, high: 10); the 1-minute
+  bots hit them by trading noise, which 5-minute bars reduce.
