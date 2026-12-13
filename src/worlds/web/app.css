@@ -124,6 +124,15 @@ dialog::backdrop { background: #000a; }
 .c3-back, .c3-chip { pointer-events: auto; }
 .c3-back { border-color: var(--cyan); color: var(--cyan); font-weight: 800; box-shadow: 0 0 12px #ff5c7a55; }
 .c3-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.c3-drawer { position: absolute; left: 14px; top: 76px; bottom: 96px; width: 280px; z-index: 4; display: flex; flex-direction: column; gap: 8px;
+  background: rgba(10, 2, 5, .86); border: 1px solid #ff2a4f66; border-radius: 12px; padding: 10px; pointer-events: auto;
+  box-shadow: 0 0 24px #ff2a4f33; backdrop-filter: blur(6px); }
+.c3-drawer[hidden] { display: none; }
+.c3-drawer-head { display: flex; align-items: center; gap: 8px; color: #fff; font: 800 12px "Segoe UI", sans-serif; letter-spacing: .06em; }
+.c3-drawer-head span { color: var(--muted); font-weight: 600; letter-spacing: 0; flex: 1; }
+.c3-drawer-x { background: transparent; border: 1px solid #ff2a4f55; color: #ff8095; border-radius: 6px; padding: 2px 7px; cursor: pointer; }
+.c3-drawer .c3-chips { flex-direction: column; flex-wrap: nowrap; overflow-y: auto; min-height: 0; }
+.c3-drawer .c3-chip { text-align: left; flex: none; }
 .c3-chip { background: rgba(10, 2, 5, .72); border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); color: var(--c);
   font: 700 12px "Cascadia Mono", Consolas, monospace; padding: 5px 10px; border-radius: 8px; }
 .c3-chip b { color: #fff; margin-right: 4px; }

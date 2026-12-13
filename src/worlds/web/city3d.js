@@ -1020,7 +1020,8 @@ function drawDesk() {
 // --- HTML overlays: clock, chips, day strip, ticker, speed ---------------------------------------
 wrap.insertAdjacentHTML("beforeend", `
   <div class="c3-top"><div class="c3-clock" id="c3Clock"></div>
-    <div class="c3-row"><button class="c3-back" id="c3Back" hidden>◀ City</button><button class="c3-team" id="c3Team">▶ Start team</button><div class="c3-chips" id="c3Chips"></div></div></div>
+    <div class="c3-row"><button class="c3-back" id="c3Back" hidden>◀ City</button><button class="c3-team" id="c3Team">▶ Start team</button><button class="c3-team c3-botsbtn" id="c3BotsBtn" title="Show or hide the list of bots" aria-expanded="false" aria-controls="c3Drawer">🤖 Bots</button></div></div>
+  <aside class="c3-drawer" id="c3Drawer" hidden aria-label="Bots"><div class="c3-drawer-head"><b>BOTS</b><span>pick one to see its desk</span><button class="c3-drawer-x" id="c3DrawerX" title="Hide the list" aria-label="Hide the list">✕</button></div><div class="c3-chips" id="c3Chips"></div></aside>
   <div class="c3-speed" id="c3Speed" hidden></div>
   <div class="c3-payroll" id="c3Payroll" hidden></div>
   <div class="c3-bottom"><div class="c3-days" id="c3Days"></div><div class="c3-ticker"><div class="c3-tape" id="c3Tape"></div></div></div>`);
@@ -1042,6 +1043,7 @@ function updateOverlays() {
     const st = statusLine(b);
     return `<button class="c3-chip${b.id === S3.selected && view === "desk" ? " on" : ""}" data-id="${esc(b.id)}" style="--c:${st.look.css}"><b>${esc(b.config.name)}</b> ${esc(st.text)}</button>`;
   }).join("");
+  $("c3BotsBtn").textContent = `🤖 Bots (${S.bots.length}) ${drawerOpen() ? "◂" : "▸"}`;
   hint.textContent = S.bots.length ? "" : "No bots yet. Press Start team, or make one on the Setup Card.";
   const running = S.bots.filter(b => !["stopped", "error"].includes(b.status));
   const tb = $("c3Team");
@@ -1086,7 +1088,23 @@ function updateStrip() {
   }
 }
 
-$("c3Chips").addEventListener("click", e => { const b = e.target.closest(".c3-chip"); if (b) enterDesk(b.dataset.id); });
+// the bot list lives in a side menu (closed by default, remembered) so it doesn't cover the view
+const DRAWER_KEY = "worlds.city.botsOpen";
+function drawerOpen() { return !$("c3Drawer").hidden; }
+function setDrawer(open) {
+  $("c3Drawer").hidden = !open;
+  $("c3BotsBtn").setAttribute("aria-expanded", String(open));
+  $("c3BotsBtn").classList.toggle("on", open);
+  $("c3BotsBtn").textContent = `🤖 Bots (${S3.state?.bots.length ?? 0}) ${open ? "◂" : "▸"}`;
+  try { localStorage.setItem(DRAWER_KEY, open ? "1" : "0"); } catch { /* private mode */ }
+}
+setDrawer((() => { try { return localStorage.getItem(DRAWER_KEY) === "1"; } catch { return false; } })());
+$("c3BotsBtn").addEventListener("click", () => setDrawer(!drawerOpen()));
+$("c3DrawerX").addEventListener("click", () => setDrawer(false));
+$("c3Chips").addEventListener("click", e => {
+  const b = e.target.closest(".c3-chip");
+  if (b) { setDrawer(false); enterDesk(b.dataset.id); }   // close it so the desk is in full view
+});
 $("c3Back").addEventListener("click", () => leaveDesk());
 // Start team: the whole team trades SIMULATED money on the live market (never broker orders)
 $("c3Team").addEventListener("click", async () => {

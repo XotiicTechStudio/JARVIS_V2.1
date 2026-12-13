@@ -1,6 +1,7 @@
 # Rigs and animates the user's XTECH robot (XTECH_Complete.glb) in Blender 5.x.
 # Run inside Blender: exec(open(r"D:\CODE\JARVIS_V2.1\packaging\blender\rig_xtech.py").read())
-# Works in its own scene "JARVIS_Robot" so the open scene is left alone. Writes:
+# or without a window: blender -b --factory-startup -P packaging\blender\rig_xtech.py
+# With a window it works in its own scene "JARVIS_Robot" so the open scene is left alone. Writes:
 #   src/worlds/web/models/xtech-rigged.glb   (mesh + skeleton + animations, used by the Worlds)
 #   D:\JARVIS Build\blender\xtech-robot.blend (the editable source)
 # Rigid weights per body part (it's a robot: plates don't stretch), small blends at the joints.
@@ -8,7 +9,7 @@ import json
 import math
 import os
 
-import bmesh  # noqa: F401  (kept for manual tweaks in the console)
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Quaternion, Vector
@@ -16,33 +17,156 @@ from mathutils import Quaternion, Vector
 SRC = r"C:\Users\Xotiics PC\Downloads\XTECH_Complete.glb"
 OUT = r"D:\CODE\JARVIS_V2.1\src\worlds\web\models\xtech-rigged.glb"
 BLEND = r"D:\JARVIS Build\blender\xtech-robot.blend"
-REPORT = r"C:\Users\Xotiics PC\AppData\Local\Temp\claude\s\953415830034\scratchpad\bl\rig.json"
+REPORT = r"D:\JARVIS Build\blender\rig_report.json"
 DECIMATE = 0.4
 FPS = 30
 
-home = bpy.context.window.scene
-scn = bpy.data.scenes.get("JARVIS_Robot") or bpy.data.scenes.new("JARVIS_Robot")
-bpy.context.window.scene = scn
+win = bpy.context.window
+home = win.scene if win else None
+if win:  # in Blender's window: our own scene
+    scn = bpy.data.scenes.get("JARVIS_Robot") or bpy.data.scenes.new("JARVIS_Robot")
+    win.scene = scn
+else:    # background (-b): the empty factory scene
+    scn = bpy.context.scene
 for o in list(scn.objects):
     bpy.data.objects.remove(o, do_unlink=True)
 scn.render.fps = FPS
 
-# --- import and clean the mesh ------------------------------------------------------------
+# --- import, make a lighter copy, bake the paint onto it ------------------------------------
+# The source's texture gives every triangle its own tiny patch of the image. Decimating that mesh
+# or shrinking that image scrambles the patches into black streaks, so instead: the lighter copy
+# gets a fresh UV layout and Cycles bakes the source's colour, shine and glow onto it.
 bpy.ops.import_scene.gltf(filepath=SRC)
-mesh = next(o for o in scn.objects if o.type == "MESH")
+src = next(o for o in scn.objects if o.type == "MESH")
 for o in list(scn.objects):
-    if o is not mesh and o.type == "EMPTY":
-        mw = mesh.matrix_world.copy()
-        mesh.parent = None
-        mesh.matrix_world = mw
+    if o is not src and o.type == "EMPTY":
+        mw = src.matrix_world.copy()
+        src.parent = None
+        src.matrix_world = mw
         bpy.data.objects.remove(o, do_unlink=True)
-mesh.name = "XTECH"
-with bpy.context.temp_override(object=mesh, active_object=mesh, selected_objects=[mesh], selected_editable_objects=[mesh]):
+src.name = "XTECH_source"
+with bpy.context.temp_override(object=src, active_object=src, selected_objects=[src], selected_editable_objects=[src]):
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+SRC_H = max(v.co.z for v in src.data.vertices) - min(v.co.z for v in src.data.vertices)
+
+mesh = src.copy()
+mesh.data = src.data.copy()
+mesh.name = "XTECH"
+scn.collection.objects.link(mesh)
+mesh.data.materials.clear()
+bm = bmesh.new()  # the source is loose triangles: join them so decimating keeps the shape
+bm.from_mesh(mesh.data)
+bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=SRC_H * 1e-5)
+bm.to_mesh(mesh.data)
+bm.free()
+for uv in list(mesh.data.uv_layers):
+    mesh.data.uv_layers.remove(uv)
+mesh.data.uv_layers.new(name="UVMap")
+with bpy.context.temp_override(object=mesh, active_object=mesh, selected_objects=[mesh], selected_editable_objects=[mesh]):
     dec = mesh.modifiers.new("decimate", "DECIMATE")
     dec.ratio = DECIMATE
     bpy.ops.object.modifier_apply(modifier=dec.name)
-    bpy.ops.object.shade_smooth()
+    bpy.ops.object.shade_smooth_by_angle(angle=math.radians(40))
+for o in scn.objects:
+    o.select_set(o is mesh)
+bpy.context.view_layer.objects.active = mesh
+bpy.ops.object.mode_set(mode="EDIT")
+bpy.ops.mesh.select_all(action="SELECT")
+bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.004)
+bpy.ops.object.mode_set(mode="OBJECT")
+
+# what the source's material plugs into each input of its Principled BSDF
+smat = src.data.materials[0]
+snodes, slinks = smat.node_tree.nodes, smat.node_tree.links
+bsdf = next(n for n in snodes if n.type == "BSDF_PRINCIPLED")
+sout = next(n for n in snodes if n.type == "OUTPUT_MATERIAL")
+surface_from = sout.inputs["Surface"].links[0].from_socket if sout.inputs["Surface"].links else None
+emit = snodes.new("ShaderNodeEmission")
+emit.inputs["Strength"].default_value = 1.0
+
+# the new material: baked images into a plain Principled BSDF (the same layout glTF expects)
+mat = bpy.data.materials.new("XTECH armor")
+mat.use_nodes = True
+nodes, links = mat.node_tree.nodes, mat.node_tree.links
+pb = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+mesh.data.materials.append(mat)
+
+
+def bake(name, size, input_name, colorspace):
+    """Bake one input of the source's BSDF into a new image on the lighter mesh."""
+    img = bpy.data.images.new(f"xtech_{name}", size, size, alpha=False)
+    img.colorspace_settings.name = colorspace
+    tex = nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    tex.name = name
+    nodes.active = tex
+    inp = bsdf.inputs[input_name]
+    for lk in list(emit.inputs["Color"].links):
+        slinks.remove(lk)
+    if inp.links:
+        slinks.new(inp.links[0].from_socket, emit.inputs["Color"])
+    else:
+        v = inp.default_value
+        emit.inputs["Color"].default_value = (v, v, v, 1) if isinstance(v, float) else tuple(v)
+    for lk in list(sout.inputs["Surface"].links):
+        slinks.remove(lk)
+    slinks.new(emit.outputs["Emission"], sout.inputs["Surface"])
+    for o in scn.objects:
+        o.select_set(o in (src, mesh))
+    bpy.context.view_layer.objects.active = mesh
+    bpy.ops.object.bake(type="EMIT", use_selected_to_active=True, cage_extrusion=SRC_H * .006,
+                        max_ray_distance=SRC_H * .03, margin=8, margin_type="EXTEND")
+    img.pack()
+    return tex
+
+
+scn.render.engine = "CYCLES"
+scn.cycles.device = "CPU"
+scn.cycles.samples = 4
+t_col = bake("base", 2048, "Base Color", "sRGB")
+t_glow = bake("glow", 1024, "Emission Color", "sRGB")
+t_rough = bake("rough", 1024, "Roughness", "Non-Color")
+t_metal = bake("metal", 1024, "Metallic", "Non-Color")
+if surface_from is not None:  # leave the source as it was (it is deleted next anyway)
+    slinks.new(surface_from, sout.inputs["Surface"])
+
+# roughness and metalness share one image in glTF: G = roughness, B = metalness
+n = 1024 * 1024 * 4
+r = np.empty(n, np.float32)
+m = np.empty(n, np.float32)
+t_rough.image.pixels.foreach_get(r)
+t_metal.image.pixels.foreach_get(m)
+mr = np.ones(n, np.float32)
+mr[1::4] = r[0::4]
+mr[2::4] = m[0::4]
+img_mr = bpy.data.images.new("xtech_metal_rough", 1024, 1024, alpha=False)
+img_mr.colorspace_settings.name = "Non-Color"
+img_mr.pixels.foreach_set(mr)
+img_mr.pack()
+for t in (t_rough, t_metal):
+    img = t.image
+    nodes.remove(t)
+    bpy.data.images.remove(img)
+t_mr = nodes.new("ShaderNodeTexImage")
+t_mr.image = img_mr
+sep = nodes.new("ShaderNodeSeparateColor")
+links.new(t_mr.outputs["Color"], sep.inputs["Color"])
+links.new(sep.outputs["Green"], pb.inputs["Roughness"])
+links.new(sep.outputs["Blue"], pb.inputs["Metallic"])
+links.new(t_col.outputs["Color"], pb.inputs["Base Color"])
+links.new(t_glow.outputs["Color"], pb.inputs["Emission Color"])
+pb.inputs["Emission Strength"].default_value = 1.0
+mat.use_backface_culling = False
+
+src_mat_names = {m.name for m in src.data.materials if m}
+bpy.data.objects.remove(src, do_unlink=True)
+for m_ in list(bpy.data.materials):
+    if m_.name in src_mat_names and m_.users == 0:
+        bpy.data.materials.remove(m_)
+for img in list(bpy.data.images):
+    if img.users == 0:
+        bpy.data.images.remove(img)
+scn.render.engine = "BLENDER_EEVEE"
 
 # put the feet on the floor and the body on the Z axis
 co = np.empty(len(mesh.data.vertices) * 3, np.float32)
@@ -56,11 +180,6 @@ mesh.data.vertices.foreach_set("co", co.ravel())
 mesh.data.update()
 H = float(co[:, 2].max())
 front = -1.0 if co[co[:, 2] < .03 * H][:, 1].mean() < 0 else 1.0   # toes point to the front
-
-# smaller textures: the 4.5 MB base colour becomes 1024 px
-for img in bpy.data.images:
-    if img.size[0] > 1024:
-        img.scale(1024, 1024)
 
 # --- skeleton -------------------------------------------------------------------------------
 def P(x, h, y=0.0):
@@ -282,9 +401,11 @@ bpy.ops.export_scene.gltf(
 )
 bpy.ops.wm.save_as_mainfile(filepath=BLEND, copy=True)
 json.dump({
-    "verts": len(mesh.data.vertices), "H": H, "front": front, "bones": len(arm_data.bones),
+    "verts": len(mesh.data.vertices), "tris": sum(len(p.vertices) - 2 for p in mesh.data.polygons),
+    "images": [i.name for i in bpy.data.images], "H": H, "front": front, "bones": len(arm_data.bones),
     "unweighted": int((sum(W.values()) < 1e-3).sum()), "actions": [a.name for a in bpy.data.actions],
     "out_mb": round(os.path.getsize(OUT) / 1e6, 2),
 }, open(REPORT, "w"))
-bpy.context.window.scene = home
+if win and home:
+    win.scene = home
 print("RIG OK", REPORT)

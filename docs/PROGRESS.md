@@ -644,3 +644,15 @@
 - The V3 pack (3D AI headquarters, 30 roles, content factory spec, diagrams, concept image) copied to `docs/v3-pack/`.
 - CI fix: ruff failed on `packaging/blender/rig_xtech.py` (long pose lines: per-file E501 ignore like theme.py/persona.py; unused loop variable removed). ruff clean.
 - `JARVIS_V3_MASTER_PLAN.md`: baseline, what works, what's broken and why (beds on the plaza in city3d.js `station()`, likely lag causes, old robot in factory.js, paper bots not resumed after a restart and no market data on weekends, no JARVIS -> Worlds client, 6 of 30 role templates), contradictions C1-C9, target architecture, HQ layout, phases 1-10, Track B (the ULTRON-style assistant features), acceptance gate. Waiting for the user's OK before Phase 1.
+
+## 2026-12-12 (night): Phase 1 branch `v3/phase-1-hq`: robot paint fixed, bot list in a side menu
+- **Robot "torn black patches" fixed** (your own XTECH_Complete.glb, same model and paint). Cause: its texture gives every
+  triangle its own tiny patch of the image; the old build decimated that mesh and shrank the image to 1024 px, which
+  scrambled the patches into black streaks. `packaging/blender/rig_xtech.py` now joins the loose triangles, decimates,
+  makes a fresh UV layout and bakes the source's colour (2048 px), glow, roughness and metalness onto it with Cycles.
+  Same skeleton and 10 animations. 8,000 triangles, 3,986 vertices (was 24,000), file 1.2 MB (was 1.8 MB). Runs without
+  a window: `blender -b --factory-startup -P packaging\blender\rig_xtech.py` (Store Blender: `blender-launcher.exe`).
+  Checked: Blender renders of the original and the rebuild side by side, and the Stock World desk view.
+  (A wrong turn on the way: for a few minutes the build used an older robot, Xtech.glb; reverted, user's model kept.)
+- **Stock World bot tags moved into a side menu**: a "🤖 Bots (16) ▸" button opens a list on the left; picking a bot
+  closes it and opens that bot's desk; open/closed is remembered in the browser. The 3D view is no longer covered.
