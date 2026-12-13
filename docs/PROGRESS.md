@@ -803,3 +803,7 @@
 - Roamies parity: ROAMIES_FEATURE_PARITY.md. Screen pointing: JARVIS finds the control (UI
   Automation, vision fallback), rings it on the real screen via a click-through overlay in the
   Windows app, follows it, guides step by step. (5e02659, 81d036e)
+- Reminders and commitments saved across restarts (repeats, snooze, missed ones ring once, list
+  card on screen); scheduled agent jobs (kind=job); forget a memory (approval); skills (SKILL.md);
+  focus mode; Ctrl+Alt+Space talk and Ctrl+Alt+J type box in the Windows app; Agent World shows
+  retries. Full suite 549 passed (at c1d9ab4); later parts tested on their own.

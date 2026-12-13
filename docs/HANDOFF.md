@@ -169,3 +169,12 @@ Later:
 - Local main fast-forwarded to v3/phase-1-hq (23 commits ahead of origin/main). Pushing main starts the Mac .dmg build in Actions.
 - NOT published yet: AGPL decision pending (Roamies draw tool in src/jarvis/visuals). Public exe needs complete source offered, or a build without visuals, or stay private.
 - Discord post: docs/release/DISCORD_ANNOUNCEMENT_v0.3.10.md.
+
+## Overnight 2026-12-13 (autonomous)
+Read ROAMIES_FEATURE_PARITY.md, NEXT_ACTIONS.md, KNOWN_ISSUES.md, TRADING_ANALYSIS.md first.
+- New: screen pointing (src/jarvis/screen, Views/ScreenMarks.cs), reminders (core/when.py,
+  core/commitments.py, migration 0009), skills (core/skills.py), focus (core/focus.py), hotkeys +
+  AskBar (Windows app), stock research (src/worlds/research.py, Lab > Research).
+- Tests can't reach the real Worlds server any more (tests/conftest.py `_no_real_worlds`).
+- Roamies reference clone: D:\CODE\Roamies-reference (read-only, 0.1.63).
+- Nothing published. The 0.3.10 exe in D:\JARVIS Build\release predates all of this.
