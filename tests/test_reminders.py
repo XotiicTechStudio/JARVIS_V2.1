@@ -152,3 +152,14 @@ async def test_snooze_rings_the_last_one_again_later(db):
     assert back.due == t[0] + 600
     t[0] += 601
     assert await store.ring_due(ring) == 1
+
+
+async def test_saving_shows_the_open_list_as_a_card(services):
+    from jarvis.core.events import VisualDrawn
+
+    cards: list = []
+    services.bus.subscribe(VisualDrawn, cards.append)
+    out = await services.tools.tools["reminder_save"].run(
+        {"text": "stretch", "due": "in 2h", "repeat": "every 2 hours"})
+    assert out.startswith("Saved") and "on screen" in out
+    assert cards and cards[-1].kind == "list"          # the open list, drawn on screen

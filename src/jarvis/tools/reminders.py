@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Any
 
 from jarvis.core.commitments import KINDS, STATUSES, Commitments
 from jarvis.core.permissions import Risk
-from jarvis.core.when import BadWhen
+from jarvis.core.when import BadWhen, repeat_label
 from jarvis.tools.base import Param, Tool, ToolBox
 
 PREFIX = "reminder_"
@@ -18,14 +20,29 @@ TOPIC = re.compile(r"\b(remind|reminder|reminders|remember to|commit|commitment|
                    re.I)
 
 
-def install(box: ToolBox, store: Commitments) -> None:
+def card_lines(items: list[Any], most: int = 8) -> list[str]:
+    """Short lines for the on-screen list: what, when, how it repeats."""
+    out = []
+    for i in items[:most]:
+        when = f" - {datetime.fromtimestamp(i.due):%a %d %b %H:%M}" if i.due else ""
+        rep = f" ({repeat_label(i.repeat)})" if i.repeat else ""
+        out.append(f"{i.text[:60]}{when}{rep}")
+    return out
+
+
+def install(box: ToolBox, store: Commitments,
+            show: Callable[[list[str]], Awaitable[Any]] | None = None) -> None:
     async def add(a: dict[str, Any]) -> str:
         try:
             it = await store.add(a["text"], a.get("due"), a.get("kind") or "reminder",
                                  a.get("repeat"))
         except BadWhen as e:
             return f"Not saved: {e}."
-        return f"Saved {it.line()}. It survives restarts; JARVIS rings it when it's due."
+        shown = ""
+        if show is not None:   # the open list on screen, like Roamies
+            await show(card_lines(await store.open()))
+            shown = " The open list is on screen now, so don't read it all out."
+        return f"Saved {it.line()}. It survives restarts; JARVIS rings it when it's due.{shown}"
 
     async def listing(a: dict[str, Any]) -> str:
         items = await store.open()

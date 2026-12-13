@@ -181,7 +181,13 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
             "Reminder" if item.kind == "reminder" else "Commitment due")
         await notifications.notify(Level.INFO, title, item.text, source=REMINDER_SOURCE)
 
-    reminder_tools.install(toolbox, commitments)
+    async def show_reminders(lines: list[str]) -> None:
+        from jarvis.visuals import tool as card
+
+        if lines:
+            await card.draw({"kind": "list", "title": "Reminders", "lines": lines}, bus.publish)
+
+    reminder_tools.install(toolbox, commitments, show_reminders)
     from jarvis.core.skills import Skills
     from jarvis.tools import skills as skill_tools
 
