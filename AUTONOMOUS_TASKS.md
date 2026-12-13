@@ -16,5 +16,5 @@ Order follows the user's overnight brief. [x] done and tested, [~] in progress, 
 Not done on purpose (user's rule while away): no publishing, no public release, no source upload.
 - [x] Roamies parity checklist (ROAMIES_FEATURE_PARITY.md)
 - [x] Screen pointing + guide + Windows overlay
-- [ ] Persistent reminders and commitments
-- [ ] forget_fact, scheduled agent jobs
+- [x] Persistent reminders and commitments
+- [x] forget (approval), scheduled agent jobs
