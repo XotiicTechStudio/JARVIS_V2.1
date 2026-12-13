@@ -66,6 +66,8 @@ def main(argv: list[str] | None = None) -> int:
 
     async def run() -> None:
         await server.start()
+        if not server.agents.store.agents():
+            server.agents.add_team()   # a new World starts with the premade team, ready to work
         print(f"Worlds running. Data: {folder}")
         print(f"Open: {server.launch_url}")  # printed to your console only, never logged
         if not args.no_browser:

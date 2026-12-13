@@ -177,3 +177,16 @@ async def test_mind_api(tmp_path: Path):
             assert bad.status == 400
     finally:
         await s.stop()
+
+
+async def test_premade_team(tmp_path: Path):
+    w = make_world(tmp_path)
+    w.create_agent({"name": "Scout"})                       # a name already taken is skipped
+    hired = w.add_team()
+    names = [a["name"] for a in hired]
+    assert "Scout" not in names and {"Atlas", "Ticker", "Byte", "Echo", "Judge"} <= set(names)
+    assert w.add_team() == []                                # adding again changes nothing
+    roles = {a.role for a in w.store.agents()}
+    assert {"manager", "reviewer", "researcher", "writer"} <= roles
+    ticker = next(a for a in w.store.agents() if a.name == "Ticker")
+    assert "web_search" in ticker.tools and "never claim" in ticker.instructions.lower()

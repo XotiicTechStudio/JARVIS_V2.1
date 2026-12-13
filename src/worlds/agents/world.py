@@ -14,7 +14,7 @@ from typing import Any
 
 from worlds.agents.llm import Model, OllamaModel, local_models
 from worlds.agents.mind import Chatter, MindStore, remember_event
-from worlds.agents.models import TEMPLATES, ConfigError, validate_agent
+from worlds.agents.models import TEAM, TEMPLATES, ConfigError, validate_agent
 from worlds.agents.store import AgentStore
 from worlds.agents.team import Team
 from worlds.agents.tools import Workspace
@@ -61,6 +61,11 @@ class AgentWorld:
         a = validate_agent(data)
         self.store.save_agent(a)
         return a.to_dict()
+
+    def add_team(self) -> list[dict[str, Any]]:
+        """Hire the premade team: every member whose name isn't taken yet. Returns the new ones."""
+        have = {a.name.lower() for a in self.store.agents()}
+        return [self.create_agent(dict(m)) for m in TEAM if m["name"].lower() not in have]
 
     def update_agent(self, agent_id: str, data: dict[str, Any]) -> dict[str, Any]:
         old = self.store.agent(agent_id)

@@ -12,6 +12,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { asleep as bedAsleep, bindBedtime, bedtimeHtml, override as bedOverride } from "/static/sleep.js";
 import { animateRobot, LIE, loadRobot, makeRobot as makeXtech, robotReady, setRobotEnv } from "/static/robot.js";
+import { mindHtml } from "/static/mind.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -534,7 +535,7 @@ function syncRobots() {
 // garden or its armchair; at bedtime it sleeps in its own bed. Robots walk in and out by the door.
 const BED_TOP = .5, RH = 2.4;
 // asleep by the user's bedtime setting (automatic = at night); a robot at work never sleeps
-const wantsBed = b => !b.busy && bedAsleep("agents", b.agent.id, night);
+const wantsBed = b => !b.busy && !b.meet && bedAsleep("agents", b.agent.id, night);
 const HOUSE_LOCAL = { bed: [-1.15, -.6], chair: [1.2, -1.3], doorIn: [1.1, 1.4], doorOut: [1.1, 3.6], porch: [-.9, 3.4], garden: [-1.8, 5.2] };
 function houseSpot(b, key) { return b.house.localToWorld(new THREE.Vector3(HOUSE_LOCAL[key][0], 0, HOUSE_LOCAL[key][1])); }
 function houseOf(b) {
@@ -594,6 +595,7 @@ function pickTarget(b) {
   const p = PLACES[b.place];
   b.toBed = wantsBed(b);
   houseOf(b);
+  if (b.meet) { planTo(b, b.meet.clone()); return; }       // walking over to talk with someone
   if (b.toBed) { planTo(b, b.bed.getWorldPosition(new THREE.Vector3())); return; }
   if (b.busy) {   // at work: at its building's door, side by side
     const s = b.slot, off = (s % 6 - 2.5) * 1.6;
@@ -721,6 +723,7 @@ function tick() {
     if (b.wait > 0) b.wait -= dt;
     else {
       if (b.hasTarget && b.path?.length && b.g.position.distanceTo(b.target) < .3) b.target.copy(b.path.shift());
+      else if (b.meet && b.hasTarget && b.g.position.distanceTo(b.target) < .3) b.wait = .5;
       else if (!b.hasTarget || b.g.position.distanceTo(b.target) < .3) { if (b.hasTarget && !b.busy) b.wait = 4 + b.r() * 10; pickTarget(b); b.hasTarget = true; }
       v3.subVectors(b.target, b.g.position); v3.y = 0; const d = v3.length();
       if (d > .05) { const sp = b.busy ? 6 : 2.2; b.g.position.addScaledVector(v3.normalize(), Math.min(d, sp * dt)); b.g.rotation.y = Math.atan2(v3.x, v3.z); b.moving = true; }
@@ -728,6 +731,7 @@ function tick() {
     }
     if (b.wait > 0) b.moving = false;
     if (b.busy && b.g.position.distanceTo(b.target) < .4) b.g.rotation.y = Math.PI;   // face the building
+    if (b.meet && b.partner && !b.moving) { const o = robots.get(b.partner); if (o) b.g.rotation.y = Math.atan2(o.g.position.x - b.g.position.x, o.g.position.z - b.g.position.z); }
     b.asleep = b.toBed && !b.moving && !b.path?.length && Math.hypot(b.g.position.x - b.target.x, b.g.position.z - b.target.z) < .3;
     if (b.g.userData.robot) b.g.position.y = b.asleep ? BED_TOP - LIE * RH : 0;
     if (b.asleep) b.g.rotation.y = b.house ? b.house.rotation.y : 0;
@@ -735,21 +739,24 @@ function tick() {
     if (b.bed) { b.bed.userData.cover.visible = !!b.asleep; b.bed.userData.flat.visible = !b.asleep; }
     if (b.g.userData.robot) {
       const st = b.agent.live?.status;
-      const mode = b.asleep ? "sleep" : b.moving ? "walk" : b.busy ? (st === "thinking" || st === "planning" ? "think" : "work")
+      const mode = b.asleep ? "sleep" : b.moving ? "walk" : saying ? (Math.sin(t * 2 + b.phase) > .6 ? "wave" : "think") : b.busy ? (st === "thinking" || st === "planning" ? "think" : "work")
         : st === "completed" ? "cheer" : st === "failed" ? "sad" : (Math.sin(t * .3 + b.phase * 3) > .97 ? "wave" : "idle");
       animateRobot(b.g, t, mode, b.busy && b.moving ? 1.6 : 1);
     } else b.g.position.y = Math.abs(Math.sin(t * (b.busy ? 9 : 5) + b.phase)) * .12;
     b.ring.material.opacity = b.busy ? .55 + Math.sin(t * 5) * .3 : (sel.kind === "agent" && sel.id === b.agent.id ? .8 : 0);
     // a bubble over busy or selected robots: their real status
-    const show = b.busy || (sel.kind === "agent" && sel.id === b.agent.id);
+    const saying = b.say && b.say.until > performance.now() ? b.say : null;
+    const show = saying || b.busy || (sel.kind === "agent" && sel.id === b.agent.id);
     if (show) {
       v3.copy(b.g.position); v3.y += 3; v3.project(camera);
       const vis = v3.z < 1 && Math.abs(v3.x) < 1.1 && Math.abs(v3.y) < 1.1;
       b.tip.hidden = !vis;
       if (vis) {
         b.tip.style.transform = `translate(${(v3.x * .5 + .5) * rect.width}px, ${(-v3.y * .5 + .5) * rect.height}px) translate(-50%, -100%)`;
-        const st = b.asleep ? "asleep" : b.agent.live?.status || "idle", tool = b.agent.live?.tool;
-        b.tip.innerHTML = `<b>${esc(b.agent.name)}</b><small>${esc(st)}${tool ? " · " + esc(tool) : ""}</small>`;
+        b.tip.classList.toggle("say", !!saying);
+        if (saying) { if (b.tip.dataset.k !== saying.text) { b.tip.dataset.k = saying.text; b.tip.innerHTML = `<b>${esc(b.agent.name)}</b><span>${esc(saying.text)}</span>`; } }
+        else { const st = b.asleep ? "asleep" : b.agent.live?.status || "idle", tool = b.agent.live?.tool, k = st + tool;
+          if (b.tip.dataset.k !== k) { b.tip.dataset.k = k; b.tip.innerHTML = `<b>${esc(b.agent.name)}</b><small>${esc(st)}${tool ? " · " + esc(tool) : ""}</small>`; } }
       }
     } else b.tip.hidden = true;
   }
@@ -789,16 +796,23 @@ function showPlace(key) {
 async function showAgent(id) {
   sel = { kind: "agent", id };
   const a = AG.find(x => x.id === id); if (!a) return;
-  const mine = feed.filter(e => e.agent === id).slice(-30).reverse();
+  let mind = null;
+  try { mind = await api(`/api/agents/${id}/mind`); } catch { mind = null; }
+  if (sel.kind !== "agent" || sel.id !== id) return;          // clicked something else meanwhile
+  const others = AG.filter(x => x.id !== id);
   $("pPanel").innerHTML = `<h3>${esc(a.name)}</h3>
     <p class="small">${esc(a.role)} · lives in ${PLACES[placeOf(a)].name} · model: ${esc(a.model || "World default")}</p>
     <p class="small">Tools: ${a.tools.map(esc).join(", ") || "none"} · up to ${a.max_iterations} steps, ${a.timeout_s} s per task</p>
     ${a.personality ? `<p class="small"><i>${esc(a.personality)}</i></p>` : ""}
     <p><span class="pill">${esc(a.live?.status || "idle")}</span> ${a.live?.run ? `<button id="pRun">See the job</button>` : ""}</p>
-    <h4>Thoughts and actions <small>this session, real events</small></h4>
-    <div class="pfeed">${mine.map(feedRow).join("") || `<p class="small">Nothing yet. Thoughts show here while it works.</p>`}</div>
+    ${mind ? mindHtml(mind) : `<p class="small">Couldn't load its mind.</p>`}
+    ${others.length ? `<form id="pTalk" class="ptalk"><select id="pTalkTo">${others.map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join("")}</select>
+      <input id="pTalkTopic" maxlength="300" placeholder="Topic (optional)"><button>Talk</button></form>` : ""}
     <p><button id="pSleep">${robots.get(id) && wantsBed(robots.get(id)) ? "Wake up" : "Send to bed"}</button> <button id="pEdit">Change how it works</button> <button class="danger" id="pFire">Remove this agent</button></p><p class="small" id="pAgentMsg"></p>`;
   $("pEdit").addEventListener("click", () => editAgent(a));
+  $("pTalk")?.addEventListener("submit", async ev => { ev.preventDefault();
+    try { await api("/api/agents/chat", { a: id, b: $("pTalkTo").value, topic: $("pTalkTopic").value.trim(), lines: 6 }); $("pAgentMsg").textContent = "They're walking over to talk."; }
+    catch (err) { $("pAgentMsg").textContent = err.message; } });
   $("pSleep").addEventListener("click", () => { bedOverride("agents", id, !!robots.get(id) && wantsBed(robots.get(id))); setTimeout(() => showAgent(id), 50); });
   $("pRun")?.addEventListener("click", () => showRun(a.live.run));
   $("pFire").addEventListener("click", async () => {
@@ -860,7 +874,7 @@ function showGuide() {
       and at least one worker (planner, researcher, writer or specialist).</p>
     <h4>How to use it</h4>
     <ol class="small">
-      <li>Click a building and press <b>Hire</b>, or hire a template below. <b>Hire a starter team</b> on the job board makes a full team.</li>
+      <li>Click a building and press <b>Hire</b>, or hire a template below. <b>Add the premade team</b> on the job board hires Atlas, Nova, Scout, Ticker, Byte, Echo, Ledger and Judge, ready to work.</li>
       <li>Click the <b>fountain</b> (the idea globe) to open the job board. Type what you want, tick a team, press <b>Start the job</b>.</li>
       <li>Watch the robots walk to work. Their thoughts show in the <b>Brain feed</b> and orbit the globe.</li>
       <li>When it's done a letter flies from the Post Office. Open the job to read the report and the review.</li>
@@ -897,7 +911,7 @@ async function showJobs() {
   $("pPanel").innerHTML = `<h3 style="color:#ffd36b">Job board <small>the fountain</small></h3>
     <form id="pJob"><textarea id="pGoal" rows="3" maxlength="2000" placeholder="What should the team do? e.g. Write a 1-page plan for my Roblox obby's first 5 levels"></textarea>
       <p class="small">Pick a team: one manager, one reviewer and at least one worker.</p><div class="pchecks">${pickList || `<p class="small">Hire agents first (click a building).</p>`}</div>
-      <button class="primary">Start the job</button> <button type="button" id="pStarter">Hire a starter team</button><p class="small" id="pJobMsg"></p></form>
+      <button class="primary">Start the job</button> <button type="button" id="pStarter">Add the premade team</button><p class="small" id="pJobMsg"></p></form>
     <h4>Jobs</h4>${RUNS.slice(0, 15).map(r => `<div class="prun s-${esc(r.state)}" data-run="${r.id}"><b>${esc(r.goal.slice(0, 80))}</b><small>${esc(r.state)}${r.ok ? " · passed" : ""} · ${clock(r.created)}</small></div>`).join("") || `<p class="small">No jobs yet.</p>`}`;
   $("pJob").addEventListener("submit", async e => {
     e.preventDefault();
@@ -906,7 +920,8 @@ async function showJobs() {
     catch (err) { $("pJobMsg").textContent = err.message; }
   });
   $("pStarter").addEventListener("click", async () => {
-    try { for (const t of ["manager", "planner", "writer", "reviewer"]) await api("/api/agents", { template: t }); await load(); showJobs(); }
+    try { const r = await api("/api/agents/team", {}); await load(); showJobs();
+      $("pJobMsg").textContent = r.hired.length ? `Hired ${r.hired.map(a => a.name).join(", ")}. They're walking to work.` : "The whole premade team is already here."; }
     catch (err) { $("pJobMsg").textContent = err.message; }
   });
 }
@@ -937,6 +952,17 @@ async function load() {
   $("pStats").textContent = `${AG.length} agents · ${AG.filter(a => BUSY.has(a.live?.status)).length} busy`;
 }
 let es = null, refresh = null;
+// two agents meet on the plaza to talk: they walk over, face each other, lines show as bubbles
+function onChat(e) {
+  const A = robots.get(e.a), B = robots.get(e.b); if (!A || !B) return;
+  if (e.state === "start") {
+    let h = 0; for (const ch of e.convo) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const ang = (h % 360) / 180 * Math.PI, c = new THREE.Vector3(Math.cos(ang) * 9.5, 0, Math.sin(ang) * 9.5);
+    const side = new THREE.Vector3(-Math.sin(ang), 0, Math.cos(ang)).multiplyScalar(.85);
+    A.meet = c.clone().add(side); B.meet = c.clone().sub(side); A.partner = B.agent.id; B.partner = A.agent.id;
+  } else { for (const x of [A, B]) { x.meet = null; x.partner = null; } }
+  for (const x of [A, B]) { x.hasTarget = false; x.wait = 0; x.path = []; }
+}
 function live() {
   if (es) return;
   es = new EventSource("/api/agents/stream");
@@ -948,6 +974,9 @@ function live() {
     if (e.kind === "agent.status") { const a = AG.find(x => x.id === e.agent); if (a) { a.live = { ...a.live, status: e.status, tool: e.tool }; const b = robots.get(a.id); if (b) { b.busy = BUSY.has(e.status); b.hasTarget = false; } } }
     if (e.kind === "agent.tool") { const a = AG.find(x => x.id === e.agent); if (a) a.live = { ...a.live, tool: e.tool }; }
     if (e.kind === "run.finished") { sendLetter(); }
+    if (e.kind === "agent.chat") onChat(e);
+    if (e.kind === "agent.say") { const b = robots.get(e.agent); if (b) b.say = { text: e.text, until: performance.now() + 9000 };
+      if (sel.kind === "agent" && (sel.id === e.agent || sel.id === e.to)) showAgent(sel.id); }
     clearTimeout(refresh); refresh = setTimeout(async () => {
       await load();
       if (sel.kind === "brain") showBrain(); else if (sel.kind === "agent") showAgent(sel.id); else if (sel.kind === "run") showRun(sel.id);
@@ -956,6 +985,7 @@ function live() {
 }
 window.Planet = {
   look: (x, z, d = 20) => goTo(new THREE.Vector3(x, 0, z), d),   // for checks from the console
+  showAgent(id) { const b = robots.get(id); if (b) goTo(b.g.position.clone(), 14); showAgent(id); },
   async open() {
     await loadRobot().catch(() => null);   // the XTECH robot model (falls back to simple robots)
     init();

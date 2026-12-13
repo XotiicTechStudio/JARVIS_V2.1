@@ -789,6 +789,9 @@ class WorldsServer:
             raise ConfigError("bad filter")
         return web.json_response(self.agents.feed(int(a) if a.isdigit() else 0, agent, kinds))
 
+    async def agent_team(self, request: web.Request) -> web.Response:
+        return web.json_response({"hired": self.agents.add_team()})
+
     async def agent_chat(self, request: web.Request) -> web.Response:
         b = await self._body(request)
         convo = self.agents.chatter.start(b.get("a"), b.get("b"), b.get("topic", ""),
@@ -962,6 +965,7 @@ class WorldsServer:
         g("/api/agents/{agent}/mind", self.agent_mind)
         g("/api/agents/feed", self.agent_feed)
         p("/api/agents/chat", self.agent_chat)
+        p("/api/agents/team", self.agent_team)
         g("/api/agents/chatter", self.agent_chatter)
         p("/api/agents/chatter", self.agent_chatter)
         g("/api/runs", self.run_list)

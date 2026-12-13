@@ -472,3 +472,41 @@ dialog { background: var(--panel); border: 1px solid var(--line2); border-radius
 .card .btns button.primary:hover { border-color: var(--accent); }
 .card h4 { font-size: 15px; }
 #chart, .equity, .city-wrap { background: var(--bg2) !important; }
+
+/* Agent World: Thoughts tab and minds */
+.thoughts { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 14px; padding: 14px 22px; }
+.th-main { min-height: calc(100vh - 110px); display: flex; flex-direction: column; margin: 0; }
+.th-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.th-bar h3 { margin: 0; flex: 1; min-width: 260px; }
+.th-kinds { display: flex; gap: 4px; } .th-kinds button.on { border-color: var(--accent); }
+.th-list { overflow-y: auto; max-height: calc(100vh - 190px); }
+.th-side { display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 110px); overflow-y: auto; }
+.th-side .panel { margin: 0; } .th-side input:not([type=checkbox]) { width: 100%; margin: 6px 0; }
+.th-side .row select { flex: 1; }
+.th-agents { display: grid; gap: 4px; }
+.th-agent { display: flex; gap: 8px; align-items: center; text-align: left; background: none; border-color: transparent; }
+.th-agent.on, .th-agent:hover { background: var(--raise); border-color: var(--line2); }
+.th-agent small { margin-left: auto; } .th-agent i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.th-agent i.st-thinking, .th-agent i.st-working, .th-agent i.st-researching, .th-agent i.st-planning, .th-agent i.st-executing { background: var(--good); }
+.th-agent i.st-communicating { background: #9db4ff; }
+.th-mind-head { display: flex; align-items: baseline; gap: 8px; } .th-mind-head h3 { margin: 0; color: var(--text); font-size: 14px; text-transform: none; letter-spacing: 0; }
+.th-mind-head button { margin-left: auto; padding: 4px 9px; font-size: 12px; }
+.mrow { display: grid; grid-template-columns: 74px auto 1fr auto; gap: 4px 10px; align-items: baseline; padding: 8px 2px; border-bottom: 1px solid var(--line); font-size: 13.5px; line-height: 1.45; }
+.mrow i { font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+.mrow.k-thought i { color: #c9a4ff; } .mrow.k-said i { color: #9db4ff; } .mrow.k-heard i { color: #7f93c8; }
+.mrow.k-job i { color: var(--warn); } .mrow.k-task i { color: var(--good); }
+.mrow b.mr-who { cursor: pointer; } .mrow b.mr-who:hover { text-decoration: underline; }
+.mrow time { color: var(--dim); font-size: 11.5px; white-space: nowrap; }
+.mind .mrow, .mlist .mrow { grid-template-columns: 64px 1fr auto; }
+.mind h4 { margin: 14px 0 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; }
+.mind-now { display: grid; gap: 2px; padding: 10px; background: var(--bg2); border: 1px solid var(--line); border-radius: 6px; }
+.mind-now span { font-size: 10.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .07em; }
+.empty-note { padding: 30px; text-align: center; }
+@media (max-width: 1000px) { .thoughts { grid-template-columns: 1fr; } }
+/* a robot speaking on the planet */
+.ftip.say { max-width: 280px; background: rgba(245, 245, 250, .96); color: #15151a; border-color: #fff; }
+.ftip.say b { color: #15151a; } .ftip.say span { display: block; font-size: 13px; line-height: 1.35; }
+.ptalk { display: flex; gap: 6px; margin: 12px 0 6px; } .ptalk input { flex: 1; min-width: 0; }
+.mrow, .mind .mrow, .mlist .mrow { grid-template-columns: 62px 1fr auto; }
+.mr-head { margin-bottom: 2px; } .mr-head small { margin-left: 4px; }
+.mr-body span { display: block; }

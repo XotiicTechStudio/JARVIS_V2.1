@@ -9,7 +9,7 @@
 <body class="hq">
 <header class="top">
   <div class="brand"><div class="logo"></div><div><b>AGENT WORLD</b><small>Your agents' planet · made by XotiicTech</small></div></div>
-  <nav class="hqnav"><button id="goPlanet" class="on">Planet</button><button id="goWarehouse">Project warehouse</button></nav>
+  <nav class="hqnav"><button id="goPlanet" class="on">Planet</button><button id="goWarehouse">Project warehouse</button><button id="goThoughts">Thoughts</button></nav>
   <span class="pill" id="pStats"></span>
   <span class="pill">Agents run on your PC's local AI (Ollama)</span>
 </header>
@@ -21,6 +21,27 @@
       <div class="planet-tools"><button id="pJobs">Job board</button><button id="pBrain">Brain feed</button><button id="pGuide">? How agents work</button><button id="pBed">Bedtime</button><button id="pNight"></button></div>
       <div class="city-hint">Drag to look around · click a building, a robot or the fountain · Esc flies back</div></div>
     <aside class="panel planet-side"><p class="small" id="pMsg"></p><div id="pPanel"></div></aside>
+  </div>
+</section>
+<section id="viewThoughts" class="tab">
+  <div class="thoughts">
+    <div class="th-main panel">
+      <div class="th-bar"><h3>Thoughts <small>what every agent is thinking, saying and doing, live</small></h3>
+        <div class="th-kinds" id="thKinds"><button data-k="all" class="on">Everything</button><button data-k="thinking">Thinking</button><button data-k="saying">Saying</button><button data-k="work">Jobs and results</button></div>
+        <select id="thWho"></select></div>
+      <div id="thList" class="th-list"></div>
+    </div>
+    <aside class="th-side">
+      <div class="panel"><h3>Agents</h3><div id="thAgents" class="th-agents"></div></div>
+      <div class="panel" id="thMind"></div>
+      <form class="panel" id="thTalk"><h3>Make two agents talk</h3>
+        <div class="row"><select id="thA"></select><select id="thB"></select></div>
+        <input id="thTopic" maxlength="300" placeholder="Topic (optional): e.g. ideas for my next video">
+        <button class="primary">Start the chat</button><p class="small" id="thTalkMsg"></p>
+        <label class="tg"><input type="checkbox" id="thSmall"> Small talk on its own, every <input id="thMins" type="number" min="5" max="240" style="width:64px"> min</label>
+        <p class="small" id="thSmallNote"></p>
+      </form>
+    </aside>
   </div>
 </section>
 <section id="tab-factory" class="tab">
@@ -54,23 +75,29 @@
 <script type="module">
 import "/static/planet.js";
 import "/static/factory.js";
+import "/static/thoughts.js";
 let inside = false;
 function view(v) {
-  const w = v === "warehouse";
-  document.getElementById("viewPlanet").classList.toggle("on", !w);
+  const w = v === "warehouse", t = v === "thoughts", p = !w && !t;
+  document.getElementById("viewPlanet").classList.toggle("on", p);
   document.getElementById("tab-factory").classList.toggle("on", w);
-  document.getElementById("goPlanet").classList.toggle("on", !w);
+  document.getElementById("viewThoughts").classList.toggle("on", t);
+  document.getElementById("goPlanet").classList.toggle("on", p);
   document.getElementById("goWarehouse").classList.toggle("on", w);
+  document.getElementById("goThoughts").classList.toggle("on", t);
   if (w && !inside) { inside = true; window.Factory.open(); }
-  if (!w) window.Planet.resize();
-  history.replaceState(null, "", w ? "#warehouse" : "#planet");
+  if (t) window.Thoughts.open(); else window.Thoughts.close();
+  if (p) window.Planet.resize();
+  history.replaceState(null, "", "#" + (w ? "warehouse" : t ? "thoughts" : "planet"));
 }
 window.AgentHQ = { view };
 document.getElementById("goPlanet").onclick = () => view("planet");
 document.getElementById("goWarehouse").onclick = () => view("warehouse");
 document.getElementById("factoryOut").onclick = () => view("planet");
+document.getElementById("goThoughts").onclick = () => view("thoughts");
 window.Planet.open();
 if (location.hash === "#warehouse") view("warehouse");
+if (location.hash === "#thoughts") view("thoughts");
 </script>
 </body>
 </html>
