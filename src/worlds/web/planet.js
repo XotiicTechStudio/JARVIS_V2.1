@@ -154,17 +154,97 @@ function plaza() {
   water.userData.place = "fountain";
   const dome = new THREE.Mesh(new THREE.SphereGeometry(2, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), M.gold); dome.position.y = 1; g.add(dome);
   fountainJet = CYL(.18, .3, 6, new THREE.MeshBasicMaterial({ color: 0xfff1c4, transparent: true, opacity: .8 }), 0, 5.5, 0, g, 12);
-  const crown = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), M.gold); crown.position.y = 9; g.add(crown); g.userData.crown = crown;
-  const halo = new THREE.Mesh(new THREE.TorusGeometry(2.2, .08, 8, 48), new THREE.MeshBasicMaterial({ color: 0xffe29a })); halo.position.y = 9; g.add(halo); g.userData.halo = halo;
+  // the IDEA GLOBE: a glowing globe over the fountain; every job's goal and the agents' newest
+  // thoughts orbit it as idea cards (real ones only). Click it for the job board.
+  const globe = new THREE.Group(); globe.position.y = 12; g.add(globe); g.userData.globe = globe;
+  const core = new THREE.Mesh(new THREE.SphereGeometry(3.6, 48, 32), new THREE.MeshPhysicalMaterial({
+    color: 0x9fd8ff, emissive: 0x2a6cff, emissiveIntensity: .55, transparent: true, opacity: .55, roughness: .1, transmission: .3, clearcoat: 1 }));
+  globe.add(core); g.userData.core = core;
+  const grid = new THREE.Mesh(new THREE.SphereGeometry(3.7, 24, 16), new THREE.MeshBasicMaterial({ color: 0xbfe6ff, wireframe: true, transparent: true, opacity: .35 }));
+  globe.add(grid); g.userData.grid = grid;
+  const inner = new THREE.Mesh(new THREE.IcosahedronGeometry(1.4, 1), new THREE.MeshBasicMaterial({ color: 0xffe29a, wireframe: true }));
+  globe.add(inner); g.userData.inner = inner;
+  for (const [r, tilt] of [[5.2, .4], [6.1, -.7], [7, 1.1]]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, .05, 6, 96), new THREE.MeshBasicMaterial({ color: 0xffe29a, transparent: true, opacity: .45 }));
+    ring.rotation.set(Math.PI / 2 + tilt, 0, tilt * .5); globe.add(ring);
+  }
+  const stand = CYL(.25, .5, 8, M.gold, 0, 5, 0, g, 12);
+  const sparks = new THREE.BufferGeometry(); const sp = new Float32Array(240 * 3);
+  for (let i = 0; i < 240; i++) { const u = Math.random() * Math.PI * 2, v = Math.acos(2 * Math.random() - 1), r = 4 + Math.random() * 4; sp.set([r * Math.sin(v) * Math.cos(u), r * Math.cos(v), r * Math.sin(v) * Math.sin(u)], i * 3); }
+  sparks.setAttribute("position", new THREE.BufferAttribute(sp, 3));
+  const dots = new THREE.Points(sparks, new THREE.PointsMaterial({ color: 0xfff1c4, size: .18, transparent: true, opacity: .8 })); globe.add(dots); g.userData.dots = dots;
+  const crown = inner, halo = grid; g.userData.crown = crown; g.userData.halo = halo; void stand;
   for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; tree(Math.cos(a) * 10, Math.sin(a) * 10, g, .9); }
   for (let i = 0; i < 12; i++) { const a = (i + .5) / 12 * Math.PI * 2; lamp(Math.cos(a) * 18, Math.sin(a) * 18, g); }
   g.traverse(o => { if (o.isMesh) { o.userData.place = "fountain"; pick.push(o); } });
   scene.add(g); return g;
 }
 let fountain;
+// idea cards orbiting the globe: the newest job goals and agents' thoughts (real events only)
+const ideaCards = [];
+function ideaCard(text, color) {
+  const c = document.createElement("canvas"); c.width = 512; c.height = 128;
+  const x = c.getContext("2d");
+  x.fillStyle = "rgba(14,18,40,.88)"; x.beginPath(); x.roundRect(4, 4, 504, 120, 18); x.fill();
+  x.strokeStyle = color; x.lineWidth = 4; x.stroke();
+  x.fillStyle = color; x.font = "600 26px Segoe UI, sans-serif"; x.fillText("💡", 18, 50);
+  x.fillStyle = "#eef2ff"; x.font = "500 26px Segoe UI, sans-serif";
+  const words = String(text).split(/\s+/); let line = "", y = 46, lines = 0;
+  for (const w of words) { if (x.measureText(line + w).width > 420) { x.fillText(line, 64, y); y += 34; line = ""; if (++lines === 2) break; } line += w + " "; }
+  if (lines < 2) x.fillText(line.trim(), 64, y); else x.fillText("…", 470, 112);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false })); sp.scale.set(7, 1.75, 1);
+  return sp;
+}
+function setIdeas(list) {
+  const key = list.map(i => i.text).join("|");
+  if (fountain.userData.ideaKey === key) return;
+  fountain.userData.ideaKey = key;
+  ideaCards.splice(0).forEach(c => { c.sp.parent?.remove(c.sp); c.sp.material.map.dispose(); });
+  list.slice(0, 8).forEach((it, i, arr) => {
+    const sp = ideaCard(it.text, it.color); fountain.userData.globe.add(sp);
+    ideaCards.push({ sp, a: i / arr.length * Math.PI * 2, r: 8.5 + (i % 2) * 1.6, y: ((i % 3) - 1) * 2.4 });
+  });
+}
+function refreshIdeas() {
+  const goals = RUNS.slice(0, 4).map(r => ({ text: (r.state === "running" ? "Working on: " : "") + r.goal, color: r.state === "running" ? "#9dffc4" : "#ffe29a" }));
+  const thoughts = feed.filter(e => e.kind === "agent.tool" && e.thought).slice(-4).reverse()
+    .map(e => ({ text: `${AG.find(a => a.id === e.agent)?.name || "agent"}: ${e.thought}`, color: "#9fd8ff" }));
+  setIdeas([...goals, ...thoughts].length ? [...goals, ...thoughts] : [{ text: "Start a job at the fountain: its goal shows up here", color: "#ffe29a" }]);
+}
+
+// real-world detail so buildings don't look like plain boxes: a sidewalk with a curb, a lit
+// entrance with an awning, rooftop AC units, a water tank and vents, benches and bins out front
+function details(g, key) {
+  const box = new THREE.Box3().setFromObject(g), size = box.getSize(new THREE.Vector3());
+  const w = Math.min(size.x, 34), d = Math.min(size.z, 20), r = rngOf(key.length * 97);
+  BOX(w + 4, .25, d + 4, M.paving, 0, .12, 0, g);                    // sidewalk
+  BOX(w + 4.4, .3, .3, M.white, 0, .15, d / 2 + 2.1, g);             // curb
+  if (key !== "builders" && key !== "exam") {
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.6), new THREE.MeshBasicMaterial({ color: 0xffd9a0 }));
+    door.position.set(0, 1.3, d / 2 + .06); g.add(door);
+    const awning = BOX(3.6, .18, 1.6, new THREE.MeshStandardMaterial({ color: new THREE.Color(PLACES[key].color).multiplyScalar(.6), roughness: .6 }), 0, 2.9, d / 2 + .8, g);
+    awning.rotation.x = .12;
+  }
+  // roof clutter on flat roofs
+  const top = { idea: 16.6, studio: 8.5, post: 6.5, data: 30.6 }[key];
+  if (top) {
+    const rw = key === "data" ? 6 : Math.min(w, 11) - 3, rd = key === "data" ? 6 : Math.min(d, 9) - 3;
+    for (let i = 0; i < 3; i++) BOX(1.4, .9, 1.1, M.steel, (r() - .5) * rw, top + .45, (r() - .5) * rd, g);
+    const tank = CYL(.9, .9, 1.6, std(0x6b5a48, { roughness: .9 }), (r() - .5) * rw, top + 1.8, (r() - .5) * rd, g, 14);
+    for (const sx of [-.6, .6]) CYL(.06, .06, 1, M.dark, tank.position.x + sx, top + .5, tank.position.z, g, 6);
+    CYL(.25, .25, .6, M.steel, (r() - .5) * rw, top + .3, (r() - .5) * rd, g, 10);
+  }
+  for (const sx of [-1, 1]) {                                          // bench and bin out front
+    BOX(2.2, .12, .6, std(0x6b4a33), sx * (w / 2 - 1), .55, d / 2 + 2.9, g);
+    BOX(2.2, .5, .08, std(0x6b4a33), sx * (w / 2 - 1), .85, d / 2 + 3.2, g);
+    CYL(.3, .26, .8, M.dark, sx * (w / 2 + .8), .4, d / 2 + 2.9, g, 10);
+  }
+}
 function building(key, make) {
   const p = PLACES[key], g = new THREE.Group(); g.position.set(p.x, 0, p.z);
   const h = make(g, p);
+  details(g, key);
   g.traverse(o => { if (o.isMesh) { o.userData.place = key; pick.push(o); } });
   // the sign: "NAME / N here · M busy" from real data
   const c = document.createElement("canvas"); c.width = 512; c.height = 150;
@@ -413,7 +493,11 @@ function tick() {
   }
   M.clouds.map.offset.x = t * .004; M.clouds.map.offset.y = t * .002;
   const anyBusy = AG.some(a => BUSY.has(a.live?.status));
-  fountain.userData.crown.rotation.y = t * (anyBusy ? 1.6 : .5); fountain.userData.halo.rotation.x = Math.PI / 2 + Math.sin(t) * .2;
+  fountain.userData.crown.rotation.y = t * (anyBusy ? 1.6 : .5); fountain.userData.crown.rotation.x = t * .3;
+  fountain.userData.halo.rotation.y = t * .08; fountain.userData.dots.rotation.y = -t * .05;
+  fountain.userData.core.material.emissiveIntensity = .45 + (anyBusy ? .35 + Math.sin(t * 4) * .2 : Math.sin(t) * .08);
+  fountain.userData.globe.position.y = 12 + Math.sin(t * .8) * .4;
+  ideaCards.forEach(c => { const a = c.a + t * .12; c.sp.position.set(Math.cos(a) * c.r, c.y + Math.sin(t + c.a) * .3, Math.sin(a) * c.r); });
   fountainJet.scale.y = .8 + Math.sin(t * 6) * .08 + (anyBusy ? .3 : 0);
   if (dish) dish.rotation.y = Math.sin(t * .4) * 1.2;
   if (PLACES.data.blink) PLACES.data.blink.visible = Math.sin(t * 3) > 0;
@@ -569,6 +653,7 @@ async function load() {
   try { AG = await api("/api/agents"); $("pMsg").textContent = ""; }
   catch (e) { $("pMsg").textContent = "Can't reach the World: " + e.message; return; }
   syncRobots();
+  RUNS = await api("/api/runs").catch(() => RUNS); refreshIdeas();
   $("pStats").textContent = `${AG.length} agents · ${AG.filter(a => BUSY.has(a.live?.status)).length} busy`;
 }
 let es = null, refresh = null;
