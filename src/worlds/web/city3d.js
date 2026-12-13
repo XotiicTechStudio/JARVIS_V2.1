@@ -314,7 +314,22 @@ function buildTower(id, k, n) {
   const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(19.2, .05, 19.2)), new THREE.LineBasicMaterial({ color: 0xff2a4f, toneMapped: false }));
   edge.position.y = .82; g.add(edge);
   // the main building
-  const main = new THREE.Group(); main.position.y = .8; g.add(main);
+  // the ground floor is the bot's office (desk and bed inside); the tower stands on top of it
+  const OFF_H = 6.4, OW = 10.4, OD = 10;
+  {
+    const wallM = new THREE.MeshStandardMaterial({ color: 0x12050a, roughness: .6, metalness: .3 });
+    const inM = new THREE.MeshStandardMaterial({ color: 0x2a1016, roughness: .8, emissive: 0x3a0c16, emissiveIntensity: .6 });
+    const ob = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
+    ob(OW, OFF_H, .4, inM, 0, .8 + OFF_H / 2, -OD / 2);                     // back wall
+    for (const sx of [-1, 1]) ob(.4, OFF_H, OD, inM, sx * OW / 2, .8 + OFF_H / 2, 0);   // side walls
+    ob(OW + .6, .6, OD + .6, wallM, 0, .8 + OFF_H + .3, 0);                // ceiling = the tower's floor
+    for (const sx of [-1, 1]) ob(.5, OFF_H, .5, wallM, sx * OW / 2, .8 + OFF_H / 2, OD / 2);   // front pillars
+    ob(OW + .6, .12, .12, neonM, 0, .8 + OFF_H - .1, OD / 2 + .3);          // neon over the open front
+    ob(OW - 1, .08, .4, new THREE.MeshBasicMaterial({ color: 0xffd6dc, toneMapped: false }), 0, .8 + OFF_H - .1, -1);   // ceiling light
+    const glass = ob(OW, OFF_H, .08, new THREE.MeshBasicMaterial({ color: 0xffe6ea, transparent: true, opacity: .04, depthWrite: false, toneMapped: false }), 0, .8 + OFF_H / 2, OD / 2);
+    glass.renderOrder = 2;
+  }
+  const main = new THREE.Group(); main.position.y = .8 + OFF_H + .6; g.add(main);
   const style = STYLES[k % STYLES.length];
   let y = 0;
   if (style === "stepped") {
@@ -358,18 +373,6 @@ function buildTower(id, k, n) {
     for (let i = 1; i < 6; i++) { const s = new THREE.Mesh(new THREE.BoxGeometry(10.3, .16, .2), neonM); s.position.set(0, i * h / 6, 2.3); main.add(s); }
     y = h + 7;
   }
-  // a lit glass lobby at the front with a canopy and two lamp posts
-  {
-    const fz = style === "slab" ? 2.3 : style === "spire" ? 3.1 : style === "cylinder" ? 4.5 : 4.3;
-    const lobby = new THREE.Mesh(new THREE.BoxGeometry(5, 3, 1.6), new THREE.MeshStandardMaterial({ color: 0x2a1208, emissive: 0xffc890, emissiveIntensity: .9, transparent: true, opacity: .9 }));
-    lobby.position.set(0, 1.5, fz + .4); main.add(lobby);
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(6.2, .25, 2.6), darkM); canopy.position.set(0, 3.2, fz + 1); main.add(canopy);
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(6.2, .08, .08), neonM); strip.position.set(0, 3.1, fz + 2.3); main.add(strip);
-    for (const sx of [-3.6, 3.6]) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.06, .08, 2.6, 6), darkM); pole.position.set(sx, 1.3, fz + 2.4); main.add(pole);
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(.22, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe2c4, toneMapped: false })); bulb.position.set(sx, 2.7, fz + 2.4); main.add(bulb);
-    }
-  }
   const spire = new THREE.Mesh(new THREE.ConeGeometry(.7, 6, 8), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffd6dc, emissiveIntensity: 1.5 }));
   spire.position.y = y + 3; main.add(spire); mats.push(spire.material);
   const blink = new THREE.Mesh(new THREE.SphereGeometry(.35, 12, 10), new THREE.MeshBasicMaterial({ color: 0xff1030, toneMapped: false }));
@@ -379,7 +382,7 @@ function buildTower(id, k, n) {
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(7, 2.2), new THREE.MeshBasicMaterial({ map: signT.t, transparent: true, toneMapped: false }));
   sign.position.set(0, 6.5, style === "slab" ? 2.4 : style === "spire" ? 3.15 : style === "cylinder" ? 4.75 : 4.45); main.add(sign);
   // the cluster: smaller buildings of different shapes around the plaza, with roof details
-  const spots = [[-6.5, -6.5], [0, -7], [6.5, -6.5], [-7, 0], [7, 0], [-6.5, 6.5], [6.5, 6.5]];
+  const spots = [[-6.5, -6.5], [0, -7.5], [6.5, -6.5], [-7.6, -1.5], [7.6, -1.5]];   // none in front of the office
   const roofM = new THREE.MeshStandardMaterial({ color: 0x2a0812, emissive: 0xdc143c, emissiveIntensity: .6 });
   spots.forEach(([x, z], i) => {
     if (r() < .12) return;
@@ -414,7 +417,7 @@ function buildTower(id, k, n) {
   const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xff4d6d, transparent: true, opacity: .35, toneMapped: false }));
   g.add(line);
   city.add(g);
-  const tw = { group: g, main, mats, label, beam, halo, hit, line, blink, sign, signT, color, cross, baseTop: y + .8, top: y + .8, scale: 1 };
+  const tw = { group: g, main, mats, label, beam, halo, hit, line, blink, sign, signT, color, cross, baseTop: y + .8 + OFF_H + .6, top: y + .8 + OFF_H + .6, scale: 1 };
   placeTop(tw, 1);
   return tw;
 }
@@ -1134,7 +1137,7 @@ let view = "city";
 let cityCtl, deskCtl;
 if (renderer) {
   cityCtl = new OrbitControls(cityCam, canvas);
-  cityCtl.target.set(0, 10, 0); cityCtl.enableDamping = true; cityCtl.maxPolarAngle = 1.25; cityCtl.minDistance = 30; cityCtl.maxDistance = 330;
+  cityCtl.target.set(0, 10, 0); cityCtl.enableDamping = true; cityCtl.maxPolarAngle = 1.25; cityCtl.minDistance = 10; cityCtl.maxDistance = 330;
   cityCtl.autoRotate = true; cityCtl.autoRotateSpeed = .35;
   cityCtl.addEventListener("start", () => { cityCtl.autoRotate = false; clearTimeout(cityCtl._t); });
   cityCtl.addEventListener("end", () => { cityCtl._t = setTimeout(() => { cityCtl.autoRotate = true; }, 15000); });
@@ -1329,7 +1332,7 @@ const crew = (() => {
   const deskMat = new THREE.MeshStandardMaterial({ color: 0x1a1216, roughness: .35, metalness: .6 });
   const chairMat = new THREE.MeshStandardMaterial({ color: 0x0c0a0c, roughness: .55, metalness: .3 });
   function station(tw) {
-    const g = new THREE.Group(); g.position.set(0, .8, 15.5); g.rotation.y = .35;   // in the office in front of the tower
+    const g = new THREE.Group(); g.position.set(1.2, .8, .6); g.scale.setScalar(.6); g.rotation.y = .55;   // inside the tower's ground-floor office
     const box = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
     box(1.7, .25, 1.6, chairMat, 0, SEAT_TOP - .12, -.15);                      // seat
     box(1.7, 2.3, .22, chairMat, 0, SEAT_TOP + 1.2, -1.05).rotation.x = -.12;    // backrest
@@ -1364,21 +1367,6 @@ const crew = (() => {
     bbox(1.8, .3, .9, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9 }), 0, 1.32, -3.3);   // pillow
     bbox(2.6, 2.2, .25, deskMat, 0, 1.1, -4.1);                                                   // headboard
     bbox(2.2, .06, .06, glow, 0, 2.1, -3.96);                                                     // neon trim
-    // the office around desk and bed: floor, a solid back wall, glass sides and a glass roof with neon
-    // edges, so you look in from the plaza. No lights of its own (lights were what made the city slow).
-    const office = new THREE.Group(); g.add(office);
-    const W = 11.6, D = 10.6, H = 9.2, cx = -1.5, cz = .3;
-    const floorM = new THREE.MeshStandardMaterial({ color: 0x1b0a10, roughness: .4, metalness: .3 });
-    const wallM = new THREE.MeshStandardMaterial({ color: 0x14060b, roughness: .6, emissive: new THREE.Color(tw.color).multiplyScalar(.08) });
-    const glassM = new THREE.MeshBasicMaterial({ color: 0xffe6ea, transparent: true, opacity: .025, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-    const ob = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(cx + x, y, cz + z); office.add(o); return o; };
-    ob(W, .2, D, floorM, 0, .1, 0);
-    ob(W, H, .3, wallM, 0, H / 2, -D / 2);                       // back wall
-    ob(.12, H, D, glassM, -W / 2, H / 2, 0); ob(.12, H, D, glassM, W / 2, H / 2, 0);
-    ob(W, H, .12, glassM, 0, H / 2, D / 2);   // open roof: you look in from above
-    const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W, H, D)), new THREE.LineBasicMaterial({ color: tw.color, toneMapped: false }));
-    frame.position.set(cx, H / 2, cz); office.add(frame);
-    ob(W - 1, .08, .3, glow, 0, H - .25, -D / 2 + .3);            // ceiling light strip
     const light = { intensity: 0, color: new THREE.Color() };    // kept so older code paths stay simple
     tw.group.add(g);
     g.traverse(o => { if (o.isMesh) { o.userData.bot = tw.hit.userData.bot; } });
@@ -1572,8 +1560,9 @@ const City = {
   // fly the city camera to a bot's workstation in front of its tower
   visit(id) {
     const tw = towers.get(id); if (!tw?.station) return false;
-    const p = new THREE.Vector3(0, 3.5, 0); tw.station.g.localToWorld(p);
-    const eye = new THREE.Vector3(5, 6.2, 7.5); tw.station.g.localToWorld(eye);
+    // look in through the office's open front (block space: the front is +z)
+    const p = new THREE.Vector3(-.5, 3, 0); tw.group.localToWorld(p);
+    const eye = new THREE.Vector3(2.5, 6, 16); tw.group.localToWorld(eye);
     cityCtl.target.copy(p); cityCam.position.copy(eye); cityCtl.update(); kick();
     return true;
   },

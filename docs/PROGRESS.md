@@ -712,3 +712,13 @@
   qwen3-abliterated:8b no-think 17/18 (2.9 s), with think 16/18 (7.9 s), gemma4:e4b 6-9/18
   (prompt overflow + broken tool JSON). Rerun on the new code: scratchpad bench2.txt.
 - NOT done yet: image generation, "say jarvis" without @mention on Discord, main-brain choice.
+
+## 2026-12-13: Stock World lag + beds indoors (branch v3/phase-1-hq)
+- Lag: no per-bot point/spot lights (were ~34 lights), window material MeshStandard instead of
+  clearcoat Physical, pixel ratio capped at 1.25, bloom at half size. 1080p: 31 -> 55-71 FPS.
+- Each tower's ground floor is now the bot's office (open glass front, neon, ceiling light); desk,
+  chair and bed are inside it (station scaled .6); the tower stands on top. The street lobby and
+  the two front cluster buildings are gone; City.visit looks in through the open front.
+- User asked next: remodel the buildings to look less blocky / more realistic with no lag (leave
+  the XTECH robot alone); warehouse XTECH robots; real working agents + research bots; JARVIS
+  starts agent jobs; bots resume after restart.
