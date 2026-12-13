@@ -12,6 +12,7 @@ window as `visual.card`.
 from __future__ import annotations
 
 import asyncio
+import base64
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -264,7 +265,9 @@ async def draw(a: dict[str, Any], publish: Publish) -> str:
     pic = await asyncio.to_thread(ink.render, m)
     await publish(VisualDrawn(kind=pic.kind, title=pic.title, image=pic.data_url(), w=pic.w,
                               h=pic.h, say=say, secs=D.read_secs([m]), index=0, count=1,
-                              keep=drawing.keep))
+                              keep=drawing.keep,
+                              base="data:image/png;base64," + base64.b64encode(pic.base).decode(),
+                              strokes=pic.strokes))
     return (f"Shown to the user beside your reply: {pic.kind} '{pic.title}'. Now answer in words "
             "too, briefly; don't read the card out.")
 

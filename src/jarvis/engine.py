@@ -408,7 +408,8 @@ class Engine:
         """A card he drew (the draw tool): every window shows it beside the reply."""
         self.event("visual.card", {"kind": e.kind, "title": e.title, "image": e.image, "w": e.w,
                                    "h": e.h, "say": e.say, "secs": e.secs, "index": e.index,
-                                   "count": e.count, "keep": e.keep})
+                                   "count": e.count, "keep": e.keep,
+                                   "base": e.base, "strokes": e.strokes})
 
     async def _on_approval(self, e: ApprovalRequested | ApprovalDecided) -> None:
         self.event("approvals", {"pending": len(await self.s.approvals.pending())})

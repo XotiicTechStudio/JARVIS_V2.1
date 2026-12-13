@@ -990,8 +990,7 @@ on("visual.card", (d) => {
   let box = $("cards");
   if (!box) { box = el("div", "cards"); box.id = "cards"; box.setAttribute("aria-live", "polite"); document.body.appendChild(box); }
   const card = el("figure", "vcard");
-  const img = el("img"); img.src = d.image; img.alt = (d.kind || "card") + ": " + (d.title || "");
-  if (d.w > 0) img.style.width = Math.min(Number(d.w), 680) + "px";
+  const img = liveCard(d, d.w > 0 ? Math.min(Number(d.w), 680) : 0);   // drawn out live
   const x = el("button", "vcard-x", "×"); x.title = "Close"; x.setAttribute("aria-label", "Close card");
   const gone = () => { card.classList.add("out"); setTimeout(() => card.remove(), 230); };
   x.addEventListener("click", gone);

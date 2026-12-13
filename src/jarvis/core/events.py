@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from jarvis.core.event_bus import Event
 
@@ -45,3 +45,5 @@ class VisualDrawn(Event):
     index: int       # which card of this drawing, from 0
     count: int
     keep: bool       # stays until closed
+    base: str = ""   # the empty glass card (data URL): windows draw the marks onto it live
+    strokes: list[list[float]] = field(default_factory=list)   # each mark's box, 0-1, in order

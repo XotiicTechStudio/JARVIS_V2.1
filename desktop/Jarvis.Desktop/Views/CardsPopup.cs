@@ -51,7 +51,15 @@ public sealed class CardsPopup : Window
         int secs = data?["secs"]?.GetValue<int>() ?? 8;
         bool keep = data?["keep"]?.GetValue<bool>() ?? false;
         var p = Get();
-        p.Add(bmp, w, h, data?["say"]?.ToString() ?? "", data?["title"]?.ToString() ?? "card", keep ? 0 : secs);
+        var strokes = new List<Rect>();
+        if (data?["strokes"] is JsonArray arr)
+            foreach (var b in arr)
+                if (b is JsonArray q && q.Count == 4)
+                {
+                    double x0 = q[0]!.GetValue<double>(), y0 = q[1]!.GetValue<double>(), x1 = q[2]!.GetValue<double>(), y1 = q[3]!.GetValue<double>();
+                    if (x1 > x0 && y1 > y0) strokes.Add(new Rect(x0, y0, x1 - x0, y1 - y0));
+                }
+        p.Add(bmp, Decode(data?["base"]?.ToString()), strokes, w, h, data?["say"]?.ToString() ?? "", data?["title"]?.ToString() ?? "card", keep ? 0 : secs);
         if (!p.IsVisible) p.Show();
         p.Place();
     }
@@ -73,15 +81,59 @@ public sealed class CardsPopup : Window
         catch (Exception ex) when (ex is FormatException or NotSupportedException or IOException) { return null; }
     }
 
+    /// <summary>The card drawn out live, as Roamies does: the empty glass card, then each mark
+    /// (title, lines, bars, boxes, text) sweeping on in the order the engine drew it. The boxes
+    /// come from the engine (0-1 of the picture); nothing is invented here.</summary>
+    private static FrameworkElement DrawLive(Image full, BitmapSource baseBmp, List<Rect> strokes, double w, double h)
+    {
+        var host = new Grid { Width = w, Height = h };
+        var under = new Image { Source = baseBmp, Width = w, Height = h, Stretch = Stretch.Uniform };
+        RenderOptions.SetBitmapScalingMode(under, BitmapScalingMode.HighQuality);
+        var shown = new GeometryGroup();
+        full.Clip = shown;
+        host.Children.Add(under);
+        host.Children.Add(full);
+        double per = Math.Clamp(2200.0 / strokes.Count, 35, 140);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        RectangleGeometry? pen = null;
+        int done = 0;
+        EventHandler? frame = null;
+        frame = (_, _) =>
+        {
+            double at = clock.Elapsed.TotalMilliseconds / per;
+            while (done < strokes.Count && done + 1 <= at)
+            {
+                var r = strokes[done++];
+                if (pen is not null) { shown.Children.Remove(pen); pen = null; }
+                shown.Children.Add(new RectangleGeometry(new Rect(r.X * w, r.Y * h, r.Width * w, r.Height * h)));
+            }
+            if (done < strokes.Count)
+            {
+                var r = strokes[done];   // the mark being drawn: a sweep left to right, like a pen
+                var now = new Rect(r.X * w, r.Y * h, Math.Max(0.1, r.Width * w * (at - done)), r.Height * h);
+                if (pen is null) { pen = new RectangleGeometry(now); shown.Children.Add(pen); }
+                else pen.Rect = now;
+                return;
+            }
+            full.Clip = null;   // all drawn: the finished card (its soft glow too)
+            CompositionTarget.Rendering -= frame;
+        };
+        CompositionTarget.Rendering += frame;
+        full.Unloaded += (_, _) => CompositionTarget.Rendering -= frame;
+        return host;
+    }
+
     /// <summary>One card: its picture (drawn at 2x, shown at its size in points), the line he
     /// said with it, and a × in its top corner. secs 0: it stays until closed.</summary>
-    private void Add(BitmapSource bmp, double w, double h, string say, string title, int secs)
+    private void Add(BitmapSource bmp, BitmapSource? baseBmp, List<Rect> strokes, double w, double h, string say, string title, int secs)
     {
         var grid = new Grid { Margin = new Thickness(0, 0, 0, 4), Opacity = 0 };
         var col = new StackPanel();
         var image = new Image { Source = bmp, Width = w, Height = h, Stretch = Stretch.Uniform, ToolTip = title };
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-        col.Children.Add(image);
+        if (baseBmp is not null && strokes.Count > 0 && SystemParameters.ClientAreaAnimation)
+            col.Children.Add(DrawLive(image, baseBmp, strokes, w, h));
+        else col.Children.Add(image);
         if (say.Trim().Length > 0)
         {
             col.Children.Add(new Border
@@ -144,7 +196,7 @@ public sealed class CardsPopup : Window
         var bmp = Decode("data:image/png;base64," + Convert.ToBase64String(await File.ReadAllBytesAsync(file)));
         if (bmp is null) return;
         var p = new CardsPopup();
-        p.Add(bmp, bmp.PixelWidth / 2.0, bmp.PixelHeight / 2.0, "Here's how it went, from the first workshop to today.", "timeline", 0);
+        p.Add(bmp, null, new List<Rect>(), bmp.PixelWidth / 2.0, bmp.PixelHeight / 2.0, "Here's how it went, from the first workshop to today.", "timeline", 0);
         p.Show();
         p.Left = -30000;
         await Task.Delay(400);

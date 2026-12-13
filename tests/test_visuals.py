@@ -148,6 +148,10 @@ def test_every_card_kind_renders_a_picture(mark: dict[str, Any]) -> None:
     assert 100 < pic.w < 1000 and 40 < pic.h < 1200
     assert pic.data_url().startswith("data:image/png;base64,")
     assert im.getpixel((0, 0))[3] == 0  # transparent round the card
+    # drawn out live: the empty glass card the same size, and each mark's box in drawing order
+    assert Image.open(io.BytesIO(pic.base)).size == im.size
+    assert len(pic.strokes) >= 2 and all(0 <= b[0] < b[2] <= 1 and 0 <= b[1] < b[3] <= 1
+                                          for b in pic.strokes)
     assert im.getpixel((im.width // 2, im.height // 2))[3] > 200  # the glass is solid
 
 

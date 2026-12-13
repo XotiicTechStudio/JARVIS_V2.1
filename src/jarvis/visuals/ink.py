@@ -16,7 +16,7 @@ import io
 import math
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -165,6 +165,61 @@ def ellipsize(s: str, w: float, f: Any) -> str:
 
 
 # --- the canvas --------------------------------------------------------------------------------
+_DRAWS = ("text", "line", "rectangle", "rounded_rectangle", "ellipse", "polygon", "arc",
+          "pieslice", "chord", "point", "multiline_text", "regular_polygon")
+
+
+class _Rec:
+    """An ImageDraw that also notes where each mark lands, in drawing order, so a window can
+    draw the card out live (marks appearing one after another, as Roamies' canvas does)."""
+
+    def __init__(self, draw: ImageDraw.ImageDraw, ops: list[list[float]]) -> None:
+        self._d, self._ops = draw, ops
+
+    def __getattr__(self, name: str) -> Any:
+        fn = getattr(self._d, name)
+        if name not in _DRAWS:
+            return fn
+
+        def drawn(*a: Any, **k: Any) -> Any:
+            try:
+                if name in ("text", "multiline_text"):
+                    kw = {x: k[x] for x in ("font", "anchor") if x in k}
+                    box = list(self._d.textbbox(a[0], a[1] if len(a) > 1 else k.get("text", ""),
+                                                **kw))
+                else:
+                    xy = a[0] if a else k.get("xy")
+                    nums: list[float] = []
+                    for v in (xy if isinstance(xy, (list, tuple)) else []):
+                        nums.extend(v if isinstance(v, (list, tuple)) else [v])
+                    xs, ys = nums[0::2], nums[1::2]
+                    w = float(k.get("width") or 1)
+                    box = [min(xs) - w, min(ys) - w, max(xs) + w, max(ys) + w]
+                self._ops.append([float(v) for v in box])
+            except (TypeError, ValueError, IndexError):
+                pass
+            return fn(*a, **k)
+        return drawn
+
+
+def strokes_of(ops: list[list[float]], size: tuple[int, int], cap: int = 90) -> list[list[float]]:
+    """The marks as boxes (0-1 of the picture), in drawing order; a mark drawn again on the same
+    spot (a pen's edge, glow and colour) counts once, and very many are merged in pairs."""
+    W, H = size
+    out: list[list[float]] = []
+    for x0, y0, x1, y1 in ops:
+        b = [max(0.0, x0 / W), max(0.0, y0 / H), min(1.0, x1 / W), min(1.0, y1 / H)]
+        if b[2] <= b[0] or b[3] <= b[1] or (b[2] - b[0]) * (b[3] - b[1]) > 0.6:
+            continue   # nothing, or a whole-card fill (that's the glass, already shown)
+        if out and all(abs(u - v) < 0.012 for u, v in zip(out[-1], b, strict=True)):
+            continue
+        out.append(b)
+    while len(out) > cap:
+        out = [[min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+               for a, b in zip(out[0::2], out[1::2] + [out[-1]], strict=False)]
+    return [[round(v, 4) for v in b] for b in out]
+
+
 class Ink:
     """A card's inside, drawn at SS times in card points (0, 0 = the card's top left)."""
 
@@ -173,7 +228,8 @@ class Ink:
         size = (round((w + 2 * MARGIN) * SS), round((h + 2 * MARGIN) * SS))
         self.img = Image.new("RGB", size, GLASS)
         self.glow = Image.new("RGB", size, (0, 0, 0))
-        self.d = ImageDraw.Draw(self.img, "RGBA")
+        self.ops: list[list[float]] = []
+        self.d: Any = _Rec(ImageDraw.Draw(self.img, "RGBA"), self.ops)
         self.g = ImageDraw.Draw(self.glow, "RGBA")
 
     @staticmethod
@@ -1208,6 +1264,8 @@ class Picture:
     png: bytes
     w: float  # points, shadow margin included (the PNG is OUT times this)
     h: float
+    base: bytes = b""   # the empty glass card, for drawing the marks onto live
+    strokes: list[list[float]] = field(default_factory=list)   # where each mark lands, in order
 
     def data_url(self) -> str:
         return "data:image/png;base64," + base64.b64encode(self.png).decode()
@@ -1222,5 +1280,8 @@ def render(mark: dict[str, Any]) -> Picture:
         c.paint(ink, 26)
     else:
         c.paint(ink, 0)
+    strokes = strokes_of(ink.ops, ink.img.size)
     png, w, h = ink.finish(c.edge)
-    return Picture(mark["kind"], c.title or mark.get("title") or mark["kind"], png, w, h)
+    base, _, _ = Ink(c.w, c.h).finish(c.edge)
+    return Picture(mark["kind"], c.title or mark.get("title") or mark["kind"], png, w, h,
+                   base, strokes)
