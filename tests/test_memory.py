@@ -107,11 +107,11 @@ def test_only_lasting_facts_are_learned():
             "The user's message contains a joke", "The user hates someone",
             "The user did not do anything", "The user is moving on",
             "The user wants me to stop", "The user is currently in a bad mood"]
-    keep = ["The user's name is Jordyn", "The user likes Roblox games",
+    keep = ["The user's name is Sam", "The user likes Roblox games",
             "The user has a dog named Max", "The user is building a JARVIS assistant",
             "The user works at a pizza shop", "The user is learning Python",
             "The user owns an NVIDIA RTX 4070", "The user is a student",
-            "The user mentioned a friend named Nathan", "The user dislikes being called names"]
+            "The user mentioned a friend named Alex", "The user dislikes being called names"]
     assert [j for j in junk if lasting_fact(j)] == []
     assert [k for k in keep if not lasting_fact(k)] == []
     assert parse_facts("The user is holding on\nThe user likes Roblox games\nNONE") == [

@@ -14,9 +14,11 @@ import bpy
 import numpy as np
 from mathutils import Quaternion, Vector
 
-SRC = r"C:\Users\Xotiics PC\Downloads\XTECH_Complete.glb"
-OUT = r"D:\CODE\JARVIS_V2.1\src\worlds\web\models\xtech-rigged.glb"
-BLEND = r"D:\JARVIS Build\blender\xtech-robot.blend"
+# set XTECH_SRC to the unrigged robot .glb; the rigged one goes into the project's web/models
+_HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.environ.get("XTECH_SRC", "XTECH_Complete.glb")
+OUT = os.path.join(_HERE, "..", "..", "src", "worlds", "web", "models", "xtech-rigged.glb")
+BLEND = os.environ.get("XTECH_BLEND", os.path.join(_HERE, "xtech-robot.blend"))
 REPORT = r"D:\JARVIS Build\blender\rig_report.json"
 DECIMATE = 0.4
 FPS = 30

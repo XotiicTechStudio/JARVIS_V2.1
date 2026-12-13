@@ -30,3 +30,14 @@ run.bat       # starts JARVIS
 
 ## Docs
 `docs/` holds the brief, plan, architecture, roadmap, decisions and progress. `research/` holds the M0 research.
+
+## Licence and source
+
+JARVIS is free software under the **GNU Affero General Public License v3.0** (`LICENSE`).
+You may use it, change it for yourself and share it, as long as anything you share keeps the
+same licence and comes with its source. It is AGPL because JARVIS includes code ported from
+Roamies (AGPL-3.0); see `THIRD_PARTY_NOTICES.md` for that and the other projects it uses.
+
+The complete source of each release is attached to that release as
+`JARVIS-<version>-source.zip`. Made by XotiicTech, https://xotiictech.net.
+

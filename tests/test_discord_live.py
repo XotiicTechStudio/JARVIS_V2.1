@@ -117,4 +117,4 @@ async def test_owner_tools_say_in_call_and_friend_channel():
     assert spoken == ["Hey Bob, dinner is ready."]
     bot.vc = None
     assert "not in a Discord call" in await bot.say_to_call("hi")
-    assert "No AI friend" in await bot.friend_chat_in(1404350183369867405, "games")
+    assert "No AI friend" in await bot.friend_chat_in(111111111111111111, "games")
