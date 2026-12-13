@@ -201,7 +201,7 @@ action("Idle", 60, [
     (30, both({"upper_arm": [("Y", 5)], "forearm": [("X", -11)]}) | {"chest": [("X", -2)], "head": [("Z", 5), ("X", -2)]}),
 ])
 walk = []
-for i, ph in enumerate((0, 1, 0, 1)):
+for i in range(4):
     s = 1 if i % 2 == 0 else -1
     walk.append((i * 8, {
         "thigh.L": [("X", -24 * s)], "thigh.R": [("X", 24 * s)],

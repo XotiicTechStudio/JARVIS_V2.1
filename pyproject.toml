@@ -76,6 +76,7 @@ ignore = ["S101"]  # assert is fine in tests
 [tool.ruff.lint.per-file-ignores]
 "src/jarvis/ui/theme.py" = ["E501"]  # one-line CSS rules read better
 "src/jarvis/core/persona.py" = ["E501"]  # prompt text: one instruction per line
+"packaging/blender/*.py" = ["E501"]  # Blender pose tables: one keyframe per line
 
 [tool.mypy]
 python_version = "3.11"
