@@ -14,14 +14,14 @@ BLOCKED. VERIFIED = working code, wired into the app, tested, and checked visual
 | 5 | Step-by-step walkthrough, waits for each click | sidecar plan_steps, marks.mjs | Pointer.guide + screen_guide tool | TESTED | test_guide_waits_for_the_click_inside_each_step |
 | 6 | Click-through overlay, multi-monitor, DPI scaling | src-tauri fullscreen.rs | ScreenMarks: WS_EX_TRANSPARENT/NOACTIVATE window per mark in physical px, per-monitor DPI | IMPLEMENTED (builds; not tried on a 2nd monitor) | place a mark on each monitor at 100% and 150% |
 | 7 | Clear marks / cancel | marks.mjs | screen_clear tool, screen.clear event | TESTED | test_a_mark_follows_its_control_and_clears |
-| 8 | Push-to-talk voice (hold keys) | voice.rs, speech.mjs | JARVIS wake word + voice (existing) | NOT STARTED (push-to-talk key) | hold key, speak, release -> reply |
-| 9 | Type box beside the cursor (hotkey) | roamies/ask-bar.js | none (chat window) | NOT STARTED | hotkey opens a box at the cursor |
+| 8 | Push-to-talk voice (hold keys) | voice.rs, speech.mjs | Ctrl+Alt+Space (Services/Hotkeys.cs): talk, or stop him mid-reply; wake word still works | IMPLEMENTED (builds; press-to-talk, ends on silence, not hold-to-talk) | press the keys in any app, speak -> reply |
+| 9 | Type box beside the cursor (hotkey) | roamies/ask-bar.js | Ctrl+Alt+J: Views/AskBar.cs, a type box beside the mouse, reply streams under it | IMPLEMENTED; look VERIFIED in snapshot | hotkey opens it at the mouse; Enter -> reply; Esc closes |
 | 10 | Spoken replies in a chosen voice (Fish Audio / Gemini, key in keychain) | fish.mjs, gemini.mjs, secrets.mjs | Piper/OS voices (free, existing) | PARTIAL (free voices only; paid keys need the user) | - |
-| 11 | Reminders to the second, repeating ("every weekday at 9", "every 2 hours"), snooze | store.mjs, snooze.mjs | set_timer (countdown, not saved) | IN DEVELOPMENT (next) | reminder survives restart; repeat rules; snooze |
-| 12 | Remembers commitments ("I'll send it Friday") and follows up | remember_commitment, list/update_commitment | memory (facts) | NOT STARTED | commitment listed, follow-up at its time |
-| 13 | Memory: remember / forget facts | forget_fact | remember / recall (existing) | PARTIAL (no forget tool) | forget removes a fact |
+| 11 | Reminders to the second, repeating ("every weekday at 9", "every 2 hours"), snooze | store.mjs, snooze.mjs (snooze: reminder_snooze, TESTED) | core/when.py, core/commitments.py, tools/reminders.py (reminder_save/list/update), migration 0009 | TESTED | tests/test_reminders.py: rules, monthly 31st, restart, missed ones ring once late |
+| 12 | Remembers commitments ("I'll send it Friday") and follows up | remember_commitment, list/update_commitment | kind=commitment in the same store (nudged when due, open until done) | TESTED | test_reminders_ring_once_repeat_and_survive_a_restart |
+| 13 | Memory: remember / forget facts | forget_fact | recall shows #ids; forget tool (needs the user's approval + exact text) | TESTED | test_forget_needs_approval_and_the_exact_text |
 | 14 | Opens apps, sites, files; clicks/types in other apps (opt-in) | act_in_app, open, window_control | open_app, open_any_app, mouse_click, type_text, focus_window (behind PC control) | IMPLEMENTED (existing) | existing tests |
-| 15 | Scheduled background jobs ("every weekday at 8 sum up the news") | jobs.mjs, schedule_job | Agent World jobs (manual start) | NOT STARTED (schedule) | job runs at its time, result saved |
+| 15 | Scheduled background jobs ("every weekday at 8 sum up the news") | jobs.mjs, schedule_job | reminder_save kind=job -> agent_job at its time, repeats | TESTED | test_a_scheduled_job_starts_the_agent_team_at_its_time |
 | 16 | Background agents you can message, stop, get reports from | agents.mjs, send/tell/stop_agent, agent_report | Agent World (team runs, retries, resume) | IMPLEMENTED (different shape) | tests/test_agents.py, test_agent_world.py |
 | 17 | Skills: install, save "how to do this", use | skills.mjs | none | NOT STARTED | saved skill used next time |
 | 18 | Connections (MCP servers, ask first) | mcp.mjs | none | NOT STARTED (needs care: installs + keys) | - |
