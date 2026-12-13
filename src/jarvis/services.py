@@ -170,6 +170,13 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     commitments = Commitments(db)
 
     async def ring(item: Any, late: bool) -> None:
+        if item.kind == "job":   # scheduled agent work: start it, and say what happened
+            tool = toolbox.tools.get("agent_job")
+            said = (await toolbox.call("agent_job", {"goal": item.text}) if tool is not None
+                    else "the agent tools aren't set up")
+            await notifications.notify(Level.INFO, "Scheduled job", f"{item.text}: {said}",
+                                       source="tool:job")
+            return
         title = "Reminder (missed while JARVIS was off)" if late else (
             "Reminder" if item.kind == "reminder" else "Commitment due")
         await notifications.notify(Level.INFO, title, item.text, source=REMINDER_SOURCE)

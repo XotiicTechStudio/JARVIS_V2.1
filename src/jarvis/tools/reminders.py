@@ -12,8 +12,9 @@ from jarvis.tools.base import Param, Tool, ToolBox
 
 PREFIX = "reminder_"
 TOPIC = re.compile(r"\b(remind|reminder|reminders|remember to|commit|commitment|promise|i'll|"
-                   r"i will|todo|to-do|to do list|deadline|due|every (day|week|weekday|morning|"
-                   r"night|\d)|tomorrow|tonight|later|snooze|alarm|schedule|done with|finished)\b",
+                   r"i will|todo|to-do|to do list|deadline|due|routine|every (day|week|weekday|"
+                   r"morning|night|\d)|tomorrow|tonight|later|snooze|alarm|schedule|done with|"
+                   r"finished)\b",
                    re.I)
 
 
@@ -43,12 +44,13 @@ def install(box: ToolBox, store: Commitments) -> None:
         "reminder_save", "Save a reminder the user asked for ('remind me to X in 20m / at 9') "
         "or a commitment they made ('I'll finish it by Friday'). due: 'in 90s', 'in 1h30m', "
         "'in 2 days' or local 'YYYY-MM-DD HH:MM'. repeat only if asked: daily, weekdays, "
-        "weekly, monthly, 'every 2 hours' or 'mon,wed,fri'. One item covers a whole series.",
+        "weekly, monthly, 'every 2 hours' or 'mon,wed,fri'. One item covers a whole series. "
+        "kind=job schedules agent work ('every weekday at 8 sum up the tech news').",
         Risk.SAFE, add,
         {"text": Param("string", "What to remember", max_len=200),
          "due": Param("string", "When (see the description)", max_len=40),
-         "kind": Param("string", "reminder (rings once) or commitment (until done)",
-                       enum=KINDS),
+         "kind": Param("string", "reminder (rings once), commitment (until done) or job "
+                       "(the agent team does `text` as a job at that time)", enum=KINDS),
          "repeat": Param("string", "Repeat rule, only if asked", max_len=60)},
         ("text",), summary=lambda a: f"Remember: {a.get('text', '')[:40]}"))
     box.add(Tool("reminder_list", "List the open reminders and commitments.", Risk.SAFE,

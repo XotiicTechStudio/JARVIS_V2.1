@@ -191,8 +191,9 @@ def install(box: ToolBox, draw: Draw | None = None,
     box.add(Tool(
         "agent_job", "Send the agent team on a job (they plan, do and review it on this PC's "
         "local AI and save the results as files). Give the goal in the user's words; team is "
-        "optional (names; leave it out to use everyone who's free). The team needs a manager "
-        "and a reviewer.", Risk.MONITOR, job,
+        "optional (names; leave it out to use everyone who's free). Any team works: a free "
+        "manager or reviewer joins when one is missing. To run it later or on repeat, use "
+        "reminder_save with kind=job.", Risk.MONITOR, job,
         {"goal": Param("string", "What the team should do", max_len=2000),
          "team": Param("array", "Agent names (optional)", max_len=600,
                        extra={"items": {"type": "string"}})},
