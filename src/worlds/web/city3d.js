@@ -15,6 +15,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { asleep as bedAsleep, bindBedtime, bedtimeHtml } from "/static/sleep.js";
 import { animateRobot, isSitting, LIE, loadRobot, makeRobot, robotReady, SEAT } from "/static/robot.js";
+import { buildHome, makeRoamer, ROBOT_M } from "/static/apartment.js";
 
 const ET = "America/New_York";
 const wrap = document.querySelector(".city-wrap");
@@ -314,22 +315,19 @@ function buildTower(id, k, n) {
   const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(19.2, .05, 19.2)), new THREE.LineBasicMaterial({ color: 0xff2a4f, toneMapped: false }));
   edge.position.y = .82; g.add(edge);
   // the main building
-  // the ground floor is the bot's office (desk and bed inside); the tower stands on top of it
-  const OFF_H = 6.4, OW = 10.4, OD = 10;
+  // ground floor: a lobby with lit doors; above it the bot's apartment (built by the crew when the
+  // robot model is ready, see apartment.js); the tower stands on top of that
+  const HS = 1.45, LOBBY_H = 5, APT_Y = .8 + LOBBY_H, OFF_H = LOBBY_H + 3.3 * HS, OW = 7.5 * HS, OD = 6.3 * HS;
   {
-    const wallM = new THREE.MeshStandardMaterial({ color: 0x12050a, roughness: .6, metalness: .3 });
-    const inM = new THREE.MeshStandardMaterial({ color: 0x2a1016, roughness: .8, emissive: 0x3a0c16, emissiveIntensity: .6 });
-    const ob = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
-    ob(OW, OFF_H, .4, inM, 0, .8 + OFF_H / 2, -OD / 2);                     // back wall
-    for (const sx of [-1, 1]) ob(.4, OFF_H, OD, inM, sx * OW / 2, .8 + OFF_H / 2, 0);   // side walls
-    ob(OW + .6, .6, OD + .6, wallM, 0, .8 + OFF_H + .3, 0);                // ceiling = the tower's floor
-    for (const sx of [-1, 1]) ob(.5, OFF_H, .5, wallM, sx * OW / 2, .8 + OFF_H / 2, OD / 2);   // front pillars
-    ob(OW + .6, .12, .12, neonM, 0, .8 + OFF_H - .1, OD / 2 + .3);          // neon over the open front
-    ob(OW - 1, .08, .4, new THREE.MeshBasicMaterial({ color: 0xffd6dc, toneMapped: false }), 0, .8 + OFF_H - .1, -1);   // ceiling light
-    const glass = ob(OW, OFF_H, .08, new THREE.MeshBasicMaterial({ color: 0xffe6ea, transparent: true, opacity: .04, depthWrite: false, toneMapped: false }), 0, .8 + OFF_H / 2, OD / 2);
-    glass.renderOrder = 2;
+    const wallM = new THREE.MeshStandardMaterial({ color: 0x15070c, roughness: .5, metalness: .4 });
+    const ob = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, .08), m); o.position.set(x, y, z); g.add(o); return o; };
+    ob(OW, LOBBY_H, OD, wallM, 0, .8 + LOBBY_H / 2, 0);
+    ob(3.4, 3.2, .2, new THREE.MeshStandardMaterial({ color: 0x2a1208, emissive: 0xffc890, emissiveIntensity: .9 }), 0, .8 + 1.6, OD / 2 + .05);   // doors
+    ob(4.6, .22, 1.8, wallM, 0, .8 + 3.5, OD / 2 + .8);                                      // canopy
+    ob(OW + .4, .16, OD + .4, neonM, 0, APT_Y - .08, 0);                                     // neon band under the apartment
+    ob(OW + .4, .3, OD + .4, wallM, 0, .8 + OFF_H + .15, 0);                                 // roof slab of the apartment
   }
-  const main = new THREE.Group(); main.position.y = .8 + OFF_H + .6; g.add(main);
+  const main = new THREE.Group(); main.position.y = .8 + OFF_H + .3; g.add(main);
   const style = STYLES[k % STYLES.length];
   let y = 0;
   if (style === "stepped") {
@@ -417,7 +415,7 @@ function buildTower(id, k, n) {
   const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xff4d6d, transparent: true, opacity: .35, toneMapped: false }));
   g.add(line);
   city.add(g);
-  const tw = { group: g, main, mats, label, beam, halo, hit, line, blink, sign, signT, color, cross, baseTop: y + .8 + OFF_H + .6, top: y + .8 + OFF_H + .6, scale: 1 };
+  const tw = { group: g, main, mats, label, beam, halo, hit, line, blink, sign, signT, color, cross, baseTop: y + .8 + OFF_H + .3, top: y + .8 + OFF_H + .3, aptY: APT_Y, HS, scale: 1 };
   placeTop(tw, 1);
   return tw;
 }
@@ -1315,9 +1313,19 @@ const life = (() => {
 loadRobot().catch(() => null);
 const KINDS = { signal: "💡", skipped: "✋", rejected: "⛔", entry: "🟢", exit: "🏁", stop_moved: "🛡", info: "ℹ", error: "⚠" };
 // asleep by the user's bedtime setting; "automatic" = the market is closed or the bot is off (never mid-trade)
+// automatic bedtime: asleep at night, 10 PM to 6 AM Pacific (never in the middle of a trade)
+const ptHour = () => Number(new Intl.DateTimeFormat("en-US", { timeZone: PT, hour: "numeric", hour12: false }).format(new Date())) % 24;
 function stockAsleep(b, id) {
+  const h = ptHour();
+  return bedAsleep("stock", id, (h >= 22 || h < 6) && !b?.position);
+}
+// what a stock robot wants to do: sleep, work at its desk (bot running in market hours, or in a
+// trade), or free time around its apartment
+function stockWant(b, id, demoOn) {
+  if (demoOn) return "work";
+  if (stockAsleep(b, id)) return "sleep";
   const running = b && !["stopped", "paused", "error"].includes(b.status) && !b.killed;
-  return bedAsleep("stock", id, (!marketOpen() || !running) && !b?.position);
+  return b?.position || (running && marketOpen()) ? "work" : "free";
 }
 const crew = (() => {
   const layer = document.createElement("div"); layer.className = "c3-thoughts"; wrap.appendChild(layer);
@@ -1326,57 +1334,19 @@ const crew = (() => {
   const demo = { on: false, timer: 0, thoughts: {} };
   const v = new THREE.Vector3();
   function pulse(bot, color) { pulses[bot] = { at: performance.now(), color }; }
-  // each bot's workstation in front of its tower: chair, desk, keyboard and a monitor glowing in
-  // the bot's colour (it flashes when the bot acts). The robot sits and types while it runs.
-  const RH = 7, SEAT_TOP = 1.9;
-  const deskMat = new THREE.MeshStandardMaterial({ color: 0x1a1216, roughness: .35, metalness: .6 });
-  const chairMat = new THREE.MeshStandardMaterial({ color: 0x0c0a0c, roughness: .55, metalness: .3 });
-  function station(tw) {
-    const g = new THREE.Group(); g.position.set(1.2, .8, .6); g.scale.setScalar(.6); g.rotation.y = .55;   // inside the tower's ground-floor office
-    const box = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
-    box(1.7, .25, 1.6, chairMat, 0, SEAT_TOP - .12, -.15);                      // seat
-    box(1.7, 2.3, .22, chairMat, 0, SEAT_TOP + 1.2, -1.05).rotation.x = -.12;    // backrest
-    box(.18, SEAT_TOP - .25, .18, deskMat, 0, (SEAT_TOP - .25) / 2, -.15);       // pole
-    box(1.4, .12, .14, deskMat, 0, .06, -.15); box(.14, .12, 1.4, deskMat, 0, .06, -.15);
-    box(4.6, .16, 1.8, deskMat, 0, 2.95, 1.85);                                  // desk top
-    for (const x of [-2.1, 2.1]) box(.14, 2.9, 1.6, deskMat, x, 1.45, 1.85);
-    const glow = new THREE.MeshBasicMaterial({ color: tw.color, toneMapped: false });
-    box(4.4, .06, .06, glow, 0, 2.98, 0.96);                                     // neon edge
-    box(1.9, .08, .55, chairMat, 0, 3.07, 1.3);                                  // keyboard
-    // two monitors angled in at the desk ends, a gap in the middle so the robot shows through
-    const screenMat = new THREE.MeshBasicMaterial({ color: tw.color, toneMapped: false, transparent: true, opacity: .55 });
-    const screen = { material: screenMat };
-    for (const sx of [-1, 1]) {
-      const mon = box(1.9, 1.2, .1, deskMat, sx * 1.45, 3.95, 2.25); mon.rotation.set(.06, -sx * .5, 0);
-      const sc = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.05), screenMat); sc.position.z = -.06; sc.rotation.y = Math.PI; mon.add(sc);
-      const back = new THREE.Mesh(new THREE.PlaneGeometry(1.5, .06), glow); back.position.set(0, -.45, .06); mon.add(back);
-      box(.14, .75, .14, deskMat, sx * 1.5, 3.35, 2.35);
-    }
-    // a bed beside the desk for when the bot is done for the day
-    const bed = new THREE.Group(); bed.position.set(-4.6, 0, .4); g.add(bed);
-    const bbox = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; bed.add(o); return o; };
-    bbox(2.6, .5, 8.2, deskMat, 0, .55, 0);                                                        // frame
-    bbox(2.4, .4, 7.8, new THREE.MeshStandardMaterial({ color: 0xe8e4e6, roughness: .9 }), 0, 1.0, 0);   // mattress
-    const blMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(tw.color).multiplyScalar(.45), roughness: .8 });
-    const flat = bbox(2.6, .32, 4.4, blMat, 0, 1.12, 1.6);                      // blanket, bed made
-    const cover = new THREE.Group(); bed.add(cover); cover.visible = false;   // blanket over a sleeping robot
-    for (const [w, h, d, x, y] of [[2.7, .18, 4.8, 0, 2.3], [.14, 1.1, 4.8, -1.35, 1.75], [.14, 1.1, 4.8, 1.35, 1.75]]) {
-      const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), blMat); o.position.set(x, y, 1.9); cover.add(o);
-    }
-    bed.userData = { flat, cover };
-    bbox(1.8, .3, .9, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9 }), 0, 1.32, -3.3);   // pillow
-    bbox(2.6, 2.2, .25, deskMat, 0, 1.1, -4.1);                                                   // headboard
-    bbox(2.2, .06, .06, glow, 0, 2.1, -3.96);                                                     // neon trim
-    const light = { intensity: 0, color: new THREE.Color() };    // kept so older code paths stay simple
-    tw.group.add(g);
-    g.traverse(o => { if (o.isMesh) { o.userData.bot = tw.hit.userData.bot; } });
-    return { g, screen, light, bed };
+  // the bot's apartment, one floor up in its tower; its robot lives there
+  function home(tw) {
+    const h = buildHome(tw.color);
+    h.group.scale.setScalar(tw.HS); h.group.position.set(0, tw.aptY, 0);
+    tw.group.add(h.group);
+    h.group.traverse(o => { if (o.isMesh) o.userData.bot = tw.hit.userData.bot; });
+    return h;
   }
   function robotOf(tw) {
     if (tw.robot || !robotReady()) return tw.robot;
-    tw.station = station(tw);
-    const r = makeRobot(RH, tw.color); tw.station.g.add(r); tw.robot = r; r.userData.sitK = 1;
-    r.traverse(o => { if (o.isMesh) o.userData.bot = tw.hit.userData.bot; });
+    tw.home = home(tw);
+    const r = makeRobot(ROBOT_M); tw.home.group.add(r); tw.robot = r;
+    tw.roam = makeRoamer(r, tw.home, { speed: () => tw.speed || 1 });
     return r;
   }
   function thought(id) {
@@ -1404,29 +1374,24 @@ const crew = (() => {
       const b = S3.state?.bots.find(x => x.id === id);
       const fresh = th && newest.has(id) && (Date.now() - th.at < 20000);
       if (r) {
-        const running = b && !["stopped", "paused", "error"].includes(b.status) && !b.killed;
-        // done for the day (market closed, or the bot is switched off): asleep in bed. The demo show wakes everyone.
-        const asleep = !demo.on && stockAsleep(b, id);
-        tw.asleep = asleep;
-        let mode = asleep ? "sleep" : running || demo.on ? "sittype" : "sit", speed = 1;
-        if ((S3.celebrate[id] || 0) > now) mode = "cheer";
-        else if ((anim.sadUntil[id] || 0) > now) mode = "sad";
-        else if ((anim.pointUntil[id] || 0) > now) mode = "wave";
-        else if (b?.position || (fresh && th.kind === "signal")) speed = 1.8;   // busy hands
-        animateRobot(r, t, mode, speed);
-        // sit in the chair, or stand up beside it to celebrate
-        const k = r.userData.sitK += ((isSitting(mode) ? 1 : 0) - r.userData.sitK) * .12;
-        const zk = r.userData.bedK = (r.userData.bedK ?? 0) + ((mode === "sleep" ? 1 : 0) - (r.userData.bedK ?? 0)) * .12;
-        r.position.set((1 - k) * 2.7 * (1 - zk) + zk * -4.6, k * (SEAT_TOP - SEAT * RH) + zk * (1.2 - LIE * RH), (1 - k) * .4 * (1 - zk) + zk * .9);
-        tw.station.bed.userData.cover.visible = zk > .9; tw.station.bed.userData.flat.visible = zk <= .9;
-        const st = tw.station, glowK = age < 4 ? 1 - age / 4 : 0;
-        st.screen.material.opacity = .45 + glowK * .5 + (mode === "sittype" ? Math.sin(t * 9) * .04 : 0);
+        const want = stockWant(b, id, demo.on);
+        tw.asleep = want === "sleep";
+        let over = null; tw.speed = 1;
+        if ((S3.celebrate[id] || 0) > now) over = "cheer";
+        else if ((anim.sadUntil[id] || 0) > now) over = "sad";
+        else if ((anim.pointUntil[id] || 0) > now) over = "wave";
+        else if (b?.position || (fresh && th.kind === "signal")) tw.speed = 1.8;   // busy hands
+        const did = tw.roam.update(t, want, over);
+        tw.doing = did;
+        const glowK = age < 4 ? 1 - age / 4 : 0;
+        tw.home.screenMat.opacity = (want === "work" ? .7 : .25) + glowK * .3 + (did.mode === "sittype" ? Math.sin(t * 9) * .04 : 0);
+        if (glowK > 0) tw.home.screenMat.color.set(p.color ?? tw.color); else tw.home.screenMat.color.set(tw.color);
       }
       // the thought bubble over the robot's head
       let el = bubbles.get(id);
       if (!el) { el = document.createElement("div"); el.className = "c3-thought"; layer.appendChild(el); bubbles.set(id, el); }
       if (!r || (!th && r.userData.robot.cur !== "Sleep")) { el.hidden = true; continue; }
-      v.set(r.position.x, r.userData.robot.cur === "Sleep" ? 3.2 : 7.6, r.position.z); tw.station.g.localToWorld(v); v.project(cityCam);
+      v.set(r.position.x, r.userData.robot.cur === "Sleep" ? 1.2 : 2.2, r.position.z); tw.home.group.localToWorld(v); v.project(cityCam);
       const vis = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && view === "city";
       el.hidden = !vis; if (!vis) continue;
       el.style.transform = `translate(${(v.x * .5 + .5) * rect.width}px, ${(-v.y * .5 + .5) * rect.height}px) translate(-50%, -100%)`;
@@ -1559,10 +1524,10 @@ const City = {
   open(id) { enterDesk(id); },
   // fly the city camera to a bot's workstation in front of its tower
   visit(id) {
-    const tw = towers.get(id); if (!tw?.station) return false;
-    // look in through the office's open front (block space: the front is +z)
-    const p = new THREE.Vector3(-.5, 3, 0); tw.group.localToWorld(p);
-    const eye = new THREE.Vector3(2.5, 6, 16); tw.group.localToWorld(eye);
+    const tw = towers.get(id); if (!tw?.home) return false;
+    // look in through the apartment windows (block space: the front is +z)
+    const p = new THREE.Vector3(0, tw.aptY + 2, 0); tw.group.localToWorld(p);
+    const eye = new THREE.Vector3(2, tw.aptY + 4.2, 13.5); tw.group.localToWorld(eye);
     cityCtl.target.copy(p); cityCam.position.copy(eye); cityCtl.update(); kick();
     return true;
   },
