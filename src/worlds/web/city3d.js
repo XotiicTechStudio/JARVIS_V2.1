@@ -1046,7 +1046,7 @@ function drawDesk() {
 // --- HTML overlays: clock, chips, day strip, ticker, speed ---------------------------------------
 wrap.insertAdjacentHTML("beforeend", `
   <div class="c3-top"><div class="c3-market" id="c3Market"></div><div class="c3-clock" id="c3Clock"></div>
-    <div class="c3-row"><button class="c3-back" id="c3Back" hidden>Back to city</button><button class="c3-team" id="c3Team">Start team</button><button class="c3-team c3-botsbtn" id="c3BotsBtn" title="Show or hide the list of bots" aria-expanded="false" aria-controls="c3Drawer">Bots</button></div></div>
+    <div class="c3-row"><button class="c3-back" id="c3Back" hidden>Back to city</button><button class="c3-team" id="c3Team">Start team</button><button class="c3-btn c3-botsbtn" id="c3BotsBtn" title="Show or hide the list of bots" aria-expanded="false" aria-controls="c3Drawer">Bots</button></div></div>
   <aside class="c3-drawer" id="c3Drawer" hidden aria-label="Bots"><div class="c3-drawer-head"><b>BOTS</b><span>pick one to see its desk</span><button class="c3-drawer-x" id="c3DrawerX" title="Hide the list" aria-label="Hide the list">✕</button></div><div class="c3-chips" id="c3Chips"></div></aside>
   <div class="c3-speed" id="c3Speed" hidden></div>
   <div class="c3-payroll" id="c3Payroll" hidden></div>
@@ -1492,10 +1492,10 @@ const crew = (() => {
   return { tick, hide, effect, setDemo, demo };
 })();
 wrap.insertAdjacentHTML("beforeend", `<div class="c3-demo-banner" id="c3DemoBanner" hidden>DEMO SHOW: pretend events to show the animations. No trades, nothing saved, not real data.</div>`);
-document.getElementById("c3Team").insertAdjacentHTML("afterend", `<button class="c3-team" id="c3Demo" title="Plays pretend events so you can see the animations (nothing is traded)">Demo show</button>`);
+document.getElementById("c3Team").insertAdjacentHTML("afterend", `<button class="c3-btn" id="c3Demo" title="Plays pretend events so you can see the animations (nothing is traded)">Demo show</button>`);
 document.getElementById("c3Demo").addEventListener("click", () => crew.setDemo(!crew.demo.on));
 // bedtime: automatic (asleep when the market is closed or the bot is off), the user's own times, or never
-document.getElementById("c3Demo").insertAdjacentHTML("afterend", `<button class="c3-team" id="c3Bed" title="When the robots sleep, and waking them up">Bedtime</button>`);
+document.getElementById("c3Demo").insertAdjacentHTML("afterend", `<button class="c3-btn" id="c3Bed" title="When the robots sleep, and waking them up">Bedtime</button>`);
 wrap.insertAdjacentHTML("beforeend", `<div class="c3-bedpanel" id="c3BedPanel" hidden></div>`);
 function drawBedtime() {
   const el = document.getElementById("c3BedPanel");

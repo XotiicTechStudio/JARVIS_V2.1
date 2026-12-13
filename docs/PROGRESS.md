@@ -735,3 +735,8 @@
   tags); arrows, close and tick marks kept.
 - Next (user asked): redo the UI so it doesn't look AI-made; warehouse XTECH robots; real agents +
   research bots; JARVIS starts agent jobs; bots resume after restart.
+- UI redo (app.css "UI v2" layer): calm trading-terminal look in both Worlds. Neutral dark
+  surfaces, 1px borders, one crimson accent (primary button, active tab), green/red only for
+  money, monospaced numbers, no gradients/glows/pulsing. City overlay sits on a solid toolbar
+  strip; bot chips are neutral with a colour dot; Demo/Bedtime/Bots are plain buttons (only
+  Start team is red); bot cards' Start buttons are neutral.
