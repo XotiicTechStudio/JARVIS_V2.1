@@ -784,3 +784,11 @@
 - New monorail (web/monorail.js): box-beam guideway on T-pillars (off the avenues), four-car
   train with rounded noses, wrap-around windscreens, lit window band, stripe, doors, skirts,
   head/tail lights. The tower moved behind the loop (the old track ran through it).
+- Warehouse matched to the reference video (watched all 2:44): booths stand on zones in their
+  line's colour with a bright edge, floating station badges (number + real card count), grey desk
+  tops with a yellow edge on coloured desks, yellow guard rails along the lines, ring light and
+  camera in the Media booths, warm orange light bars hanging low over the floor, tall window walls
+  that follow your clock (daylight with trees and palms 7 AM-7 PM, night city otherwise), a big
+  local-time panel (working / needs you / stuck counts) and a "finished today" panel (real cards).
+  135 fps. Note: lights hung low cost ~100x more; the point lights stay high.
+- Version 0.3.10 (release notes in docs/release/DISCORD_ANNOUNCEMENT_v0.3.10.md).

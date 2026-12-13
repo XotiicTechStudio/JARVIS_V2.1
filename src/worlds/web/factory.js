@@ -78,6 +78,7 @@ async function act(id, a) {
 // Click a booth or parcel to walk up to it; "Floor" or Esc goes back.
 const wrap = $("factoryWrap"), canvas = $("factory3d"), tips = $("factoryTips");
 let renderer = null, scene, camera, controls, floorGroup, boardTex = null, boardCanvas = null;
+const panels = {};
 let belts = [], workers = [], parcels = [], booths = [], tipEls = [], fly = null;
 // the crew: XTECH robots that live through rebuilds. A station that's working has its robot at the
 // desk; otherwise the robot walks to the charging wall (left side) and docks until it's needed.
@@ -111,6 +112,9 @@ function mats() {
   M.dockPlate = std(0x5a606c, { metalness: .25, roughness: .5 });
   M.roller = std(0x5d636e, { metalness: .8, roughness: .3 });
   M.desk = std(0xc8326e, { roughness: .55 });
+  M.deskTop = std(0x9a9ea8, { roughness: .45, metalness: .15 });
+  M.rail = std(0xf2b21c, { emissive: 0x4a3000, roughness: .4, metalness: .3 });
+  M.ring = new THREE.MeshBasicMaterial({ color: 0xfff4e6 });
   M.trim = std(0xffa21f, { emissive: 0x6a3a00, roughness: .4 });
   M.white = std(0xf1f3f6, { roughness: .35, metalness: .05 });
   M.visor = std(0x0d1016, { roughness: .15, metalness: .6 });
@@ -122,11 +126,32 @@ function mats() {
     map: tex(128, 128, (g) => { g.strokeStyle = "rgba(170,175,185,.55)"; g.lineWidth = 3;
       for (let i = -128; i < 256; i += 22) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 128, 128); g.stroke(); g.beginPath(); g.moveTo(i + 128, 0); g.lineTo(i, 128); g.stroke(); } }) });
   M.fence.map.wrapS = M.fence.map.wrapT = THREE.RepeatWrapping; M.fence.map.repeat.set(3, 2);
-  M.windows = new THREE.MeshBasicMaterial({ map: tex(512, 256, (g, w, h) => {
+  M.night = tex(512, 256, (g, w, h) => {
     g.fillStyle = "#07080b"; g.fillRect(0, 0, w, h); const r = rngOf(9);
     for (let i = 0; i < 260; i++) { g.fillStyle = r() < .7 ? `rgba(255,220,170,${.2 + r() * .5})` : `rgba(120,180,255,${.2 + r() * .4})`; g.fillRect(r() * w, h * .45 + r() * h * .5, 2 + r() * 3, 2 + r() * 3); }
     g.strokeStyle = "#1c1f26"; g.lineWidth = 8; for (let x = 0; x <= w; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
-    for (let y = 0; y <= h; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); } }) });
+    for (let y = 0; y <= h; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); } });
+  // daytime: sky, a lawn and trees and palms outside a black window grid (the warehouse look)
+  M.day = tex(512, 256, (g, w, h) => {
+    const sky = g.createLinearGradient(0, 0, 0, h * .7); sky.addColorStop(0, "#8fc1ea"); sky.addColorStop(1, "#e4f0f7");
+    g.fillStyle = sky; g.fillRect(0, 0, w, h); const r = rngOf(4);
+    for (let i = 0; i < 5; i++) { g.fillStyle = "rgba(255,255,255,.55)"; const cx = r() * w, cy = 20 + r() * 60; for (let k = 0; k < 4; k++) { g.beginPath(); g.ellipse(cx + k * 14, cy + (k % 2) * 4, 18, 8, 0, 0, 7); g.fill(); } }
+    g.fillStyle = "#6f9a5a"; g.fillRect(0, h * .7, w, h * .3); g.fillStyle = "#cfd6d2"; g.fillRect(0, h * .86, w, h * .05);
+    for (let i = 0; i < 14; i++) { const x = r() * w, s = 14 + r() * 16; g.fillStyle = r() < .5 ? "#3f6e3a" : "#4f7f43";
+      g.beginPath(); g.arc(x, h * .7 - s * .6, s, 0, 7); g.arc(x + s * .7, h * .7 - s * .3, s * .7, 0, 7); g.fill(); }
+    for (let i = 0; i < 5; i++) { const x = 30 + r() * (w - 60), top = h * .25 + r() * 30;
+      g.strokeStyle = "#7a6a52"; g.lineWidth = 4; g.beginPath(); g.moveTo(x, h * .72); g.quadraticCurveTo(x + 6, (top + h * .72) / 2, x + 3, top); g.stroke();
+      g.strokeStyle = "#3d6b3a"; g.lineWidth = 4; for (let k = 0; k < 7; k++) { const a = -Math.PI + k * Math.PI / 6; g.beginPath(); g.moveTo(x + 3, top); g.quadraticCurveTo(x + 3 + Math.cos(a) * 16, top + Math.sin(a) * 12 - 6, x + 3 + Math.cos(a) * 28, top + 10 + Math.abs(Math.cos(a)) * 8); g.stroke(); } }
+    g.strokeStyle = "#0d0f13"; g.lineWidth = 7; for (let x = 0; x <= w; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+    for (let y = 0; y <= h; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+    g.lineWidth = 3; for (let x = 32; x <= w; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } });
+  M.day.wrapS = M.night.wrapS = THREE.RepeatWrapping;
+  M.windows = new THREE.MeshBasicMaterial({ map: M.day, toneMapped: false });
+  sky();}
+// the windows follow your real clock: daylight 7 AM to 7 PM, the night city otherwise
+function sky() {
+  const h = new Date().getHours(), want = h >= 7 && h < 19 ? M.day : M.night;
+  if (M.windows && M.windows.map !== want) { M.windows.map = want; M.windows.needsUpdate = true; }
 }
 const BOX = (w, h, d, m, x, y, z, parent) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); parent.add(o); return o; };
 
@@ -135,14 +160,23 @@ function warehouse() {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), M.floor); floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0); g.add(floor);
   BOX(W, H, .5, M.wall, 0, H / 2, -D / 2, g); BOX(.5, H, D, M.wall, -W / 2, H / 2, 0, g); BOX(.5, H, D, M.wall, W / 2, H / 2, 0, g);
   [[-W / 2 + .4, Math.PI / 2], [W / 2 - .4, -Math.PI / 2]].forEach(([x, ry]) => {
-    for (let z = -D / 2 + 12; z < D / 2 - 8; z += 22) { const w = new THREE.Mesh(new THREE.PlaneGeometry(18, 12), M.windows); w.position.set(x, H * .62, z); w.rotation.y = ry; g.add(w); } });
+    const geo = new THREE.PlaneGeometry(D - 14, 15), uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 5);   // five window bays along the wall
+    const w = new THREE.Mesh(geo, M.windows); w.position.set(x, H * .55, 2); w.rotation.y = ry; g.add(w); });
   for (let x = -W / 2 + 8; x < W / 2; x += 18) {
     const w = new THREE.Mesh(new THREE.PlaneGeometry(14, 8), M.windows); w.position.set(x, H * .84, -D / 2 + .3); g.add(w); }
   for (let x = -W / 2 + 6; x <= W / 2 - 6; x += 18) if (Math.abs(x - 2) > 25) BOX(.9, H, .9, M.steel, x, H / 2, -D / 2 + 1, g);  // none across the board
   for (let z = -D / 2 + 6; z < D / 2; z += 14) {
     BOX(W, .6, .4, M.steel, 0, H - .5, z, g);
-    const strip = BOX(W * .8, .15, .3, new THREE.MeshBasicMaterial({ color: 0xffe2b8 }), 0, H - 3, z, g); strip.userData.light = true;
-    for (const x of [-30, 0, 30]) { const l = new THREE.PointLight(0xffd6a8, 60, 45, 1.4); l.position.set(x, H - 4, z); g.add(l); }
+    // hanging light bars: a dark housing with a warm orange glowing underside
+    const LB = 13;   // they hang low over the lines on long cables, like the video; none in front of the board
+    if (z > -40) for (const x of [-30, 0, 30]) {
+      const glow = new THREE.MeshBasicMaterial({ color: 0xffa040, toneMapped: false });
+      BOX(26, .4, .8, M.dark, x, LB, z, g); BOX(25.6, .08, .6, glow, x, LB - .22, z, g);
+      for (const dz of [-.42, .42]) BOX(25.8, .14, .05, glow, x, LB - .08, z + dz, g);   // warm edges you see from above
+      for (const dx of [-12, 12]) BOX(.04, H - LB, .04, M.steel, x + dx, (H + LB) / 2, z, g);
+      const l = new THREE.PointLight(0xffc48a, 60, 45, 1.4); l.position.set(x, H - 4, z); g.add(l);   // light from high up: low lights cost far more
+    }
   }
   return g;
 }
@@ -173,6 +207,29 @@ function drawBoard() {
   const leg = [["Agents working", "#4fc3ff"], ["Waiting for agents", "#e9ecf2"], ["Needs you", "#ffb547"], ["Stuck", "#ff4d6d"], ["Queued", "#9aa3b2"]];
   leg.forEach(([t, c], i) => { g.fillStyle = c; g.beginPath(); g.arc(80 + i * 300, h - 40, 9, 0, 7); g.fill(); g.fillStyle = "#aab2c0"; g.font = "24px Segoe UI, sans-serif"; g.fillText(t, 100 + i * 300, h - 32); });
   boardTex.needsUpdate = true;
+  drawPanels(); sky();
+}
+function drawPanels() {
+  const now = new Date(), cards = B.rows.flatMap(r => r.cards);
+  const n = (st) => cards.filter(c => c.state === st).length;
+  const panel = (key, draw) => { const p = panels[key]; if (!p) return; const g = p.c.getContext("2d"), w = p.c.width, h = p.c.height;
+    g.fillStyle = "#08090c"; g.fillRect(0, 0, w, h); g.fillStyle = "#e9ecf2"; g.fillRect(48, 70, w - 96, 3); draw(g, w, h); p.t.needsUpdate = true; };
+  panel("clock", (g, w) => {
+    g.fillStyle = "#8b93a3"; g.font = "600 30px Segoe UI, sans-serif"; g.fillText("L O C A L   T I M E", 48, 52);
+    g.fillStyle = "#ffffff"; g.font = "600 190px Segoe UI, sans-serif"; g.fillText(now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), 48, 290);
+    g.fillStyle = "#aab2c0"; g.font = "40px Segoe UI, sans-serif"; g.fillText(now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }), 52, 360);
+    [["Working", n("working"), "#4fc3ff"], ["Needs you", n("needs_you"), "#ffb547"], ["Stuck", n("stuck"), "#ff4d6d"]].forEach(([t, v, c], i) => {
+      const x = 52 + i * 310; g.fillStyle = c; g.font = "600 96px Consolas, monospace"; g.fillText(String(v), x, 510); g.fillStyle = "#8b93a3"; g.font = "30px Segoe UI, sans-serif"; g.fillText(t, x + 4, 556); });
+  });
+  panel("today", (g) => {
+    const day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
+    const done = cards.filter(c => c.state === "done" && c.updated >= day0).sort((a, b) => b.updated - a.updated);
+    g.fillStyle = "#8b93a3"; g.font = "600 30px Segoe UI, sans-serif"; g.fillText("F I N I S H E D   T O D A Y", 48, 52);
+    g.fillStyle = "#38e08c"; g.font = "600 170px Consolas, monospace"; g.fillText(String(done.length), 48, 250);
+    g.font = "34px Segoe UI, sans-serif";
+    if (!done.length) { g.fillStyle = "#6f7787"; g.fillText("Nothing finished yet today.", 52, 330); }
+    done.slice(0, 5).forEach((c, i) => { g.fillStyle = "#e9ecf2"; g.fillText(`${clock(c.updated)}  ${c.title}`.slice(0, 44), 52, 330 + i * 52); });
+  });
 }
 
 function robot(col) {
@@ -207,6 +264,10 @@ function tabletTex(lines, lit) {
 function booth(r, s, si, x, z, col, cards) {
   const b = new THREE.Group(); b.position.set(x, 0, z); floorGroup.add(b);
   const lightMat = new THREE.MeshBasicMaterial({ color: s.who === "you" ? 0xffb547 : col });
+  // the booth stands on a pad in its line's colour, with a bright edge
+  const pad = new THREE.Mesh(new THREE.PlaneGeometry(6.6, 5.2), new THREE.MeshStandardMaterial({ color: col.clone().multiplyScalar(.62), roughness: .85 }));
+  pad.rotation.x = -Math.PI / 2; pad.position.set(0, .02, -3.3); b.add(pad);
+  for (const [w, d, px, pz] of [[6.6, .08, 0, -.7], [6.6, .08, 0, -5.9], [.08, 5.2, -3.3, -3.3], [.08, 5.2, 3.3, -3.3]]) BOX(w, .03, d, lightMat, px, .03, pz, b);
   // frame over the belt with a light strip
   for (const dx of [-2.6, 2.6]) BOX(.18, 4.4, .18, M.steel, dx, 2.2, -1.2, b);
   BOX(5.4, .25, .3, M.steel, 0, 4.4, -1.2, b); BOX(5.2, .1, .12, lightMat, 0, 4.25, -1.05, b);
@@ -222,10 +283,26 @@ function booth(r, s, si, x, z, col, cards) {
   if (rr() < .5) { BOX(.9, .7, .9, M.crate, 2.2, .35, -4.8, b); if (rr() < .5) BOX(.7, .55, .7, M.crate, 2.25, .98, -4.8, b); }
   if (rr() < .5) for (let k = 0; k < 2; k++) for (let j = 0; j < 4; j++) { const d = new THREE.Mesh(new THREE.CylinderGeometry(.45, .45, .16, 24), M.disc); d.position.set(-2.3 + k * 1.0, .95 + j * .2 + 0.1, -2.6); b.add(d); }
   // desk
-  BOX(4.2, .14, 1.6, M.desk, .3, .9, -3.2, b); BOX(4.2, .08, .06, M.trim, .3, .99, -2.4, b);
-  for (const dx of [-1.6, 2.2]) BOX(.1, .9, 1.4, M.dark, dx, .45, -3.2, b);
+  BOX(4.2, .1, 1.6, M.deskTop, .3, .93, -3.2, b); BOX(4.24, .06, .08, M.trim, .3, .93, -2.4, b);
+  BOX(4.1, .78, .08, M.desk, .3, .48, -2.5, b);
+  for (const dx of [-1.65, 2.25]) BOX(.12, .88, 1.5, M.desk, dx, .44, -3.2, b);
+  if (r.key === "video") {   // media booths film things: a ring light on a tripod and a camera on the desk
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(.42, .06, 10, 32), M.ring); ring.position.set(-2.4, 2.5, -3.5); ring.rotation.y = .6; b.add(ring);
+    for (let k = 0; k < 3; k++) { const leg = BOX(.04, 1.4, .04, M.dark, -2.4 + Math.cos(k * 2.1) * .3, .65, -3.5 + Math.sin(k * 2.1) * .3, b); leg.rotation.set(Math.sin(k * 2.1) * .22, 0, -Math.cos(k * 2.1) * .22); }
+    BOX(.05, 1.0, .05, M.dark, -2.4, 1.75, -3.5, b);
+    BOX(.4, .28, .26, M.dark, 1.9, 1.32, -3.3, b); const lens = new THREE.Mesh(new THREE.CylinderGeometry(.1, .12, .22, 16), M.visor); lens.rotation.x = Math.PI / 2; lens.position.set(1.9, 1.32, -3.08); b.add(lens);
+    for (let k = 0; k < 3; k++) BOX(.03, .36, .03, M.dark, 1.9 + Math.cos(k * 2.1) * .12, 1.08, -3.3 + Math.sin(k * 2.1) * .12, b);
+  }
   const here = cards.filter(c => c.station === si && c.state !== "done");
   const busy = here.some(c => c.state === "working");
+  // floating station badge: number + how many cards are at this station right now (real)
+  const badge = new THREE.Sprite(new THREE.SpriteMaterial({ depthWrite: false, map: tex(256, 96, (g, w, h) => {
+    g.fillStyle = "rgba(14,15,20,.92)"; g.beginPath(); g.roundRect(4, 8, w - 8, h - 16, 38); g.fill();
+    g.strokeStyle = r.color; g.lineWidth = 4; g.stroke();
+    g.fillStyle = r.color; g.font = "700 44px Segoe UI, sans-serif"; g.textBaseline = "middle"; g.fillText(String(si + 1).padStart(2, "0"), 34, h / 2 + 2);
+    g.fillStyle = busy ? "#38e08c" : here.length ? "#e9ecf2" : "#3a3f4a"; g.beginPath(); g.arc(186, h / 2, 26, 0, 7); g.fill();
+    g.fillStyle = busy || here.length ? "#0b0c10" : "#9aa3b2"; g.font = "700 30px Segoe UI, sans-serif"; g.textAlign = "center"; g.fillText(String(here.length), 186, h / 2 + 2); }) }));
+  badge.scale.set(1.7, .64, 1); badge.position.set(1.6, 5.1, -1.2); b.add(badge);
   const screenLines = here.length ? [here[0].title, STATE[here[0].state] || here[0].state] : [s.label, s.who === "you" ? "your station" : "idle"];
   const tablet = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.0), new THREE.MeshBasicMaterial({ map: tabletTex(screenLines, busy) }));
   tablet.position.set(.3, 1.4, -2.75); tablet.rotation.x = -.35; b.add(tablet);
@@ -265,6 +342,8 @@ function conveyor(r, ri, z, n) {
   for (let x = x0 + .3; x < x0 + len; x += .55) {
     const c = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, 2.1, 10), M.roller); c.rotation.x = Math.PI / 2; c.position.set(x, 1.13, z); floorGroup.add(c); rollers.push(c); }
   belts.push({ rollers, working: r.cards.some(c => c.state === "working") });
+  BOX(len, .09, .09, M.rail, x0 + len / 2, 1.2, z + 2.1, floorGroup);
+  for (let x = x0; x <= x0 + len + .01; x += GAP / 2) BOX(.09, 1.2, .09, M.rail, x, .6, z + 2.1, floorGroup);
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.05), new THREE.MeshBasicMaterial({ map: plate(r.name, `${r.cards.length} on the line`, r.color) }));
   sign.position.set(x0 - 2.6, 1.6, z); sign.rotation.y = Math.PI / 2 * .35; floorGroup.add(sign);
 }
@@ -283,6 +362,11 @@ function init3d() {
   const board = new THREE.Mesh(new THREE.PlaneGeometry(44, 22), new THREE.MeshBasicMaterial({ map: boardTex }));
   board.position.set(2, 15.5, -49.4); scene.add(board);
   BOX(45, 23, .4, M.steel, 2, 15.5, -49.8, scene);
+  for (const [x, key] of [[-40, "clock"], [34, "today"]]) {
+    const c = document.createElement("canvas"); c.width = 1024; c.height = 600; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(12, 7), new THREE.MeshBasicMaterial({ map: t })); m.position.set(x, 14, -49.4); scene.add(m);
+    BOX(12.6, 7.6, .3, M.steel, x, 14, -49.7, scene); panels[key] = { c, t };
+  }
   floorGroup = new THREE.Group(); scene.add(floorGroup);
   new ResizeObserver(resize).observe(wrap); resize();
   renderer.setAnimationLoop(tick);
@@ -500,6 +584,7 @@ function look(x, z, d = 14) {
 }
 $("factoryCharge").addEventListener("click", () => look(WALL_X + 1, DOCK_Z0 + Math.max(4, Math.min(docks.length, 16)) * DOCK_GAP / 2, 16));
 window.Factory = {
+  booth: (row, i) => { const ri = B.rows.findIndex(r => r.key === row); if (ri >= 0) goTo(X0 + i * GAP, Z0 + ri * ROWGAP); },   // console check: walk up to a booth
   look,
   // for checking by hand in the console: send one robot to its desk or back to its charger
   walk(key, where) {
