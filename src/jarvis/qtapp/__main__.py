@@ -70,6 +70,10 @@ def main(argv: list[str] | None = None) -> int:
 
         live = LivePopup()
         bridge.got.connect(live.on_event)
+        from jarvis.qtapp.cardspop import CardsPopup
+
+        cards = CardsPopup()  # cards he draws beside his reply
+        bridge.got.connect(cards.on_event)
     from jarvis.qtapp.extras import OverviewWidget, SetupWindow, Tray, setting
 
     geo = app.primaryScreen().availableGeometry()

@@ -983,6 +983,26 @@ on("live.shot", (d) => {
   liveScreen(holder, d.url || "", false, label, d.image);
 });
 
+// cards he draws beside his reply (the draw tool): a picture the engine rendered, his line under
+// it; they stack top-right and fade once read (not while the mouse is on them), a kept one stays
+on("visual.card", (d) => {
+  if (!d || typeof d.image !== "string" || !d.image.startsWith("data:image/png;base64,")) return;
+  let box = $("cards");
+  if (!box) { box = el("div", "cards"); box.id = "cards"; box.setAttribute("aria-live", "polite"); document.body.appendChild(box); }
+  const card = el("figure", "vcard");
+  const img = el("img"); img.src = d.image; img.alt = (d.kind || "card") + ": " + (d.title || "");
+  if (d.w > 0) img.style.width = Math.min(Number(d.w), 680) + "px";
+  const x = el("button", "vcard-x", "×"); x.title = "Close"; x.setAttribute("aria-label", "Close card");
+  const gone = () => { card.classList.add("out"); setTimeout(() => card.remove(), 230); };
+  x.addEventListener("click", gone);
+  card.append(img, x);
+  if (d.say && String(d.say).trim()) card.appendChild(el("figcaption", "", String(d.say).trim()));
+  box.prepend(card);
+  while (box.children.length > 4) box.lastChild.remove();
+  if (d.keep) return;
+  const t = setInterval(() => { if (!card.matches(":hover")) { clearInterval(t); gone(); } },
+                        (Math.max(3, Number(d.secs) || 8) + 6) * 1000);
+});
 
 // ---------------------------------------------------------------- project planner
 let projOpen = null;

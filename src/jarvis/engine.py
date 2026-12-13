@@ -32,7 +32,7 @@ from jarvis import MAKER, WEBSITE, __version__
 from jarvis.config.settings import load_settings
 from jarvis.core.actors import USER
 from jarvis.core.chat import DISCORD_MODEL_PREF
-from jarvis.core.events import ApprovalDecided, ApprovalRequested
+from jarvis.core.events import ApprovalDecided, ApprovalRequested, VisualDrawn
 from jarvis.core.notifications import NotificationPosted
 from jarvis.core.presence import PresenceChanged
 from jarvis.logging_setup import setup_logging
@@ -288,6 +288,7 @@ class Engine:
             bus.subscribe(NotificationPosted, self._on_notification),
             bus.subscribe(ApprovalRequested, self._on_approval),
             bus.subscribe(ApprovalDecided, self._on_approval),
+            bus.subscribe(VisualDrawn, self._on_visual),
         ]
 
     # --- wire ---------------------------------------------------------------------------
@@ -402,6 +403,12 @@ class Engine:
             self.spawn(self._say(f"Sir, your timer is done: {e.body}."))
         self.event("notification", {"id": e.notification_id, "level": e.level,
                                     "title": e.title, "body": e.body, "source": e.source})
+
+    def _on_visual(self, e: VisualDrawn) -> None:
+        """A card he drew (the draw tool): every window shows it beside the reply."""
+        self.event("visual.card", {"kind": e.kind, "title": e.title, "image": e.image, "w": e.w,
+                                   "h": e.h, "say": e.say, "secs": e.secs, "index": e.index,
+                                   "count": e.count, "keep": e.keep})
 
     async def _on_approval(self, e: ApprovalRequested | ApprovalDecided) -> None:
         self.event("approvals", {"pending": len(await self.s.approvals.pending())})

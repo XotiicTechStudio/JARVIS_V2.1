@@ -76,6 +76,7 @@ public partial class App : Application
     private async void OnEngineEvent(string name, JsonNode? data)
     {
         if (_started) Views.LivePopup.OnEvent(name, data);  // the little "JARVIS Live" pop-up
+        if (_started) Views.CardsPopup.OnEvent(name, data); // cards he draws beside his reply
         switch (name)
         {
             case "boot":
@@ -158,6 +159,11 @@ public partial class App : Application
         {
             root.Measure(new Size(root.ActualWidth, double.PositiveInfinity));
             Snapshot.Save(root, root.ActualWidth, root.DesiredSize.Height, name);
+        });
+        await Views.CardsPopup.SnapshotScene((root, name) =>
+        {
+            root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Snapshot.Save(root, root.DesiredSize.Width, root.DesiredSize.Height, name);
         });
         dock.HoldTransfer(null);
         await Task.Delay(3200);

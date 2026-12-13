@@ -656,3 +656,20 @@
   (A wrong turn on the way: for a few minutes the build used an older robot, Xtech.glb; reverted, user's model kept.)
 - **Stock World bot tags moved into a side menu**: a "🤖 Bots (16) ▸" button opens a list on the left; picking a bot
   closes it and opens that bot's desk; open/closed is remembered in the browser. The 3D view is no longer covered.
+
+## 2026-12-12 (late night): JARVIS draws cards beside his reply (Roamies' draw tool, ported to Python)
+- **New `draw` tool** (`src/jarvis/visuals/`): JARVIS can show a timeline, bar chart, table, flow chart, mind map,
+  line graph, list, note, quote, sources or legend card next to his answer. Ported from Roamies (AGPL-3.0, user's
+  choice): `draw.py` checks and tidies the model's call (numbers sent as text, near-JSON, rows as objects, bad flow ids
+  with "did you mean"), `ink.py` draws the glass cards with Pillow (4x, out at 2x, glow) in the Martian Mono font.
+  Recoloured to JARVIS crimson (user: "make it crimson to lik the ui"); a price graph uses its own range, not 0.
+  Offered only when the talk could use a picture (topic gate), so the small model's prompt stays short.
+- **Cards on screen**: the engine sends each card as `visual.card`; Windows (`Views/CardsPopup.cs`), Mac
+  (`qtapp/cardspop.py`) and the web page stack them top-right with his line under each. They fade once read, never
+  while the mouse is on them; a kept card stays until its × is clicked; at most four at once.
+- Tool params can now be lists/objects (`Param("array"|"object", extra=...)`).
+- Licences: `THIRD_PARTY_NOTICES.md`, `LICENSES/Roamies-AGPL-3.0.txt`, the font's OFL; DECISIONS and HANDOFF say a
+  shared JARVIS build must now offer its full source under the AGPL-3.0.
+- Checked: 22 new tests + a Mac card-window test, Windows snapshot of the card window, web page in the browser pane
+  (timed card fades, kept card stays), all 12 card kinds rendered and looked at.
+- Not done yet: trying it end to end with a real Ollama model in a chat.

@@ -1,0 +1,18 @@
+# Third-party notices
+
+JARVIS includes code and files from these projects. Each keeps its own licence.
+
+## Roamies (AGPL-3.0)
+- Source: https://github.com/KenKaiii/Roamies (Ken Kai), commit 0762671 ("Update Roamies to 0.1.61").
+- Licence: GNU Affero General Public License v3.0, full text in `LICENSES/Roamies-AGPL-3.0.txt`.
+- Used in: `src/jarvis/visuals/` (`draw.py` from `showcase/tauri/sidecar/draw.mjs`; `ink.py` from
+  `showcase/roamies/glass.js` and `ink.js`; `tool.py`, the draw tool). Rewritten in Python; see each
+  file's header for what changed.
+- What this means: the files above are AGPL-3.0, and so is any program built with them. A JARVIS
+  build given to anyone else (the public exe included) must come with an offer of its complete
+  source code under the AGPL-3.0.
+
+## Martian Mono (SIL Open Font License 1.1)
+- Source: Evil Martians, bundled with Roamies (`showcase/onboarding/fonts`).
+- Licence: `src/jarvis/visuals/fonts/OFL-MartianMono.txt`.
+- Used in: the drawn cards (`src/jarvis/visuals/fonts/martian-mono.woff2`).

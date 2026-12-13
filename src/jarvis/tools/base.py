@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -22,12 +23,14 @@ Runner = Callable[[dict[str, Any]], Awaitable[str]]
 
 @dataclass(frozen=True)
 class Param:
-    type: str                      # "string" | "integer" | "number"
+    type: str                      # "string" | "integer" | "number" | "array" | "object"
     description: str
     enum: tuple[str, ...] = ()
     minimum: float | None = None
     maximum: float | None = None
-    max_len: int = 300
+    max_len: int = 300             # characters; for an array or object, of its JSON
+    # an array's or object's own JSON schema (items, properties ...): the tool checks the rest
+    extra: dict[str, Any] | None = field(default=None, hash=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,8 @@ class Tool:
         props: dict[str, Any] = {}
         for k, p in self.params.items():
             d: dict[str, Any] = {"type": p.type, "description": p.description}
+            if p.extra and p.type in ("array", "object"):
+                d.update(p.extra)
             if p.enum:
                 d["enum"] = list(p.enum)
             props[k] = d
@@ -67,6 +72,15 @@ class Tool:
             if k not in args or args[k] in (None, ""):
                 continue
             v = args[k]
+            if p.type in ("array", "object"):
+                # models also send these as JSON text: the tool reads that itself
+                want = list if p.type == "array" else dict
+                if not isinstance(v, (want, str)):
+                    raise ValueError(f"'{k}' must be {'a list' if want is list else 'an object'}")
+                if len(v if isinstance(v, str) else json.dumps(v, default=str)) > p.max_len:
+                    raise ValueError(f"'{k}' is too long")
+                out[k] = v
+                continue
             if p.type == "string":
                 v = str(v).strip()
                 if len(v) > p.max_len:

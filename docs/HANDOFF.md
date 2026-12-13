@@ -53,6 +53,10 @@ project at `docs/HANDOFF.md`.
 - Web pages and other agents can never override JARVIS's rules.
 - No annoying repeated sounds and no copyrighted movie audio. Don't auto-download huge models.
 - Don't pull external projects or copied code into the project; icons are hand-made SVGs.
+  Exception the user chose on 2026-12-12: Roamies' draw tool and glass cards, ported to Python in
+  `src/jarvis/visuals/` (AGPL-3.0, see THIRD_PARTY_NOTICES.md). Because of it, a JARVIS build shared
+  with anyone (the public exe) must offer its complete source under the AGPL-3.0: tell the user
+  before any public release.
 - Never say "works" without testing.
 - Test loop: `.venv\Scripts\python -m pytest`, `-m ruff check .`, `-m mypy` (also
   `--platform darwin`), and `dotnet build` in desktop\Jarvis.Desktop.

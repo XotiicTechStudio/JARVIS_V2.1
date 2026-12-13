@@ -56,7 +56,8 @@ jarvis = "jarvis.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-jarvis = ["db/migrations/*", "db/migrations/versions/*", "ui/qml/*", "assets/avatar/*"]
+jarvis = ["db/migrations/*", "db/migrations/versions/*", "ui/qml/*", "assets/avatar/*",
+          "visuals/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

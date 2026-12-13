@@ -29,3 +29,19 @@ class ApprovalDecided(Event):
     approval_id: str
     status: str
     decided_by: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class VisualDrawn(Event):
+    """A card JARVIS drew beside his reply (the draw tool): a PNG every window can show."""
+
+    kind: str
+    title: str
+    image: str       # data:image/png;base64,... at 2x
+    w: float         # its size in points (the PNG is twice this)
+    h: float
+    say: str         # the line that goes with it
+    secs: int        # how long it stays, from how much there is to read
+    index: int       # which card of this drawing, from 0
+    count: int
+    keep: bool       # stays until closed

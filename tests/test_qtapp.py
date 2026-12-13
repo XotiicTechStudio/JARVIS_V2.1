@@ -210,3 +210,35 @@ def test_agent_world_and_stock_lab_pages_show_the_server_honestly(qtbot, monkeyp
         page.close()
         monkeypatch.setattr(wp, "up", lambda: False)
     assert calls == ["/api/agents", "/api/factory", "/api/state"]
+
+
+def test_mac_cards_stack_fade_and_close(qtbot) -> None:
+    """Cards he draws (visual.card) stack newest first, a kept one stays, × closes one."""
+    import os
+
+    from PySide6.QtWidgets import QPushButton
+
+    from jarvis.qtapp.cardspop import CardsPopup
+    from jarvis.visuals import draw as D
+    from jarvis.visuals import ink
+
+    drawing, _ = D.validate({"beats": [{"say": "", "marks": [
+        {"kind": "note", "text": "Paper trading only."}]}]})
+    assert drawing is not None
+    pic = ink.render(drawing.marks()[0])
+    pop = CardsPopup()
+    qtbot.addWidget(pop)
+    pop.on_event("visual.card", {"image": "data:image/png;base64,bad", "say": "x"})
+    pop.on_event("visual.card", {"image": "https://example.com/a.png"})
+    assert not pop.cards and not pop.isVisible()  # only real PNG data is shown
+    for i in range(5):
+        pop.on_event("visual.card", {"image": pic.data_url(), "title": f"c{i}", "say": "Here.",
+                                     "secs": 3, "keep": i == 4})
+    assert pop.isVisible() and len(pop.cards) == 4  # at most four at once, newest on top
+    assert pop.cards[0].findChild(QPushButton).text() == "×"
+    out = os.environ.get("JARVIS_QT_SNAP")
+    if out:
+        pop.grab().save(os.path.join(out, "mac_cards.png"))
+    for c in list(pop.cards):
+        pop.remove(c)
+    assert not pop.cards and not pop.isVisible()

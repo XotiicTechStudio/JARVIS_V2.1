@@ -203,6 +203,9 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     from jarvis.tools import everyday
 
     everyday.install(toolbox)
+    from jarvis.visuals import tool as visual_tools
+
+    visual_tools.install(toolbox, bus.publish)  # cards beside his reply (Roamies' draw tool)
     from jarvis.music import tools as music_tools
 
     music_tools.install(toolbox, settings.files_dir / "Music")
@@ -245,6 +248,7 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     chat = ChatService(db, models, audit, num_ctx=settings.num_ctx, memory=memory, tools=toolbox,
                        people=people)
     chat.gates.append(music_gate)
+    chat.gates.append((visual_tools.PREFIX, visual_tools.TOPIC))
     discord_db = Database(settings.data_dir / "discord.db")
     await asyncio.to_thread(discord_db.migrate)
     discord_chat = ChatService(discord_db, models, audit, num_ctx=settings.num_ctx,
