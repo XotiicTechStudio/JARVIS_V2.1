@@ -95,6 +95,29 @@
       refresh();
     } catch (e) { $("examMsg").innerHTML = `<span class="neg">${esc(e.message)}</span>`; }
   });
+  // --- research: what passed, and apply it to your bot ------------------------------------------
+  async function research() {
+    let r; try { r = await api("/api/lab/research"); } catch { return; }
+    const recs = Object.entries(r.recommend || {});
+    if (r.running) { $("researchMsg").textContent = "Research running: real history, every bot x bar length x change through the exam (a few minutes)…"; setTimeout(research, 4000); }
+    else if (r.at) $("researchMsg").innerHTML = `Last research: ${new Date(r.at * 1000).toLocaleString()} · <b>${recs.filter(([, v]) => v.action === "use").length}</b> of ${recs.length} bots have a change that passed.`;
+    else $("researchMsg").textContent = "No research yet.";
+    const mine = (typeof S !== "undefined" && S ? S.bots : []).map(b => ({ id: b.id, name: b.config?.name }));
+    $("researchBoard").innerHTML = recs.length ? "<tr><th>Bot</th><th>Result</th><th>Bars</th><th>Change</th><th>Exam P/L (unseen days)</th><th></th></tr>" + recs.sort(([, a], [, b]) => (b.action === "use") - (a.action === "use") || b.exam_net - a.exam_net).map(([k, v]) => {
+      const bot = mine.find(b => b.id === k || b.name === v.name);
+      const act = v.action === "use" && bot ? `<button data-apply="${esc(bot.id)}">Apply to ${esc(bot.name)}</button>` : "";
+      return `<tr class="${v.action === "use" ? "passrow" : ""}"><td><b>${esc(v.name)}</b></td><td>${v.action === "use" ? `<span class="pill paper">PASSED</span>` : `<small>${esc(v.why)}</small>`}</td><td>${esc(v.timeframe || "-")}</td><td><small>${esc(v.variant || "-")}${v.settings ? " " + esc(JSON.stringify(v.settings)) : ""}</small></td><td class="num ${cls(v.exam_net)}">${signed(v.exam_net)}</td><td>${act}</td></tr>`;
+    }).join("") : "";
+  }
+  $("researchRun").addEventListener("click", async () => {
+    try { await api("/api/lab/research", { method: "POST" }); research(); } catch (e) { $("researchMsg").innerHTML = `<span class="neg">${esc(e.message)}</span>`; }
+  });
+  $("researchBoard").addEventListener("click", async (e) => {
+    const id = e.target?.dataset?.apply; if (!id) return;
+    try { await api("/api/lab/research/apply", { method: "POST", body: { bot: id } }); $("researchMsg").innerHTML = `<span class="pos">Applied. The bot uses the change that passed; start it again to trade with it.</span>`; refresh(); }
+    catch (err) { $("researchMsg").innerHTML = `<span class="neg">${esc(err.message)}</span>`; }
+  });
+  research();
   $("labReload").addEventListener("click", async () => { await api("/api/lab/reload", { method: "POST" }); await window.reloadStrategies?.(); load(); });
   window.Lab = { load };
 })();

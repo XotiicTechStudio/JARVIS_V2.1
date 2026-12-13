@@ -30,6 +30,7 @@ from typing import Any
 from aiohttp import web
 
 from worlds import bots as botcfg
+from worlds import research
 from worlds.agents.factory import Factory, row_info
 from worlds.agents.models import TEMPLATES, ConfigError
 from worlds.agents.store import AgentStore
@@ -137,6 +138,7 @@ class WorldsServer:
         self.custom = custom or CustomBots(sup.store.path.parent)
         self.lab = lab or BotLab()
         self._exam: asyncio.Task[None] | None = None
+        self._research: asyncio.Task[None] | None = None
         self.history = LiveYahooFeed().history   # real 1-minute bars, ~29 days (tests swap it)
 
     @property
@@ -629,6 +631,67 @@ class WorldsServer:
         self._exam = asyncio.ensure_future(work())
         return web.json_response({"running": True})
 
+    # --- research: every bot x bar length x change through the exam; apply only what passed ----
+    async def lab_research(self, request: web.Request) -> web.Response:
+        return web.json_response({**(self.sup.store.get("research") or {"rows": [],
+                                                                        "recommend": {}}),
+                                  "running": self._research is not None
+                                  and not self._research.done()})
+
+    async def lab_research_start(self, request: web.Request) -> web.Response:
+        if self._research is not None and not self._research.done():
+            raise BadRequest("the research is already running")
+
+        async def work() -> None:
+            bars: dict[str, list[Any]] = {}
+            for sym in sorted({t["symbol"] for t in TEAM.values()}):
+                try:
+                    got = await self.history(sym, 29)
+                except Exception:  # noqa: BLE001 - no data for one symbol skips its bots
+                    got = []
+                if len(got) >= 500:
+                    bars[sym] = got
+            if not bars:
+                self.sup.note("*", "error", "research: couldn't download market history")
+                return
+            rows = await asyncio.to_thread(research.study, bars, None, (1, 5),
+                                           lambda _m: None, research.VARIANTS)
+            recs = research.recommend(rows)
+            self.sup.store.set("research", {"at": time.time(), "rows": rows, "recommend": recs})
+            n = sum(1 for v in recs.values() if v["action"] == "use")
+            self.sup.note("*", "info", f"research finished: {n} of {len(recs)} bots have a "
+                                       "change that passed the exam")
+
+        self._research = asyncio.ensure_future(work())
+        return web.json_response({"running": True})
+
+    async def lab_research_apply(self, request: web.Request) -> web.Response:
+        """Put a change that PASSED the exam on one of your bots (paper). A bot with no passing
+        change is refused: nothing is applied on the training days' results."""
+        b = await self._body(request)
+        bot_id = str(b.get("bot") or "")
+        recs = (self.sup.store.get("research") or {}).get("recommend") or {}
+        r = self.sup.runners.get(bot_id)
+        if r is None:
+            raise BadRequest("no such bot")
+        key = bot_id if bot_id in recs else next(
+            (k for k, v in recs.items() if v.get("name") == r.cfg.name), "")
+        rec = recs.get(key)
+        if not rec or rec.get("action") != "use":
+            raise BadRequest("no change for this bot passed the exam; nothing to apply")
+        known = {f.name for f in dataclasses.fields(StrategyConfig)}
+        strat = dict(r.cfg.to_dict()["strategy"])
+        tuned = {**(rec.get("change") or {}), **(rec.get("settings") or {})}
+        strat.update({k: v for k, v in tuned.items() if k in known})
+        extra = {k: v for k, v in tuned.items() if k not in known}
+        if extra:
+            strat["params"] = {**strat.get("params", {}), **extra}
+        note = (f"Research: {rec.get('variant', 'as is')} on {rec['timeframe']} bars passed the "
+                f"exam ({rec['exam_net']:+.2f} on unseen days).")
+        state = self.sup.update_bot(bot_id, {"strategy": strat, "timeframe": rec["timeframe"],
+                                             "notes": note[:300]})
+        return web.json_response(state)
+
     async def lab_starter(self, request: web.Request) -> web.Response:
         """Add the bots that passed the latest exam, trading on paper by themselves. Real money
         stays behind its own lock and arming on this PC."""
@@ -973,6 +1036,9 @@ class WorldsServer:
         p("/api/lab/reload", self.lab_reload)
         g("/api/lab/exam", self.lab_exam)
         p("/api/lab/exam", self.lab_exam_start)
+        g("/api/lab/research", self.lab_research)
+        p("/api/lab/research", self.lab_research_start)
+        p("/api/lab/research/apply", self.lab_research_apply)
         p("/api/lab/starter", self.lab_starter)
         g("/api/broker", self.broker_status)
         g("/api/broker/account", self.broker_account)

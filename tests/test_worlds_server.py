@@ -224,3 +224,27 @@ async def test_exam_and_starter_pack(srv: WorldsServer):
         assert set(r["added"]) == passed
         for key in passed:
             assert srv.sup.runners[key].cfg.auto_trade
+
+
+async def test_research_apply_only_takes_a_change_that_passed(srv: WorldsServer):
+    from worlds.botlab import TEAM
+    t = TEAM["qqq"]
+    srv.sup.create_bot({**t, "id": "qqq", "auto_trade": False})
+    srv.sup.create_bot({**TEAM["spy-rsi2"], "id": "spy-rsi2", "auto_trade": False})
+    srv.sup.store.set("research", {"at": 1.0, "rows": [], "recommend": {
+        "qqq": {"action": "use", "name": t["name"], "timeframe": "5Min", "variant": "can short",
+                "change": {"allow_short": True}, "settings": {"stop_atr": 3.0},
+                "exam_net": 5.24},
+        "spy-rsi2": {"action": "bench", "name": "SPY RSI2", "exam_net": -8.0, "why": "x"}}})
+    async with aiohttp.ClientSession(headers=auth()) as s:
+        j = await (await s.get(srv.origin + "/api/lab/research")).json()
+        assert j["recommend"]["qqq"]["action"] == "use" and not j["running"]
+        r = await s.post(srv.origin + "/api/lab/research/apply", json={"bot": "spy-rsi2"})
+        assert r.status == 400 and "passed" in (await r.json())["error"]
+        r = await s.post(srv.origin + "/api/lab/research/apply", json={"bot": "nope"})
+        assert r.status == 400
+        r = await s.post(srv.origin + "/api/lab/research/apply", json={"bot": "qqq"})
+        assert r.status == 200
+    cfg = srv.sup.runners["qqq"].cfg
+    assert cfg.timeframe == "5Min" and cfg.strategy.allow_short and cfg.strategy.stop_atr == 3.0
+    assert not cfg.broker_orders                        # still paper
