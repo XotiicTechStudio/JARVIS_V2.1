@@ -108,6 +108,23 @@ project at `docs/HANDOFF.md`.
   hours, "Start here"). Plans saved as JSON in <files_dir>/Projects. Not yet in the Windows/Mac
   apps (web page only) and not yet run with a real brain end to end.
 
+## Done 2026-12-11 to 2026-12-12 (v0.3.8)
+- Music module (phases 1-6): sample library search, DAW link (Ableton via OSC, confirm-only), audio
+  analysis, mastering, a music team; music tools only offered when the talk is about music.
+- Everyday tools: weather, find files, read documents/clipboard, calculator and units.
+- Agent World (`/agents` in the Worlds server, `src/worlds/web/planet.js`): a 3D planet modelled on
+  the user's "my AI planet after dark" video. Buildings = kinds of work, a robot per real agent,
+  job board at the fountain, Brain feed, hire/remove. The Builders building is the project
+  warehouse (`factory.js`, `src/worlds/agents/factory.py`): a conveyor per kind of project.
+  The user said Agent HQ is where the builders belong, never on the Stock page.
+- Stock World: the exam from the user's trading video (`botlab.prove`: tune on old days, test on
+  unseen days, beat holding and a coin flip), starter pack (only passed bots, paper), Brain Lab tab,
+  city life and trade effects, lobbies on the towers. Real money LOCKED unless WORLDS_ALLOW_LIVE=1.
+- Windows: Agent HQ page (`Views/AgentsPage.cs`). Mac: Agent HQ + Stock Lab pages
+  (`qtapp/worlds_pages.py`), `mac_main.py --worlds`, worlds packed in `jarvis-web.spec`.
+- Still open: wire the walk-forward tuner button (`/api/lab/tune`); MCP client; pypdf for PDFs
+  (needs the user's OK to install).
+
 ## TODO, in the user's order
 1. **"forget" tool:** JARVIS finds the memory; deleting waits for the user's approval (Risk.ASK),
    because only the user deletes memory.

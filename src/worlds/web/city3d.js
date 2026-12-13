@@ -349,6 +349,18 @@ function buildTower(id, k, n) {
     for (let i = 1; i < 6; i++) { const s = new THREE.Mesh(new THREE.BoxGeometry(10.3, .16, .2), neonM); s.position.set(0, i * h / 6, 2.3); main.add(s); }
     y = h + 7;
   }
+  // a lit glass lobby at the front with a canopy and two lamp posts
+  {
+    const fz = style === "slab" ? 2.3 : style === "spire" ? 3.1 : style === "cylinder" ? 4.5 : 4.3;
+    const lobby = new THREE.Mesh(new THREE.BoxGeometry(5, 3, 1.6), new THREE.MeshStandardMaterial({ color: 0x2a1208, emissive: 0xffc890, emissiveIntensity: .9, transparent: true, opacity: .9 }));
+    lobby.position.set(0, 1.5, fz + .4); main.add(lobby);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(6.2, .25, 2.6), darkM); canopy.position.set(0, 3.2, fz + 1); main.add(canopy);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(6.2, .08, .08), neonM); strip.position.set(0, 3.1, fz + 2.3); main.add(strip);
+    for (const sx of [-3.6, 3.6]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.06, .08, 2.6, 6), darkM); pole.position.set(sx, 1.3, fz + 2.4); main.add(pole);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(.22, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe2c4, toneMapped: false })); bulb.position.set(sx, 2.7, fz + 2.4); main.add(bulb);
+    }
+  }
   const spire = new THREE.Mesh(new THREE.ConeGeometry(.7, 6, 8), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffd6dc, emissiveIntensity: 1.5 }));
   spire.position.y = y + 3; main.add(spire); mats.push(spire.material);
   const blink = new THREE.Mesh(new THREE.SphereGeometry(.35, 12, 10), new THREE.MeshBasicMaterial({ color: 0xff1030, toneMapped: false }));
