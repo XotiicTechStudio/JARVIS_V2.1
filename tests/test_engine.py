@@ -371,6 +371,14 @@ async def test_discord_test_mode_pauses_mic(services):
     assert not e.voice.mic_paused_in_call
 
 
+async def test_discord_name_trigger_setting_is_saved_and_shown(services):
+    e, out = make(services)
+    assert (await e.discord_status({}))["name_trigger"] is False      # off by default
+    r = await e.discord_name_trigger({"on": True})
+    assert r["name_trigger"] is True and await services.prefs.get("discord.name_trigger") is True
+    assert (await e.discord_name_trigger({"on": False}))["name_trigger"] is False
+
+
 async def test_voice_mute_toggles_and_click_unmutes(services):
     e, out = make(services)
     r = await e.voice_mute({})

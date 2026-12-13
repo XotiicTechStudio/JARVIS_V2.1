@@ -41,6 +41,7 @@ from jarvis.discord_bot.text import (
     Cooldown,
     FriendChat,
     clean_prompt,
+    says_name,
     split_message,
 )
 
@@ -91,6 +92,9 @@ class JarvisBot:
         self.icons: dict[str, Any] = {}  # the panel's app-emoji icons
         self.muted = False  # muted in Discord: he stays in the call but says nothing
         self.hear_owner = False  # test mode: hear you in the call too (your PC mic waits)
+        # answer server messages that just say "jarvis" (not only @mentions). Needs the
+        # privileged Message Content intent, switched on in the Discord Developer Portal.
+        self.name_trigger = False
         self.card: LiveCard | None = None  # the live status card in the call's text chat
         # call audio counters (for the log every 20 s in a call; no audio or words kept)
         self.audio = {"frames": 0, "no_user": 0, "owner": 0, "fed": 0}
@@ -143,6 +147,8 @@ class JarvisBot:
         intents.guild_messages = True  # only mentions/replies carry text (no privileged intent)
         intents.dm_messages = True
         intents.guild_typing = True  # to see when the AI friend is typing
+        if self.name_trigger:
+            intents.message_content = True  # privileged: on in the Developer Portal too
         client = discord.Client(intents=intents)
         tree = app_commands.CommandTree(client)
         self.client = client
@@ -274,7 +280,8 @@ class JarvisBot:
                 return  # DMs: only you
             ref = getattr(getattr(msg, "reference", None), "resolved", None)
             to_me = (is_dm or me in msg.mentions
-                     or getattr(getattr(ref, "author", None), "id", None) == me.id)
+                     or getattr(getattr(ref, "author", None), "id", None) == me.id
+                     or (self.name_trigger and says_name(msg.content or "")))
             if not to_me:
                 return
             text = clean_prompt(msg.content or "", me.id)
@@ -333,6 +340,10 @@ class JarvisBot:
         self._set("connecting")
         try:
             await client.start(self.token)
+        except discord.PrivilegedIntentsRequired:
+            self._set("error", "Discord refused 'answer when someone says jarvis': switch on "
+                               "Message Content Intent for the bot in the Discord Developer "
+                               "Portal (Bot page), or turn that setting off in JARVIS")
         except discord.LoginFailure:
             self._set("error", "Discord rejected the token: reset it in the Developer Portal "
                                "and put the new one in .env as DISCORD_TOKEN")

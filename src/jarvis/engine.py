@@ -88,6 +88,7 @@ OLLAMA_DOWNLOAD = "https://ollama.com/download"
 OLLAMA_LINUX_INSTALL = "curl -fsSL https://ollama.com/install.sh | sh"
 IGNORE_PREF = "discord.ignored"  # user id -> name: people the bot never listens to
 TEST_PREF = "discord.test_mode"  # the bot hears you too (for testing alone)
+NAME_PREF = "discord.name_trigger"  # answer messages that just say "jarvis" (privileged intent)
 FRIEND_PREF = "discord.friend"  # {"id": int, "name": str}: the AI friend's bot
 TEXT_PREF = "discord.text_conversations"  # the bot's live text chats (deleted when idle/asked)
 # "open (the) web view / webview / web command center / web app" - your own voice only
@@ -243,6 +244,7 @@ class Engine:
             "discord.forget": self.discord_forget,
             "discord.activity": self.discord_activity,
             "discord.test_mode": self.discord_test_mode,
+            "discord.name_trigger": self.discord_name_trigger,
             "discord.ignore": self.discord_ignore,
             "discord.friend": self.discord_friend,
             "persona.get": self.persona_get,
@@ -1626,7 +1628,12 @@ class Engine:
         self.bot.set_model = self.bot_set_model
         self.spawn(self._load_friend())
         self._add_discord_tools()
-        self.spawn(self.bot.run())
+        bot = self.bot
+
+        async def go() -> None:   # the name setting decides the intents, so before connecting
+            bot.name_trigger = bool(await self.s.prefs.get(NAME_PREF, False))
+            await bot.run()
+        self.spawn(go())
 
     def _add_discord_tools(self) -> None:
         """Tools for the user only (guests never get tools): say something in the Discord call,
@@ -1842,6 +1849,16 @@ class Engine:
         self._apply_test_mode(on)
         return await self.discord_status(p)
 
+    async def discord_name_trigger(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Answer server messages that say "jarvis" (user only). It needs Message Content Intent
+        on in the Discord Developer Portal; the bot reconnects with it."""
+        on = bool(p.get("on"))
+        await self.s.prefs.set(NAME_PREF, on)
+        await self.s.audit.record(USER, "discord.name_trigger", "ok", {"on": on})
+        if self.bot is not None:
+            await self.restart_discord_bot()
+        return await self.discord_status(p)
+
     def _apply_test_mode(self, on: bool) -> None:
         self.voice.mic_paused_in_call = on
         if self.bot is not None:
@@ -1960,14 +1977,16 @@ class Engine:
         f = await self.s.prefs.get(FRIEND_PREF, None)
         friend = ({"id": str(f.get("id")), "name": f.get("name", "")}
                   if isinstance(f, dict) else None)
+        name = bool(await self.s.prefs.get(NAME_PREF, False))
         if self.bot is None:
             configured = self.s.settings.discord_token is not None
             return {"state": "off", "configured": configured, "owner_id": owner, "friend": friend,
                     "test_mode": bool(await self.s.prefs.get(TEST_PREF, False)),
                     "muted": bool(await self.s.prefs.get(DISCORD_MUTE_PREF, False)),
+                    "name_trigger": name,
                     "error": "" if configured else "No bot token saved yet"}
         return {**self.bot.status(), "configured": True, "owner_id": owner, "friend": friend,
-                "friend_chat": self.bot.friend.active}
+                "friend_chat": self.bot.friend.active, "name_trigger": name}
 
     async def discord_join(self, p: dict[str, Any]) -> dict[str, Any]:
         """The bot joins the voice channel you are in (control panel)."""

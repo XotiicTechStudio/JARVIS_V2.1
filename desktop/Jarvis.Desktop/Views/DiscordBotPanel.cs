@@ -38,6 +38,7 @@ public sealed class DiscordBotPanel : StackPanel
     private readonly TextBox _friendId = Ui.Input("AI friend's bot ID (numbers)", 21);
     private readonly TextBox _friendName = Ui.Input("AI friend's name, e.g. Friday", 40);
     private readonly TextBlock _friendNote = Ui.Text("", "Small", 11.5, "Muted", wrap: true);
+    private readonly CheckBox _name = new() { Content = "Answer when someone just says \"jarvis\" (not only @mentions)", Margin = new Thickness(0, 10, 0, 0) };
     private readonly CheckBox _test = new() { Content = "Test mode: the bot hears me too", Margin = new Thickness(0, 10, 0, 0) };
 
     public DiscordBotPanel()
@@ -104,6 +105,13 @@ public sealed class DiscordBotPanel : StackPanel
             catch (EngineException ex) { _saveNote.Text = ex.Message; }
         };
         Children.Add(_test);
+        _name.Click += async (_, _) =>
+        {
+            try { await App.Engine.Call("discord.name_trigger", new JsonObject { ["on"] = _name.IsChecked == true }); }
+            catch (EngineException ex) { _saveNote.Text = ex.Message; }
+        };
+        Children.Add(_name);
+        Children.Add(Ui.Text("Needs \"Message Content Intent\" switched on for your bot in the Discord Developer Portal (Bot page) first, or Discord refuses to connect. Same cooldown, ignore list and no-pings rules as @mentions.", "Small", 11, "Muted", wrap: true));
         Children.Add(Ui.Text("For testing alone: join a voice channel and say \"Jarvis, …\"; the bot answers in the call, and your PC mic waits while it's in the call. Turn it off for normal use.", "Small", 11, "Muted", wrap: true));
 
         var head = Ui.Text("AI friend (another AI bot to chat with)", "Body", 13.5);
@@ -199,6 +207,7 @@ public sealed class DiscordBotPanel : StackPanel
         _setup.Visibility = configured && state != "error" ? Visibility.Collapsed : Visibility.Visible;
         if (r?["owner_id"]?.ToString() is { Length: > 0 } oid && _owner.Text.Length == 0) _owner.Text = oid;
         _test.IsChecked = r?["test_mode"]?.GetValue<bool>() == true;
+        _name.IsChecked = r?["name_trigger"]?.GetValue<bool>() == true;
         if (r?["friend"] is JsonObject fr && _friendId.Text.Length == 0)
         {
             _friendId.Text = fr["id"]?.ToString() ?? "";
