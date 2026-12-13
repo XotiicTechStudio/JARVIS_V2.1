@@ -208,6 +208,12 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     from jarvis.visuals import tool as visual_tools
 
     visual_tools.install(toolbox, bus.publish)  # cards beside his reply (Roamies' draw tool)
+    from jarvis.tools import agents as agent_tools
+
+    async def agent_card(a: dict[str, Any]) -> str:
+        return await visual_tools.draw(a, bus.publish)
+
+    agent_tools.install(toolbox, agent_card)   # his team in the Agent World
     from jarvis.music import tools as music_tools
 
     music_tools.install(toolbox, settings.files_dir / "Music")
@@ -251,6 +257,7 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
                        people=people)
     chat.gates.append(music_gate)
     chat.gates.append((visual_tools.PREFIX, visual_tools.TOPIC))
+    chat.gates.append((agent_tools.PREFIX, agent_tools.TOPIC))
     discord_db = Database(settings.data_dir / "discord.db")
     await asyncio.to_thread(discord_db.migrate)
     discord_chat = ChatService(discord_db, models, audit, num_ctx=settings.num_ctx,

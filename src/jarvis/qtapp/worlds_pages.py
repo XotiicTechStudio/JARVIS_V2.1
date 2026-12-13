@@ -7,13 +7,11 @@ pages start the server when asked, show its real numbers and open it in the brow
 from __future__ import annotations
 
 import json
-import os
 import subprocess  # noqa: S404 - starts our own Worlds server, fixed arguments
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer, QUrl
@@ -23,39 +21,11 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from jarvis.qtapp.bridge import EngineBridge
 from jarvis.qtapp.pages import Page, button
 from jarvis.qtapp.widgets import Panel, Stat, label
+from jarvis.worlds_link import ORIGIN, PORT, data_dir, token, up
 
-PORT = 8765
-ORIGIN = f"http://127.0.0.1:{PORT}"
-
-
-def data_dir() -> Path:
-    """Same folder rule as worlds.store.data_dir (kept here so the UI never imports aiohttp)."""
-    env = os.environ.get("WORLDS_DATA")
-    if env:
-        return Path(env)
-    if Path("D:/").exists():
-        return Path("D:/JARVIS Files/Worlds")
-    return Path.home() / "JARVIS Worlds"
-
-
-def token() -> str | None:
-    env = os.environ.get("WORLDS_TOKEN", "").strip()
-    if len(env) >= 24:
-        return env
-    f = data_dir() / "api_token"
-    try:
-        tok = f.read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    return tok if len(tok) >= 24 else None
-
-
-def up() -> bool:
-    try:
-        with urllib.request.urlopen(ORIGIN + "/api/health", timeout=0.6) as r:  # noqa: S310
-            return bool(r.status == 200)
-    except OSError:
-        return False
+# the Worlds server's address, folder and sign-in key live in jarvis.worlds_link (shared with
+# the engine's agent tools)
+__all__ = ["ORIGIN", "PORT", "data_dir", "token", "up"]
 
 
 def get(path: str) -> Any:

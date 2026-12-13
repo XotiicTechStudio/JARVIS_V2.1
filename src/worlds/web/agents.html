@@ -49,6 +49,7 @@
       <div class="factory-wrap" id="factoryWrap"><canvas id="factory3d"></canvas><div id="factoryTips" class="ftips"></div>
         <button id="factoryHome" class="factory-home" hidden>Back to the floor</button>
         <button id="factoryOut" class="factory-out">Out to the planet</button>
+        <button id="factoryCharge" class="factory-out factory-charge">Charging wall</button>
         <div class="city-hint">Drag to look around · click a station to walk up to it · Esc goes back</div></div>
   </div>
   <div class="factory">
@@ -96,7 +97,10 @@ document.getElementById("goPlanet").onclick = () => view("planet");
 document.getElementById("goWarehouse").onclick = () => view("warehouse");
 document.getElementById("factoryOut").onclick = () => view("planet");
 document.getElementById("goThoughts").onclick = () => view("thoughts");
-window.Planet.open();
+const opened = window.Planet.open();
+// JARVIS's preview (/agents?agent=id): fly to that agent's robot and show its mind
+const focus = new URLSearchParams(location.search).get("agent");
+if (focus && /^[a-z0-9]{4,32}$/.test(focus)) Promise.resolve(opened).then(() => setTimeout(() => window.Planet.showAgent(focus), 1200));
 if (location.hash === "#warehouse") view("warehouse");
 if (location.hash === "#thoughts") view("thoughts");
 welcome("agents", () => location.reload());

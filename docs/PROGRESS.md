@@ -763,3 +763,14 @@
   paper only), Byte (coder), Echo (content), Ledger (numbers), Judge (reviewer).
 - First-run welcome (for release): each empty World asks "premade" or "make my own" (agents and
   stock bots; premade stock bots are paper and stopped until Start). Existing setups never see it.
+- JARVIS knows his agent team (src/jarvis/tools/agents.py, worlds_link.py): agent_team (who and
+  what each is doing), agent_mind (doing/thinking/saying/memory from real records + a card beside
+  his reply + a live preview that flies the Agent World to that robot), agent_job, agent_chat,
+  agent_setup. Offered only when the talk is about the agents. Tested against a real test server.
+- Agent World people redesigned (web/buddy.js): small toy-like robot-folk with a face on the curved
+  visor (blink, happy, think, sad, talk, asleep), agent colour on boots/ears/band/antenna and a
+  role accessory. XTECH robots now work only in the warehouse and the Stock World.
+- Warehouse charging wall: a station that's working has its XTECH robot at the desk (seated,
+  typing); otherwise it walks the aisles to its dock on the left wall and charges (bar fills while
+  docked, drains while working). "Charging wall" button flies there. Checked live: walk + sit.
+- Fixed: planet tick used `saying` before it was declared (threw every frame while bubbles showed).

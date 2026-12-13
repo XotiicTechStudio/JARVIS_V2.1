@@ -5,6 +5,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { animateRobot, loadRobot, makeRobot as makeXtech, robotReady, SEAT, setRobotEnv } from "/static/robot.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -77,6 +79,11 @@ async function act(id, a) {
 const wrap = $("factoryWrap"), canvas = $("factory3d"), tips = $("factoryTips");
 let renderer = null, scene, camera, controls, floorGroup, boardTex = null, boardCanvas = null;
 let belts = [], workers = [], parcels = [], booths = [], tipEls = [], fly = null;
+// the crew: XTECH robots that live through rebuilds. A station that's working has its robot at the
+// desk; otherwise the robot walks to the charging wall (left side) and docks until it's needed.
+const crew = new Map();          // "row:station" -> robot state
+let crewGroup = null, seats = [], docks = [];
+const XR = 2.5, WALL_X = -52.6, DOCK_Z0 = -44, DOCK_GAP = 2.3, LANE_X = -48.5;
 const clock3 = new THREE.Clock();
 const GAP = 7, ROWGAP = 10.5, X0 = -22, Z0 = -34;
 const HOME = { pos: new THREE.Vector3(-4, 21, 36), look: new THREE.Vector3(2, 5, -18) };
@@ -100,6 +107,8 @@ function mats() {
   M.wall = std(0x14161c, { roughness: .9 });
   M.steel = std(0x2b2f37, { metalness: .6, roughness: .45 });
   M.belt = std(0x1b1d22, { roughness: .8 });
+  M.charge = new THREE.MeshBasicMaterial({ color: 0x1f5a45 });
+  M.dockPlate = std(0x5a606c, { metalness: .25, roughness: .5 });
   M.roller = std(0x5d636e, { metalness: .8, roughness: .3 });
   M.desk = std(0xc8326e, { roughness: .55 });
   M.trim = std(0xffa21f, { emissive: 0x6a3a00, roughness: .4 });
@@ -227,7 +236,10 @@ function booth(r, s, si, x, z, col, cards) {
     for (let i = 0; i < 6; i++) { g.fillStyle = busy ? cs[i] : "#1a1c22"; g.fillRect((i % 3) * 106 + 4, Math.floor(i / 3) * 78 + 4, 100, 72); }
     if (busy) { g.strokeStyle = "#e9ecf2"; g.lineWidth = 3; g.beginPath(); g.moveTo(40, 110); g.lineTo(120, 60); g.lineTo(190, 95); g.lineTo(280, 40); g.stroke(); } }) }));
   mon.position.set(.3, 3.3, -5.5); b.add(mon);
-  if (s.who === "agents") {
+  if (s.who === "agents" && robotReady()) {
+    BOX(1.2, .15, 1.1, M.dark, .3, .95, -4.3, b); BOX(1.2, 1.2, .15, M.dark, .3, 1.5, -4.9, b); BOX(.12, .9, .12, M.steel, .3, .45, -4.3, b);
+    seats.push({ key: `${r.key}:${si}`, col, busy, x: x + .3, z: z - 4.3, aisleX: x + 3.5, aisleZ: z - 7.4 });
+  } else if (s.who === "agents") {
     const bot = robot(col); bot.position.set(.3, 0, -4.2); b.add(bot);
     workers.push({ bot, busy, seed: si + r.key.length * 5 });
   } else {
@@ -281,10 +293,84 @@ function resize() {
   const w = wrap.clientWidth, h = wrap.clientHeight || 520;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
 }
+// the charging wall: one dock per robot, a battery bar that fills while it rests
+function dockAt(i) {
+  while (docks.length <= i) {
+    const k = docks.length, z = DOCK_Z0 + k * DOCK_GAP, g = new THREE.Group(); g.position.set(WALL_X, 0, z); crewGroup.add(g);
+    BOX(.25, 4.2, 1.9, M.dockPlate, -.55, 2.1, 0, g);                              // back plate
+    BOX(.06, 3.8, .06, M.charge, -.41, 2.1, -.9, g); BOX(.06, 3.8, .06, M.charge, -.41, 2.1, .9, g);   // thin edge lights
+    for (const y of [1.2, 2.0]) BOX(.5, .1, .1, M.steel, -.2, y, -.6, g), BOX(.5, .1, .1, M.steel, -.2, y, .6, g);  // clamp arms
+    BOX(1.5, .06, 1.7, M.steel, .35, .03, 0, g);                                    // floor pad
+    BOX(.12, 1.56, .34, M.dark, -.38, 3.6, 0, g);                                    // battery window
+    const bar = BOX(.06, 1.36, .24, new THREE.MeshBasicMaterial({ color: 0x38e08c }), -.3, 2.92, 0, g);
+    bar.geometry.translate(0, .68, 0); bar.position.y = 2.92;
+    g.userData = { bar, level: .6 + Math.random() * .4 };
+    docks.push(g);
+  }
+  return docks[i];
+}
+function chargeSign() {
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.75), new THREE.MeshBasicMaterial({ map: plate("CHARGING WALL", "robots rest here between jobs", "#38e08c") }));
+  p.position.set(WALL_X + .1, 5.6, DOCK_Z0 + 4); p.rotation.y = Math.PI / 2; crewGroup.add(p);
+}
+function syncCrew() {
+  if (!robotReady()) return;
+  if (!crewGroup) {
+    crewGroup = new THREE.Group(); scene.add(crewGroup); chargeSign();
+    setRobotEnv(new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture, 1.1);
+  }
+  const keys = new Set(seats.map(s => s.key));
+  for (const [k, c] of crew) if (!keys.has(k)) { crewGroup.remove(c.g); crew.delete(k); }
+  seats.forEach((s, i) => {
+    let c = crew.get(s.key);
+    if (!c) {
+      const g = makeXtech(XR, s.col); crewGroup.add(g);
+      c = { g, dock: i, at: s.busy ? "desk" : "dock", path: [], phase: Math.random() * 6 };
+      crew.set(s.key, c);
+      if (s.busy) placeSeated(c, s); else placeDocked(c);
+    }
+    c.seat = s; c.dock = i; dockAt(i);
+    if (s.busy && (c.at === "dock" || c.at === "toDock")) walkTo(c, "desk");
+    if (!s.busy && (c.at === "desk" || c.at === "toDesk")) walkTo(c, "dock");
+  });
+}
+const dockSpot = i => new THREE.Vector3(WALL_X + 1.1, 0, DOCK_Z0 + i * DOCK_GAP);
+function placeDocked(c) { c.g.position.copy(dockSpot(c.dock)); c.g.rotation.y = Math.PI / 2; c.at = "dock"; c.path = []; }
+function placeSeated(c, s) { c.g.position.set(s.x, 1.025 - SEAT * XR, s.z); c.g.rotation.y = 0; c.at = "desk"; c.path = []; }
+// routes keep to the aisles: out of the booth, along the gap between rows, down the wall lane
+function walkTo(c, where) {
+  const s = c.seat, d = dockSpot(c.dock);
+  const start = c.g.position.clone(); start.y = 0;
+  const pts = where === "desk"
+    ? [[LANE_X, start.z], [LANE_X, s.aisleZ], [s.aisleX, s.aisleZ], [s.aisleX, s.z], [s.x, s.z]]
+    : [[s.aisleX, start.z], [s.aisleX, s.aisleZ], [LANE_X, s.aisleZ], [LANE_X, d.z], [d.x, d.z]];
+  if (c.at === "desk") c.g.position.y = 0;
+  c.path = pts.map(([x, z]) => new THREE.Vector3(x, 0, z)); c.at = where === "desk" ? "toDesk" : "toDock";
+}
+function moveCrew(t, dt) {
+  for (const c of crew.values()) {
+    let mode = "idle";
+    if (c.path.length) {
+      const p = c.path[0], v = p.clone().sub(c.g.position); v.y = 0; const d = v.length();
+      if (d < .08) c.path.shift();
+      else { c.g.position.addScaledVector(v.normalize(), Math.min(d, 4.2 * dt)); c.g.rotation.y = Math.atan2(v.x, v.z); }
+      mode = "walk";
+      if (!c.path.length) { if (c.at === "toDesk") placeSeated(c, c.seat); else placeDocked(c); }
+    } else if (c.at === "desk") mode = "sittype";
+    const dk = docks[c.dock];
+    if (dk) {
+      dk.userData.level = Math.max(.08, Math.min(1, dk.userData.level + dt * (c.at === "dock" ? 1 / 90 : c.at === "desk" ? -1 / 600 : 0)));
+      dk.userData.bar.scale.y = dk.userData.level;
+      dk.userData.bar.material.color.setHex(dk.userData.level < .3 ? 0xffb547 : 0x38e08c);
+    }
+    animateRobot(c.g, t + c.phase, mode, mode === "walk" ? 1.3 : 1);
+  }
+}
+
 function build() {
   if (!renderer || !B) return;
   floorGroup.traverse(o => { if (o.material?.map) o.material.map.dispose(); o.geometry?.dispose?.(); });
-  floorGroup.clear(); belts = []; workers = []; parcels = []; booths = [];
+  floorGroup.clear(); belts = []; workers = []; parcels = []; booths = []; seats = [];
   tips.innerHTML = ""; tipEls = [];
   B.rows.forEach((r, ri) => {
     const z = Z0 + ri * ROWGAP, n = r.stations.length, col = new THREE.Color(r.color);
@@ -310,7 +396,7 @@ function build() {
       }
     });
   });
-  drawBoard();
+  drawBoard(); syncCrew();
 }
 function goTo(x, z) {
   fly = { t: 0, fromP: camera.position.clone(), fromL: controls.target.clone(),
@@ -335,6 +421,7 @@ function tick() {
     eyes.scale.y = Math.sin(t * 1.7 + w.seed * 3) > .985 ? .1 : 1;
     arms.forEach((a, i) => { a.el.rotation.x = w.busy ? -.6 + Math.sin(t * 9 + i * 2 + w.seed) * .18 : -.4; });
   });
+  moveCrew(t, dt);
   parcels.forEach(o => { if (o.userData.pulse) o.position.y = 1.65 + Math.abs(Math.sin(t * 2.5)) * .12; });
   controls.update(); renderer.render(scene, camera);
   const W = wrap.clientWidth, H = wrap.clientHeight;
@@ -406,8 +493,21 @@ function live() {
     if (k.startsWith("factory.") || k === "agent.status" || k === "run.finished") { clearTimeout(t); t = setTimeout(load, 250); }
   };
 }
+function look(x, z, d = 14) {
+  fly = { t: 0, fromP: camera.position.clone(), fromL: controls.target.clone(),
+    toP: new THREE.Vector3(x + d * .9, d * .55, z + d * .35), toL: new THREE.Vector3(x, 2, z) };
+  $("factoryHome").hidden = false;
+}
+$("factoryCharge").addEventListener("click", () => look(WALL_X + 1, DOCK_Z0 + Math.max(4, Math.min(docks.length, 16)) * DOCK_GAP / 2, 16));
 window.Factory = {
+  look,
+  // for checking by hand in the console: send one robot to its desk or back to its charger
+  walk(key, where) {
+    const c = crew.get(key); if (c && where) walkTo(c, where === "desk" ? "desk" : "dock");
+    return Object.fromEntries([...crew].map(([k, v]) => [k, [+v.g.position.x.toFixed(1), +v.g.position.y.toFixed(2), +v.g.position.z.toFixed(1), v.at]]));
+  },
   async open() {
+    await loadRobot().catch(() => null);   // the XTECH robot (simple desk robots if it can't load)
     init3d(); resize();
     if (!ROWS.length) { ROWS = await api("/api/factory/rows"); }
     start(); await load(); loadJarvis(); live();

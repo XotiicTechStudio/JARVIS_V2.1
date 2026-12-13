@@ -212,6 +212,9 @@ class WorldsServer:
                 text="That link is wrong or old. Use the one `python -m worlds` printed."
             )
         to = "/agents" if request.query.get("to") == "agents" else "/"   # only our own pages
+        agent = request.query.get("agent", "")
+        if to == "/agents" and re.fullmatch(r"[a-z0-9]{4,32}", agent):
+            to += f"?agent={agent}"   # JARVIS's preview: fly to that agent's robot
         resp = web.HTTPFound(to)
         resp.set_cookie(COOKIE, self.token, httponly=True, samesite="Strict", path="/")
         raise resp

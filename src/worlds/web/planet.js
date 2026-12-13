@@ -5,13 +5,12 @@
 // project warehouse (the factory), kept as it was and entered from here.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { asleep as bedAsleep, bindBedtime, bedtimeHtml, override as bedOverride } from "/static/sleep.js";
-import { animateRobot, LIE, loadRobot, makeRobot as makeXtech, robotReady, setRobotEnv } from "/static/robot.js";
+import { animateBuddy, makeBuddy } from "/static/buddy.js";   // the planet's people (XTECH works in the warehouse)
 import { mindHtml } from "/static/mind.js";
 
 const $ = id => document.getElementById(id);
@@ -498,14 +497,7 @@ function placeOf(a) {
 function colorOf(id) { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return new THREE.Color().setHSL((h % 360) / 360, .7, .6); }
 function makeRobot(a) {
   const col = colorOf(a.id);
-  let g, head = null;
-  if (robotReady()) g = makeXtech(2.4);           // the rigged XTECH robot
-  else {
-    g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(.45, .7, 4, 10), M.white); body.position.y = 1; g.add(body);
-    head = new THREE.Mesh(new THREE.SphereGeometry(.42, 16, 12), M.white); head.position.y = 2; g.add(head);
-    const eyes = new THREE.Mesh(new THREE.BoxGeometry(.4, .07, .05), new THREE.MeshBasicMaterial({ color: col })); eyes.position.set(0, 2.02, .44); g.add(eyes);
-  }
+  const g = makeBuddy(col, a.role, 2.1), head = null;
   const ring = new THREE.Mesh(new THREE.RingGeometry(.7, .95, 24), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, side: THREE.DoubleSide }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = .05; g.add(ring);
   g.traverse(o => { if (o.isMesh) { o.userData.agent = a.id; pick.push(o); } });
@@ -533,7 +525,7 @@ function syncRobots() {
 }
 // every agent has a house on Agents' Street (the south avenue). Off duty it goes home: porch,
 // garden or its armchair; at bedtime it sleeps in its own bed. Robots walk in and out by the door.
-const BED_TOP = .5, RH = 2.4;
+
 // asleep by the user's bedtime setting (automatic = at night); a robot at work never sleeps
 const wantsBed = b => !b.busy && !b.meet && bedAsleep("agents", b.agent.id, night);
 const HOUSE_LOCAL = { bed: [-1.15, -.6], chair: [1.2, -1.3], doorIn: [1.1, 1.4], doorOut: [1.1, 3.6], porch: [-.9, 3.4], garden: [-1.8, 5.2] };
@@ -620,7 +612,6 @@ function init() {
   mats(); sky(); island(); fountain = plaza(); buildCity(); scenery();
   composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
   bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .75, .55, .8); composer.addPass(bloom); composer.addPass(new OutputPass());
-  if (robotReady()) setRobotEnv(new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture, 1.1);
   setNight(isNightNow());
   new ResizeObserver(resize).observe(wrap); resize();
   canvas.addEventListener("pointerdown", e => { downAt = [e.clientX, e.clientY]; });
@@ -717,6 +708,7 @@ function tick() {
   letters = letters.filter(l => { l.t += dt; l.m.position.addScaledVector(l.v, dt); l.m.rotation.y += dt * 3; l.m.material.opacity = Math.max(0, 1 - l.t / 4); if (l.t > 4) { scene.remove(l.m); return false; } return true; });
   const rect = canvas.getBoundingClientRect();
   for (const b of robots.values()) {
+    const saying = b.say && b.say.until > performance.now() ? b.say : null;
     if (b.toBed !== wantsBed(b)) { b.hasTarget = false; b.wait = 0; }   // bedtime, or up for work
     if (b.house) { const home = insideHouse(b, b.g.position);
       b.house.userData.win.material.color.set(home && !b.asleep ? 0xffd9a0 : night ? 0x3a3550 : 0x8a9ab0); }
@@ -733,19 +725,18 @@ function tick() {
     if (b.busy && b.g.position.distanceTo(b.target) < .4) b.g.rotation.y = Math.PI;   // face the building
     if (b.meet && b.partner && !b.moving) { const o = robots.get(b.partner); if (o) b.g.rotation.y = Math.atan2(o.g.position.x - b.g.position.x, o.g.position.z - b.g.position.z); }
     b.asleep = b.toBed && !b.moving && !b.path?.length && Math.hypot(b.g.position.x - b.target.x, b.g.position.z - b.target.z) < .3;
-    if (b.g.userData.robot) b.g.position.y = b.asleep ? BED_TOP - LIE * RH : 0;
+    b.g.position.y = 0;   // lying in bed is the body's own pose (buddy.js)
     if (b.asleep) b.g.rotation.y = b.house ? b.house.rotation.y : 0;
     else if (!b.moving && b.house && !b.busy && b.g.position.distanceTo(houseSpot(b, "chair")) < .4) { b.g.rotation.y = b.house.rotation.y; }
     if (b.bed) { b.bed.userData.cover.visible = !!b.asleep; b.bed.userData.flat.visible = !b.asleep; }
-    if (b.g.userData.robot) {
+    {
       const st = b.agent.live?.status;
       const mode = b.asleep ? "sleep" : b.moving ? "walk" : saying ? (Math.sin(t * 2 + b.phase) > .6 ? "wave" : "think") : b.busy ? (st === "thinking" || st === "planning" ? "think" : "work")
         : st === "completed" ? "cheer" : st === "failed" ? "sad" : (Math.sin(t * .3 + b.phase * 3) > .97 ? "wave" : "idle");
-      animateRobot(b.g, t, mode, b.busy && b.moving ? 1.6 : 1);
-    } else b.g.position.y = Math.abs(Math.sin(t * (b.busy ? 9 : 5) + b.phase)) * .12;
+      animateBuddy(b.g, t, mode, b.busy && b.moving ? 1.6 : 1, !!saying);
+    }
     b.ring.material.opacity = b.busy ? .55 + Math.sin(t * 5) * .3 : (sel.kind === "agent" && sel.id === b.agent.id ? .8 : 0);
     // a bubble over busy or selected robots: their real status
-    const saying = b.say && b.say.until > performance.now() ? b.say : null;
     const show = saying || b.busy || (sel.kind === "agent" && sel.id === b.agent.id);
     if (show) {
       v3.copy(b.g.position); v3.y += 3; v3.project(camera);
@@ -987,7 +978,6 @@ window.Planet = {
   look: (x, z, d = 20) => goTo(new THREE.Vector3(x, 0, z), d),   // for checks from the console
   showAgent(id) { const b = robots.get(id); if (b) goTo(b.g.position.clone(), 14); showAgent(id); },
   async open() {
-    await loadRobot().catch(() => null);   // the XTECH robot model (falls back to simple robots)
     init();
     [TEMPLATES, FACTORY_ROWS] = await Promise.all([api("/api/agents/templates").catch(() => ({})), api("/api/factory/rows").catch(() => [])]);
     await load(); live();

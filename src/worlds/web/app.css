@@ -516,3 +516,4 @@ dialog { background: var(--panel); border: 1px solid var(--line2); border-radius
 .welcome-card h2 { margin: 0; font-size: 20px; } .welcome-card p { margin: 0 0 4px; color: var(--muted); }
 .welcome-opt { text-align: left; display: grid; gap: 4px; padding: 12px 14px; }
 .welcome-opt b { font-size: 14px; } .welcome-opt span { font-weight: 400; font-size: 12.5px; opacity: .85; }
+.factory-charge { right: 190px !important; }
