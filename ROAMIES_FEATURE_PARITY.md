@@ -35,3 +35,5 @@ BLOCKED. VERIFIED = working code, wired into the app, tested, and checked visual
 
 Not taken on purpose: Roamies' paid voices and cloud sign-ins stay optional (free options are the
 default, per the user); MCP install-by-asking waits for the user's OK (it installs software).
+
+Also done (from the user's earlier list): Discord answers when someone says 'jarvis' (switch, needs Message Content Intent in the Developer Portal); free pictures with make_image (Pollinations) in chat and on Discord. TESTED (tests/test_images.py, tests/test_discord_text.py, live picture check).

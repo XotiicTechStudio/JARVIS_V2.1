@@ -807,3 +807,6 @@
   card on screen); scheduled agent jobs (kind=job); forget a memory (approval); skills (SKILL.md);
   focus mode; Ctrl+Alt+Space talk and Ctrl+Alt+J type box in the Windows app; Agent World shows
   retries. Full suite 549 passed (at c1d9ab4); later parts tested on their own.
+- Discord name trigger (switch, off by default) and free pictures (make_image via Pollinations,
+  chat card + files/Images, Discord "draw a ..."). Full suite 565 passed. Main brain left as is
+  for the user to pick (see NEXT_ACTIONS.md).

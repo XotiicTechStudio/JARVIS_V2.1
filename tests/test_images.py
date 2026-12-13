@@ -1,5 +1,4 @@
 """make_image: prompt checks, the request URL, spacing for the free service, save + card."""
-import asyncio
 from io import BytesIO
 
 import pytest

@@ -8,3 +8,11 @@
 
 Note: main is left at cf1045a on purpose (matches the built 0.3.10 installer). The overnight work
 is on v3/phase-1-hq; build it as 0.3.11 after the live checks.
+
+## Waiting on the user (2026-12-13)
+- Main brain: benchmark says qwen3-abliterated:8b (no think) 17/18 at 2.9 s vs qwen2.5:7b 16/18 at
+  2.0 s. Not changed: the user picks (Models page). Slightly better answers vs a bit faster.
+- Discord 'say jarvis': switch on Message Content Intent in the Developer Portal, then the switch
+  on JARVIS's Discord page.
+- Pictures use the free online Pollinations service (prompts leave the PC; small logo). A local
+  generator would be a multi-GB download: only with the user's OK.

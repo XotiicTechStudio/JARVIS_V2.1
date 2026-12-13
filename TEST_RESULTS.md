@@ -12,3 +12,5 @@
 | 2026-12-13 | full suite at c1d9ab4 (reminders, pointing, skills not yet) | 549 passed, 1 skipped (6 min 45 s) |
 | 2026-12-13 | reminders 8, skills 2, focus 4, memory 8 | all passed |
 | 2026-12-13 | full suite at HEAD (everything tonight) | 557 passed, 1 skipped; ruff clean; mypy win + darwin clean |
+| 2026-12-13 | full suite after Discord name trigger + pictures | 565 passed, 1 skipped; ruff clean; mypy win + darwin clean |
+| 2026-12-13 | live: one Pollinations picture (harmless prompt) | 768x768 JPEG in 6.6 s, card PNG made |
