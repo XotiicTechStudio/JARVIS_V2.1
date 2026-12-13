@@ -190,3 +190,35 @@ async def test_premade_team(tmp_path: Path):
     assert {"manager", "reviewer", "researcher", "writer"} <= roles
     ticker = next(a for a in w.store.agents() if a.name == "Ticker")
     assert "web_search" in ticker.tools and "never claim" in ticker.instructions.lower()
+
+
+async def test_welcome_premade_or_own(tmp_path: Path):
+    st = Store(tmp_path / "w.db")
+
+    async def listed() -> list[str]:
+        return []
+    w = AgentWorld(AgentStore(st.db), tmp_path / "a", st.get, st.set, model_factory=Model,
+                   list_models=listed)
+    s = WorldsServer(Supervisor(st), TOKEN, agents=w)
+    await s.start()
+    try:
+        o = s.origin
+        async with aiohttp.ClientSession() as c:
+            got = await (await c.get(o + "/api/welcome", headers=H)).json()
+            assert got["agents"]["ask"] and got["stocks"]["ask"]
+            bad = await c.post(o + "/api/welcome", json={"world": "x", "choice": "own"}, headers=H)
+            assert bad.status == 400
+            async def pick(world: str, choice: str) -> dict:
+                r = await c.post(o + "/api/welcome", json={"world": world, "choice": choice},
+                                 headers=H)
+                return await r.json()
+            r = await pick("agents", "premade")
+            assert "Atlas" in r["added"] and not r["agents"]["ask"] and r["agents"]["count"] == 8
+            r = await pick("stocks", "own")
+            assert r["added"] == [] and not r["stocks"]["ask"] and r["stocks"]["count"] == 0
+            r = await pick("stocks", "premade")
+            assert r["added"] and r["stocks"]["count"] == len(r["added"])
+            bots = s.sup.state()["bots"]
+            assert bots and not any(b.get("auto_trade") for b in bots)   # stopped until Start
+    finally:
+        await s.stop()

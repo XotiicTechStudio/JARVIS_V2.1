@@ -652,6 +652,34 @@ class WorldsServer:
             added.append(key)
         return web.json_response({"added": added, "passed": len(passed), **self.sup.state()})
 
+    # --- first run: premade or your own, per World -------------------------------------------
+    def _welcome(self) -> dict[str, Any]:
+        done = self.sup.store.get("welcome") or {}
+        n_agents, n_bots = len(self.agents.store.agents()), len(self.sup.runners)
+        # a World that already has agents or bots never asks
+        return {"agents": {"ask": not done.get("agents") and n_agents == 0, "count": n_agents},
+                "stocks": {"ask": not done.get("stocks") and n_bots == 0, "count": n_bots}}
+
+    async def welcome(self, request: web.Request) -> web.Response:
+        if request.method == "GET":
+            return web.json_response(self._welcome())
+        b = await self._body(request)
+        world, choice = b.get("world"), b.get("choice")
+        if world not in ("agents", "stocks") or choice not in ("premade", "own"):
+            raise BadRequest("world must be agents or stocks, choice premade or own")
+        added: list[str] = []
+        if choice == "premade" and world == "agents":
+            added = [a["name"] for a in self.agents.add_team()]
+        elif choice == "premade":
+            for key, t in TEAM.items():   # on paper, stopped until you press Start
+                if key not in self.sup.runners:
+                    self.sup.create_bot({**t, "id": key, "auto_trade": False, "profile": "low",
+                                         "notes": f"Premade bot. {t.get('notes', '')}"[:300]})
+                    added.append(key)
+        done = self.sup.store.get("welcome") or {}
+        self.sup.store.set("welcome", {**done, world: choice})
+        return web.json_response({"added": added, **self._welcome()})
+
     async def speed(self, request: web.Request) -> web.Response:
         """Change how fast the replay plays (market seconds per real second), while it runs."""
         d = await self._body(request)
@@ -966,6 +994,8 @@ class WorldsServer:
         g("/api/agents/feed", self.agent_feed)
         p("/api/agents/chat", self.agent_chat)
         p("/api/agents/team", self.agent_team)
+        g("/api/welcome", self.welcome)
+        p("/api/welcome", self.welcome)
         g("/api/agents/chatter", self.agent_chatter)
         p("/api/agents/chatter", self.agent_chatter)
         g("/api/runs", self.run_list)

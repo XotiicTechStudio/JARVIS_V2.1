@@ -750,3 +750,16 @@
 - Every agent has its own house on Agents' Street (south avenue): name sign, porch bench, garden,
   bed, armchair, lamp. Off duty it goes home (porch, garden, armchair) or walks to the plaza; at
   bedtime it sleeps in its bed. Robots walk in and out through the door. Street beds removed.
+- Agent minds (src/worlds/agents/mind.py): each agent's memory is filled from real events (jobs it
+  joins, the thought with each tool step, task results, what it says and hears). Agents talk to
+  each other through the local model (Ollama), in character, about their real recent work: lines
+  are saved, streamed, cleaned (no emojis/name prefixes). Small talk every N minutes (setting;
+  never while a job runs, never 23:00-07:00). APIs: /api/agents/{id}/mind, /api/agents/feed,
+  /api/agents/chat, /api/agents/chatter, /api/agents/team. Tested live: two agents held a real
+  conversation; on the planet they walk to each other and talk in speech bubbles.
+- Thoughts tab in Agent World: everyone's thinking/saying/jobs, filters, one agent's mind, start a
+  chat, small-talk setting. Clicking a robot shows its mind (doing, thinking, saying, memory).
+- Premade team: Atlas (manager), Nova (planner), Scout (researcher), Ticker (stock researcher,
+  paper only), Byte (coder), Echo (content), Ledger (numbers), Judge (reviewer).
+- First-run welcome (for release): each empty World asks "premade" or "make my own" (agents and
+  stock bots; premade stock bots are paper and stopped until Start). Existing setups never see it.

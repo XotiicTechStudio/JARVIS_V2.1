@@ -76,6 +76,7 @@
 import "/static/planet.js";
 import "/static/factory.js";
 import "/static/thoughts.js";
+import { welcome } from "/static/welcome.js";
 let inside = false;
 function view(v) {
   const w = v === "warehouse", t = v === "thoughts", p = !w && !t;
@@ -98,6 +99,7 @@ document.getElementById("goThoughts").onclick = () => view("thoughts");
 window.Planet.open();
 if (location.hash === "#warehouse") view("warehouse");
 if (location.hash === "#thoughts") view("thoughts");
+welcome("agents", () => location.reload());
 </script>
 </body>
 </html>

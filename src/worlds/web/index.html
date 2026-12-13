@@ -244,6 +244,7 @@
 
 <script type="importmap">{"imports": {"three": "/static/vendor/three/three.module.min.js", "three/addons/": "/static/vendor/three/addons/"}}</script>
 <script type="module" src="/static/city3d.js"></script>
+<script type="module">import { welcome } from "/static/welcome.js"; welcome("stocks", () => location.reload());</script>
 <script defer src="/static/app.js"></script>
 <script defer src="/static/broker.js"></script>
 <script defer src="/static/guide.js"></script>

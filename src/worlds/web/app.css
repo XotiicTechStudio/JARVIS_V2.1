@@ -510,3 +510,9 @@ dialog { background: var(--panel); border: 1px solid var(--line2); border-radius
 .mrow, .mind .mrow, .mlist .mrow { grid-template-columns: 62px 1fr auto; }
 .mr-head { margin-bottom: 2px; } .mr-head small { margin-left: 4px; }
 .mr-body span { display: block; }
+/* first-run welcome */
+.welcome { position: fixed; inset: 0; z-index: 50; background: rgba(5, 5, 8, .72); display: grid; place-items: center; }
+.welcome-card { width: min(520px, 92vw); background: var(--panel); border: 1px solid var(--line2); border-radius: 10px; padding: 22px; display: grid; gap: 10px; }
+.welcome-card h2 { margin: 0; font-size: 20px; } .welcome-card p { margin: 0 0 4px; color: var(--muted); }
+.welcome-opt { text-align: left; display: grid; gap: 4px; padding: 12px 14px; }
+.welcome-opt b { font-size: 14px; } .welcome-opt span { font-weight: 400; font-size: 12.5px; opacity: .85; }
