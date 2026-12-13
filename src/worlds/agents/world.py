@@ -144,6 +144,29 @@ class AgentWorld:
         return out
 
     # --- runs -------------------------------------------------------------------------------
+    async def resume_interrupted(self) -> list[str]:
+        """Jobs cut off by a restart start again (same goal, same team), each at most once: a
+        resumed job that is cut off too stays interrupted, so a crash can't loop."""
+        done: dict[str, str] = dict(self.get_setting("agents.resumed", {}) or {})
+        started: list[str] = []
+        for rid in getattr(self.store, "interrupted", []):
+            if rid in done or rid in done.values():
+                continue
+            try:
+                r = self.store.run(rid)
+                team = [a for a in (r.get("team") or []) if isinstance(a, str)]
+                new = await self.start_run(r["goal"], team)
+            except (KeyError, ValueError, ConfigError) as e:
+                self.store.add_event(rid, "run.resume_failed", {"error": str(e)[:200]})
+                done[rid] = ""
+                continue
+            done[rid] = new
+            self.store.add_event(new, "run.resumed", {"from": rid})
+            started.append(new)
+        if started or done:
+            self.set_setting("agents.resumed", dict(list(done.items())[-200:]))
+        return started
+
     async def start_run(self, goal: Any, agent_ids: Any) -> str:
         if not isinstance(goal, str) or not goal.strip() or len(goal) > 4000:
             raise ConfigError("give the team a goal (up to 4000 characters)")

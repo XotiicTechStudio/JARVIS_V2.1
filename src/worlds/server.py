@@ -1024,6 +1024,17 @@ class WorldsServer:
             sock = site._server.sockets[0]  # type: ignore[union-attr]
             self.port = sock.getsockname()[1]
         self.agents.chatter.run_forever()   # small talk between idle agents (a setting)
+        self._resume = asyncio.ensure_future(self._resume_jobs())
+
+    async def _resume_jobs(self) -> None:
+        """Agent jobs a restart cut off pick up again instead of being forgotten."""
+        try:
+            got = await self.agents.resume_interrupted()
+        except Exception as e:  # noqa: BLE001 - never stops the World from starting
+            self.sup.note("*", "error", f"couldn't resume agent jobs: {str(e)[:150]}")
+            return
+        if got:
+            self.sup.note("*", "info", f"resumed {len(got)} agent job(s) cut off by a restart")
 
     async def stop(self) -> None:
         await self.agents.shutdown()

@@ -196,13 +196,23 @@ def test_a_failed_task_cancels_what_depends_on_it_and_the_run_is_not_ok(tmp_path
                           {"title": "Write", "role": "writer", "depends_on": [1]},
                           {"title": "Other", "role": "writer"}]),
                  "Report: research failed."],
-        "res1": [ModelError("model missing")],
-        "wri1": [j(answer="other done")],
+        "res1": [ModelError("model missing")] * 2,             # tries 1 and 2: same agent
+        "wri1": [j(answer="other done"), ModelError("model missing")],   # try 3: another worker
         "rev1": ["PASS"],
     })
     res = run(team.run("goal"))
     assert [t.state for t in res.tasks] == ["failed", "cancelled", "done"]
-    assert not res.ok and res.tasks[0].error == "model missing"
+    assert not res.ok and res.tasks[0].error == "model missing" and res.tasks[0].attempts == 3
+
+
+def test_a_failed_task_recovers_on_a_retry(tmp_path):
+    team, events = team_of(tmp_path, {
+        "mgr1": [j(tasks=[{"title": "Find", "role": "researcher"}]), "Report"],
+        "res1": [ModelError("timed out"), j(answer="Fact found on the second try.")],
+        "wri1": [], "rev1": ["PASS: ok"]})
+    res = run(team.run("goal"))
+    assert res.ok and res.tasks[0].attempts == 2
+    assert any(k == "task.retry" for k, _ in events)
 
 
 def test_reviewer_fail_or_no_model_is_reported_honestly(tmp_path):

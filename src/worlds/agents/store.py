@@ -32,6 +32,9 @@ class AgentStore:
         CREATE INDEX IF NOT EXISTS agent_events_run ON agent_events(run, id);
         """)
         # a run that was going when the World stopped did not finish: say so, never "done"
+        # (the World may start it again once; see AgentWorld.resume_interrupted)
+        self.interrupted = [r[0] for r in db.execute(
+            "SELECT id FROM agent_runs WHERE state='running' ORDER BY created")]
         db.execute("UPDATE agent_runs SET state='interrupted', finished=? WHERE state='running'",
                    (time.time(),))
 

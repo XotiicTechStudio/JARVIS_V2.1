@@ -175,3 +175,14 @@ async def test_cancel_a_run_and_restart_marks_unfinished_runs(tmp_path: Path):
     st.db.execute("UPDATE agent_runs SET state='running' WHERE id=?", (rid2,))
     again = AgentStore(st.db)                   # ...and starts again
     assert again.run(rid2)["state"] == "interrupted"
+
+    # the restarted World picks the cut-off job up once, with the same goal and team
+    w2 = AgentWorld(again, tmp_path / "a", st.get, st.set, model_factory=RoleModel,
+                    list_models=w.list_models)
+    assert again.interrupted == [rid2]
+    new = await w2.resume_interrupted()
+    assert len(new) == 1 and w2.store.run(new[0])["goal"] == "goal"
+    assert sorted(w2.run_info[new[0]][0]) == sorted(ids)
+    await w2.tasks[new[0]]
+    assert w2.store.run(new[0])["state"] == "done"
+    assert await w2.resume_interrupted() == []    # never twice

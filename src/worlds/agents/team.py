@@ -20,6 +20,7 @@ from worlds.agents.runtime import AgentRunner, Emit, _nothing, parse_reply
 from worlds.agents.tools import Workspace
 
 MAX_TASKS = 8
+TASK_TRIES = 3          # a task is tried this often (same agent, then another) before it fails
 
 
 @dataclass
@@ -200,16 +201,39 @@ class Team:
                     picked.append(t)
 
             async def one(t: Task) -> None:
-                a = agents[t.agent]
-                self._task(t, "running")
+                first = t.agent
                 ctx = "\n\n".join(f"[{by_id[d].title}]\n{by_id[d].result}" for d in t.depends_on)
-                runner = AgentRunner(a, self.model_for(a), self.workspace(a), self.emit)
-                r = await runner.run(t, ctx)
-                t.attempts += 1
-                t.tokens, t.seconds = r.tokens, r.seconds
-                result.tokens += r.tokens
-                t.result, t.error = r.answer, r.error
+                for attempt in range(TASK_TRIES):
+                    # recovery, not giving up: try 2 is the same agent told what went wrong,
+                    # try 3 is another worker with a different approach
+                    if attempt == 2:
+                        other = next((w for w in self.workers if w.id != first
+                                      and w.id not in busy), None)
+                        if other is not None:
+                            t.agent = other.id
+                    a = agents.get(t.agent) or next(w for w in self.workers if w.id == t.agent)
+                    self._task(t, "running", attempt=attempt + 1)
+                    note = "" if not attempt else (
+                        f"\n\nAn earlier try at this task failed: {t.error}. Don't repeat it: "
+                        "take a different, simpler approach and finish with a real answer.")
+                    runner = AgentRunner(a, self.model_for(a), self.workspace(a), self.emit)
+                    r = await runner.run(t, ctx + note)
+                    t.attempts += 1
+                    t.tokens += r.tokens
+                    t.seconds += r.seconds
+                    result.tokens += r.tokens
+                    t.result, t.error = r.answer, r.error
+                    if r.ok:
+                        break
+                    self.emit("task.retry", {"task": t.id, "title": t.title, "agent": t.agent,
+                                             "attempt": attempt + 1,
+                                             "error": (r.error or "")[:200]})
+                busy.discard(first)
                 busy.discard(t.agent)
+                if not r.ok:   # escalate: the manager sees it in the report
+                    self.emit("agent.status", {"agent": self.manager.id,
+                                               "name": self.manager.name, "status": "escalated",
+                                               "task": f"{t.title}: failed {TASK_TRIES} tries"})
                 self._task(t, "done" if r.ok else "failed", error=r.error,
                            result=(t.result or "")[:600])
 
