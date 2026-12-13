@@ -47,3 +47,27 @@ class VisualDrawn(Event):
     keep: bool       # stays until closed
     base: str = ""   # the empty glass card (data URL): windows draw the marks onto it live
     strokes: list[list[float]] = field(default_factory=list)   # each mark's box, 0-1, in order
+
+
+@dataclass(frozen=True, kw_only=True)
+class ScreenMarked(Event):
+    """A mark JARVIS puts on the real screen (pointing): a ring, arrow or box round a rectangle in
+    physical screen pixels. The same id again moves that mark (it follows its control)."""
+
+    id: str
+    x: int
+    y: int
+    w: int
+    h: int
+    label: str
+    shape: str       # ring, arrow or box
+    secs: int        # how long it stays
+    step: int = 0    # in a guide: this step and how many there are
+    steps: int = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class ScreenCleared(Event):
+    """Take a mark off the screen (id), or every mark (id empty)."""
+
+    id: str = ""

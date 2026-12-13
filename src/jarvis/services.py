@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -154,6 +155,7 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     await monitor.tick()  # first real reading before the window opens
     monitor.start()
     toolbox = ToolBox(permissions)
+    chat_gates: list[tuple[str, Any]] = []   # tools offered only when the talk calls for them
 
     async def timer_done(label: str) -> None:
         await notifications.notify(Level.INFO, "Timer done", label, source=TIMER_SOURCE)
@@ -180,6 +182,13 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
 
     # keyboard/mouse/screen: Windows API, macOS CoreGraphics, Linux xdotool (tools/desk_unix)
     control.install(toolbox, full_control, settings.files_dir, describe=describe)
+    if sys.platform == "win32":   # the overlay that draws the marks is in the Windows app
+        from jarvis.screen import tool as screen_tools
+        from jarvis.screen.pointing import Pointer
+
+        screen_tools.install(toolbox, Pointer(bus.publish), full_control, describe,
+                             control.make_desktop())
+        chat_gates.append((screen_tools.PREFIX, screen_tools.TOPIC))
 
     async def generate(system: str, prompt: str) -> str:
         """The coding brain (qwen2.5-coder when installed, else the main model)."""
@@ -258,6 +267,7 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     chat.gates.append(music_gate)
     chat.gates.append((visual_tools.PREFIX, visual_tools.TOPIC))
     chat.gates.append((agent_tools.PREFIX, agent_tools.TOPIC))
+    chat.gates.extend(chat_gates)
     discord_db = Database(settings.data_dir / "discord.db")
     await asyncio.to_thread(discord_db.migrate)
     discord_chat = ChatService(discord_db, models, audit, num_ctx=settings.num_ctx,

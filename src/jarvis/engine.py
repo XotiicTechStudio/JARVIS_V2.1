@@ -32,7 +32,13 @@ from jarvis import MAKER, WEBSITE, __version__
 from jarvis.config.settings import load_settings
 from jarvis.core.actors import USER
 from jarvis.core.chat import DISCORD_MODEL_PREF
-from jarvis.core.events import ApprovalDecided, ApprovalRequested, VisualDrawn
+from jarvis.core.events import (
+    ApprovalDecided,
+    ApprovalRequested,
+    ScreenCleared,
+    ScreenMarked,
+    VisualDrawn,
+)
 from jarvis.core.notifications import NotificationPosted
 from jarvis.core.presence import PresenceChanged
 from jarvis.logging_setup import setup_logging
@@ -289,6 +295,8 @@ class Engine:
             bus.subscribe(ApprovalRequested, self._on_approval),
             bus.subscribe(ApprovalDecided, self._on_approval),
             bus.subscribe(VisualDrawn, self._on_visual),
+            bus.subscribe(ScreenMarked, self._on_mark),
+            bus.subscribe(ScreenCleared, self._on_mark),
         ]
 
     # --- wire ---------------------------------------------------------------------------
@@ -410,6 +418,15 @@ class Engine:
                                    "h": e.h, "say": e.say, "secs": e.secs, "index": e.index,
                                    "count": e.count, "keep": e.keep,
                                    "base": e.base, "strokes": e.strokes})
+
+    def _on_mark(self, e: ScreenMarked | ScreenCleared) -> None:
+        """Pointing on the real screen: the Windows app draws it on its overlay."""
+        if isinstance(e, ScreenCleared):
+            self.event("screen.clear", {"id": e.id})
+            return
+        self.event("screen.mark", {"id": e.id, "x": e.x, "y": e.y, "w": e.w, "h": e.h,
+                                   "label": e.label, "shape": e.shape, "secs": e.secs,
+                                   "step": e.step, "steps": e.steps})
 
     async def _on_approval(self, e: ApprovalRequested | ApprovalDecided) -> None:
         self.event("approvals", {"pending": len(await self.s.approvals.pending())})

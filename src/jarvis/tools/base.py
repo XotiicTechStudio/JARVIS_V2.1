@@ -125,6 +125,7 @@ class ToolBox:
                 and t.name not in ("propose_self_fix", "look_at_screen", "screenshot",
                                    "remember_person", "recall_person", "recall", "remember",
                                    "read_own_code", "list_own_code",
+                                   "screen_point", "screen_guide",
                                    "ask_linked_pc")}  # (also: no ping-pong between PCs)
 
     def abilities(self) -> str:
