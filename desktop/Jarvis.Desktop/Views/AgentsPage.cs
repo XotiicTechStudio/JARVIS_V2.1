@@ -34,7 +34,7 @@ public sealed class AgentsPage : UserControl
 
     public AgentsPage()
     {
-        var g = PageGrid.Make("Agent HQ", "Your builders' warehouse: projects ride a conveyor, agents do the planning and writing, you do the parts only a person can.",
+        var g = PageGrid.Make("Agent HQ", "Agent World: your agents' planet. Jobs at the fountain, thoughts in the Brain, and projects on the warehouse conveyors.",
             Ui.Tag("Agents use your local AI (Ollama)", "Accent"));
         var open = Ui.Button("Open Agent World", primary: true, click: async (_, _) => await OpenHq(),
             tip: "Opens Agent World (the agents' planet and the project warehouse) in your browser");
@@ -95,8 +95,12 @@ public sealed class AgentsPage : UserControl
         using var req = new HttpRequestMessage(HttpMethod.Get, Origin + path);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var res = await Http.SendAsync(req);
+        if (res.StatusCode == System.Net.HttpStatusCode.NotFound)
+            throw new InvalidOperationException("the Worlds server running on this PC is an older version without Agent World. Close it (or restart the PC) and press Start the server.");
         var text = await res.Content.ReadAsStringAsync();
-        var node = text.Length > 0 ? JsonNode.Parse(text) : null;
+        JsonNode? node;
+        try { node = text.Length > 0 ? JsonNode.Parse(text) : null; }
+        catch (System.Text.Json.JsonException) { throw new InvalidOperationException("the Worlds server gave an answer this page can't read (" + (int)res.StatusCode + ")"); }
         if (!res.IsSuccessStatusCode) throw new InvalidOperationException(node?["error"]?.ToString() ?? res.ReasonPhrase);
         return node;
     }

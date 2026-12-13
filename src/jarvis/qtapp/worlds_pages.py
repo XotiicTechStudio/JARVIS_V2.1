@@ -10,6 +10,7 @@ import json
 import os
 import subprocess  # noqa: S404 - starts our own Worlds server, fixed arguments
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -184,6 +185,11 @@ class WorldsPage(Page):
         try:
             self.fill()
             self.status.setText("")
+        except urllib.error.HTTPError as e:
+            self.status.setText(
+                "The Worlds server running on this computer is an older version: quit it (or "
+                "restart the computer) and press Start the server." if e.code == 404
+                else f"The Worlds server answered {e.code}.")
         except (OSError, RuntimeError, ValueError, KeyError) as e:
             self.status.setText(f"Couldn't read the Worlds server: {e}")
 
