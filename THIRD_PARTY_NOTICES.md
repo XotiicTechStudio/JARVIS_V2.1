@@ -11,7 +11,8 @@ JARVIS includes code and files from these projects. Each keeps its own licence.
 - Also (from commit 8b90a2c, Roamies 0.1.63): `src/jarvis/screen/pointing.py` (find/snap/follow
   ideas from `showcase/tauri/sidecar/pointing.mjs`) and `src/jarvis/core/when.py` (due times and
   repeat rules from `showcase/tauri/sidecar/store.mjs`) and `src/jarvis/core/skills.py` (SKILL.md
-  format from `showcase/tauri/sidecar/skills.mjs`). Rewritten in Python.
+  format from `showcase/tauri/sidecar/skills.mjs`) and `src/jarvis/core/focus.py` (focus blocks
+  from `showcase/tauri/sidecar/focus.mjs`). Rewritten in Python.
 - What this means: the files above are AGPL-3.0, and so is any program built with them. A JARVIS
   build given to anyone else (the public exe included) must come with an offer of its complete
   source code under the AGPL-3.0.

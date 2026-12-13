@@ -25,7 +25,7 @@ BLOCKED. VERIFIED = working code, wired into the app, tested, and checked visual
 | 16 | Background agents you can message, stop, get reports from | agents.mjs, send/tell/stop_agent, agent_report | Agent World (team runs, retries, resume) | IMPLEMENTED (different shape) | tests/test_agents.py, test_agent_world.py |
 | 17 | Skills: install, save "how to do this", use | skills.mjs | core/skills.py + tools/skills.py: howto_list/howto_read, skill_save, skill_forget (approval); keys blanked. Install-from-link not taken (installs from the internet) | TESTED | tests/test_skills.py |
 | 18 | Connections (MCP servers, ask first) | mcp.mjs | none | NOT STARTED (needs care: installs + keys) | - |
-| 19 | Focus mode (start/stop focus) | focus.mjs | none | NOT STARTED | - |
+| 19 | Focus mode (start/stop focus) | focus.mjs | core/focus.py + tools/focus.py: block 5-240 min, front window every 20 s, nudge after 2 looks, max every 3 min, spoken summary at the end | TESTED | tests/test_focus.py (incl. the real front-window reader) |
 | 20 | Several AI providers / sign-ins (Claude, ChatGPT, Gemini, Grok, local) | providers.mjs, models.mjs, local.mjs | Ollama + cloud brains (existing) | PARTIAL | - |
 | 21 | Panel: what it's doing, what it remembers, all settings | showcase/panel | JARVIS app pages (existing) | PARTIAL | - |
 | 22 | Living desktop character | roamies/world.js, people.js, 12-sidekick.js | ui/desktop/pet.py (existing pet) | PARTIAL | - |

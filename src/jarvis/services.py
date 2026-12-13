@@ -35,6 +35,7 @@ from jarvis.tools.base import ToolBox
 log = logging.getLogger(__name__)
 TIMER_SOURCE = "tool:timer"
 REMINDER_SOURCE = "tool:reminder"
+FOCUS_SOURCE = "tool:focus"
 VISION_PREF = "models.vision"
 VISION_MODEL = "gemma4:e4b"
 CODER_PREF = "models.coder"
@@ -193,6 +194,14 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
 
     skill_tools.install(toolbox, Skills(settings.data_dir / "skills"))
     chat_gates.append((skill_tools.PREFIX, skill_tools.TOPIC))
+    from jarvis.core.focus import Focus
+    from jarvis.tools import focus as focus_tools
+
+    async def focus_say(text: str) -> None:   # spoken by the engine, shown as a notification
+        await notifications.notify(Level.INFO, "Focus", text, source=FOCUS_SOURCE)
+
+    focus_tools.install(toolbox, Focus(focus_say))
+    chat_gates.append((focus_tools.PREFIX, focus_tools.TOPIC))
     chat_gates.append((reminder_tools.PREFIX, reminder_tools.TOPIC))
     ringer = asyncio.ensure_future(commitments.run(ring))
     pc.install(toolbox, monitor, timers)
