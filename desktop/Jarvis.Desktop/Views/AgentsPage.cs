@@ -36,8 +36,8 @@ public sealed class AgentsPage : UserControl
     {
         var g = PageGrid.Make("Agent HQ", "Your builders' warehouse: projects ride a conveyor, agents do the planning and writing, you do the parts only a person can.",
             Ui.Tag("Agents use your local AI (Ollama)", "Accent"));
-        var open = Ui.Button("Open the warehouse", primary: true, click: async (_, _) => await OpenHq(),
-            tip: "Opens Agent HQ (the 3D project factory) in your browser");
+        var open = Ui.Button("Open Agent World", primary: true, click: async (_, _) => await OpenHq(),
+            tip: "Opens Agent World (the agents' planet and the project warehouse) in your browser");
         _start = Ui.Button("Start the server", click: async (_, _) => { await EnsureServer(); await Load(); },
             tip: "Starts the Worlds server on this PC (127.0.0.1 only)");
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
@@ -157,7 +157,7 @@ public sealed class AgentsPage : UserControl
             _start.Visibility = Visibility.Visible;
             _list.Children.Clear();
             _list.Children.Add(Ui.Empty("", "The Worlds server is off",
-                "Press Start the server, or Open the warehouse. It runs on this PC only and keeps running when JARVIS closes."));
+                "Press Start the server, or Open Agent World. It runs on this PC only and keeps running when JARVIS closes."));
             return;
         }
         _start.Visibility = Visibility.Collapsed;
@@ -177,7 +177,7 @@ public sealed class AgentsPage : UserControl
             if (cards.Count == 0)
             {
                 _list.Children.Add(Ui.Empty("", "The floor is empty",
-                    "Open the warehouse and put a project on a conveyor (video, coding, Roblox, 3D, music or general), or put one of JARVIS's planned projects on the floor."));
+                    "Open Agent World, go into the Builders warehouse and put a project on a conveyor (video, coding, Roblox, 3D, music or general), or put one of JARVIS's planned projects on the floor."));
                 return;
             }
             var widths = new double[] { 0, 130, 150, 160 };

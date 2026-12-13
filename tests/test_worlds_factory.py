@@ -201,7 +201,7 @@ async def test_agent_hq_is_its_own_page_not_on_the_stock_page(tmp_path: Path) ->
             r = await s.get(f"{o}/open?key={TOKEN}&to=https://evil.example", allow_redirects=False)
             assert r.headers["Location"] == "/"                 # only our own pages
             hq = await (await s.get(f"{o}/agents", headers=H)).text()
-            assert "AGENT HQ" in hq and "factory.js" in hq
+            assert "AGENT WORLD" in hq and "factory.js" in hq and "planet.js" in hq
             stock = await (await s.get(f"{o}/", headers=H)).text()
             assert "factory" not in stock.lower() and "Agent HQ" not in stock
             assert (await s.get(f"{o}/agents")).status in (401, 403)   # needs sign-in

@@ -143,7 +143,8 @@ class AgentRunner:
             res.steps.append({"step": step, "kind": "tool", "tool": tool, "ok": ok,
                               "thought": str(obj.get("thought") or "")[:300]})
             self.emit("agent.tool", {"agent": a.id, "task": task.id, "tool": tool, "ok": ok,
-                                     "args": {k: str(v)[:200] for k, v in args.items()}})
+                                     "args": {k: str(v)[:200] for k, v in args.items()},
+                                     "thought": str(obj.get("thought") or "")[:300]})
             msgs.append({"role": "user", "content": f"Tool result ({tool}):\n{out}"})
         res.error = f"didn't finish within {a.max_iterations} steps"
 

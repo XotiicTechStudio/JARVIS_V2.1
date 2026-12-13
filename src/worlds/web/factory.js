@@ -320,6 +320,7 @@ function goTo(x, z) {
 function goHome() { fly = { t: 0, fromP: camera.position.clone(), fromL: controls.target.clone(), toP: HOME.pos.clone(), toL: HOME.look.clone() }; $("factoryHome").hidden = true; }
 const v3 = new THREE.Vector3();
 function tick() {
+  if (!document.querySelector("#tab-factory.on")) { clock3.getDelta(); return; }
   const dt = Math.min(clock3.getDelta(), .1), t = clock3.elapsedTime;
   if (fly) {
     fly.t = Math.min(1, fly.t + dt * 1.1); const e = fly.t < .5 ? 2 * fly.t * fly.t : 1 - (-2 * fly.t + 2) ** 2 / 2;

@@ -225,3 +225,31 @@ dialog::backdrop { background: #000a; }
 .c3-payroll { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 460px; max-height: 70%; overflow: auto; background: rgba(12, 2, 6, .94); border: 1px solid #ff2a4f; border-radius: 14px; padding: 12px 16px; box-shadow: var(--glow); z-index: 5; }
 .c3-pay-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; color: #ffd27a; }
 .c3-pay-head button { margin-left: auto; padding: 2px 10px; }
+
+/* Agent World planet */
+.hqnav { display: flex; gap: 4px; }
+.hqnav button.on { background: linear-gradient(180deg, #dc143c, #b0102f); border-color: #ff6b81; }
+.planet { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; padding: 14px 22px; }
+.planet-wrap { height: calc(100vh - 110px); min-height: 520px; position: relative; }
+.planet-side { max-height: calc(100vh - 110px); overflow-y: auto; }
+.planet-tools { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; }
+.planet-tools button { background: rgba(20, 10, 30, .75); backdrop-filter: blur(4px); }
+.factory-out { position: absolute; top: 12px; right: 12px; background: rgba(20, 10, 30, .75); }
+.ptip { pointer-events: none; }
+.pagent { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+.pagent:hover { border-color: var(--line); background: #ffffff08; }
+.pagent i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.pagent small { margin-left: auto; color: var(--muted); }
+.pagent.busy small { color: var(--good); }
+.phire, #pJob { display: grid; gap: 8px; margin-top: 10px; }
+#pJob textarea, .phire input { background: #0d0205; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; color: inherit; font: inherit; }
+.pchecks { display: grid; gap: 4px; max-height: 180px; overflow-y: auto; }
+.pcheck { font-size: 13px; } .pcheck small { color: var(--muted); }
+.pfeed { display: grid; gap: 6px; max-height: 46vh; overflow-y: auto; }
+.pfeed .fe, .fe { font-size: 13px; border-left: 2px solid var(--line); padding-left: 8px; }
+.fe small { color: var(--muted); }
+.prun { padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; margin: 5px 0; cursor: pointer; display: grid; }
+.prun small { color: var(--muted); } .prun.s-running { border-color: #38e08c88; }
+.pre { white-space: pre-wrap; font-size: 12px; max-height: 240px; overflow-y: auto; }
+@media (max-width: 1000px) { .planet { grid-template-columns: 1fr; } .planet-wrap { height: 64vh; } }
+.ptip small { display: block; }
