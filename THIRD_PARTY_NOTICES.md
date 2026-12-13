@@ -8,6 +8,9 @@ JARVIS includes code and files from these projects. Each keeps its own licence.
 - Used in: `src/jarvis/visuals/` (`draw.py` from `showcase/tauri/sidecar/draw.mjs`; `ink.py` from
   `showcase/roamies/glass.js` and `ink.js`; `tool.py`, the draw tool). Rewritten in Python; see each
   file's header for what changed.
+- Also (from commit 8b90a2c, Roamies 0.1.63): `src/jarvis/screen/pointing.py` (find/snap/follow
+  ideas from `showcase/tauri/sidecar/pointing.mjs`) and `src/jarvis/core/when.py` (due times and
+  repeat rules from `showcase/tauri/sidecar/store.mjs`). Rewritten in Python.
 - What this means: the files above are AGPL-3.0, and so is any program built with them. A JARVIS
   build given to anyone else (the public exe included) must come with an offer of its complete
   source code under the AGPL-3.0.

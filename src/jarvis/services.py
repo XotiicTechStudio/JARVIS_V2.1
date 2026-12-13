@@ -34,6 +34,7 @@ from jarvis.tools.base import ToolBox
 
 log = logging.getLogger(__name__)
 TIMER_SOURCE = "tool:timer"
+REMINDER_SOURCE = "tool:reminder"
 VISION_PREF = "models.vision"
 VISION_MODEL = "gemma4:e4b"
 CODER_PREF = "models.coder"
@@ -66,6 +67,8 @@ class Services:
     discord_db: Database | None = None
     # the eyes: (picture, question) -> what the vision model sees (screen tool, Discord pictures)
     describe: Callable[[bytes, str], Awaitable[str]] | None = None
+    commitments: Any = None   # core.commitments.Commitments: saved reminders
+    ringer: Any = None        # the task that rings them
 
 
 Progress = Callable[[str, str, bool], None]
@@ -161,6 +164,19 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
         await notifications.notify(Level.INFO, "Timer done", label, source=TIMER_SOURCE)
 
     timers = pc.Timers(timer_done)
+    from jarvis.core.commitments import Commitments
+    from jarvis.tools import reminders as reminder_tools
+
+    commitments = Commitments(db)
+
+    async def ring(item: Any, late: bool) -> None:
+        title = "Reminder (missed while JARVIS was off)" if late else (
+            "Reminder" if item.kind == "reminder" else "Commitment due")
+        await notifications.notify(Level.INFO, title, item.text, source=REMINDER_SOURCE)
+
+    reminder_tools.install(toolbox, commitments)
+    chat_gates.append((reminder_tools.PREFIX, reminder_tools.TOPIC))
+    ringer = asyncio.ensure_future(commitments.run(ring))
     pc.install(toolbox, monitor, timers)
 
     async def full_control() -> bool:
@@ -279,13 +295,15 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
          else f"Health checks: {problems} warning{'s' if problems > 1 else ''}", not problems)
     return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor,
                     notifications, prefs, models, chat, memory, people, toolbox, timers,
-                    projects, discord_chat, discord_db, describe)
+                    projects, discord_chat, discord_db, describe, commitments, ringer)
 
 
 async def stop_services(services: Services) -> None:
     try:
         if services.timers is not None:
             services.timers.cancel_all()
+        if services.ringer is not None:
+            services.ringer.cancel()
         await services.monitor.stop()
         await services.models.stop()
         await services.audit.record(SYSTEM, "app.stop", "info")

@@ -148,3 +148,22 @@ class Person(Base):
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     last_seen: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class Commitment(Base):
+    """A reminder ("remind me at 9") or a commitment ("I'll send it Friday"), with an optional
+    due time and repeat rule (core/when.py). Times are unix seconds."""
+
+    __tablename__ = "commitments"
+    __table_args__ = (Index("commitments_open", "status", "due"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    text: Mapped[str] = mapped_column(String(200), nullable=False)
+    kind: Mapped[str] = mapped_column(String(12), nullable=False, default="reminder")
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="open")
+    due: Mapped[float | None] = mapped_column(Float, nullable=True)
+    repeat: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    repeat_from: Mapped[float | None] = mapped_column(Float, nullable=True)
+    reminded_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[float] = mapped_column(Float, nullable=False)
+    done_at: Mapped[float | None] = mapped_column(Float, nullable=True)

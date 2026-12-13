@@ -409,6 +409,8 @@ class Engine:
     async def _on_notification(self, e: NotificationPosted) -> None:
         if e.source == "tool:timer":  # timers ring out loud as well
             self.spawn(self._say(f"Sir, your timer is done: {e.body}."))
+        elif e.source == "tool:reminder":  # so do saved reminders
+            self.spawn(self._say(f"Sir, a reminder: {e.body}."))
         self.event("notification", {"id": e.notification_id, "level": e.level,
                                     "title": e.title, "body": e.body, "source": e.source})
 
