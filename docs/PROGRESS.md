@@ -792,3 +792,14 @@
   local-time panel (working / needs you / stuck counts) and a "finished today" panel (real cards).
   135 fps. Note: lights hung low cost ~100x more; the point lights stay high.
 - Version 0.3.10 (release notes in docs/release/DISCORD_ANNOUNCEMENT_v0.3.10.md).
+
+## 2026-12-13 overnight (autonomous)
+- Agents: a failed task is retried (same agent told what went wrong, then another worker) before
+  it fails; jobs cut off by a restart resume once. (a188662)
+- Stock research: Lab > Research tests every bot x 1/5-min bars x (as is, can short, bigger
+  target) through the honest exam; Apply only takes a change that passed. Findings in
+  TRADING_ANALYSIS.md: 5-min + shorting cut the team's exam loss from -$79 to -$8; 5 bots pass;
+  evidence thin (7 exam days). Real bots not changed. (414cf97)
+- Roamies parity: ROAMIES_FEATURE_PARITY.md. Screen pointing: JARVIS finds the control (UI
+  Automation, vision fallback), rings it on the real screen via a click-through overlay in the
+  Windows app, follows it, guides step by step. (5e02659, 81d036e)

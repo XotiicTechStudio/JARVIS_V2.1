@@ -1,0 +1,11 @@
+# Test results
+
+| When | What | Result |
+|---|---|---|
+| 2026-12-13 | full suite before overnight changes | 529 passed, 1 skipped |
+| 2026-12-13 | agents + agent world (3 runs) | 29 passed each |
+| 2026-12-13 | research + research route | 3 passed |
+| 2026-12-13 | pointing (3 runs, incl. real UI Automation reader) | 7 passed each |
+| 2026-12-13 | pointing + engine + tools | 62 passed |
+| 2026-12-13 | ruff / mypy (win + darwin) | clean / no issues in 217 files |
+| 2026-12-13 | WPF build | 0 warnings, 0 errors; screen-marks snapshot checked |
