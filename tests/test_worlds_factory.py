@@ -205,9 +205,10 @@ async def test_agent_hq_is_its_own_page_not_on_the_stock_page(tmp_path: Path) ->
             assert "pGuide" in hq                                  # the how-to guide button
             r = await s.get(f"{o}/static/robot.js", headers=H)
             assert r.status == 200 and "animateRobot" in await r.text()
-            r = await s.get(f"{o}/static/models/xtech-robot.glb", headers=H)
+            r = await s.get(f"{o}/static/models/xtech-rigged.glb", headers=H)
             body = await r.read()
-            assert r.status == 200 and r.headers["Content-Type"].startswith("model/gltf-binary") and body[:4] == b"glTF"
+            assert r.status == 200 and body[:4] == b"glTF"
+            assert r.headers["Content-Type"].startswith("model/gltf-binary")
             stock = await (await s.get(f"{o}/", headers=H)).text()
             assert "factory" not in stock.lower() and "Agent HQ" not in stock
             assert (await s.get(f"{o}/agents")).status in (401, 403)   # needs sign-in

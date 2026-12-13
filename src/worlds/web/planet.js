@@ -5,7 +5,8 @@
 // project warehouse (the factory), kept as it was and entered from here.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { animateRobot, loadRobot, makeRobot as makeXtech, robotReady } from "/static/robot.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { animateRobot, LIE, loadRobot, makeRobot as makeXtech, robotReady, setRobotEnv } from "/static/robot.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -386,7 +387,7 @@ function colorOf(id) { let h = 0; for (const ch of id) h = (h * 31 + ch.charCode
 function makeRobot(a) {
   const col = colorOf(a.id);
   let g, head = null;
-  if (robotReady()) g = makeXtech(2.4, col);      // the XTECH robot, with joints
+  if (robotReady()) g = makeXtech(2.4);           // the rigged XTECH robot
   else {
     g = new THREE.Group();
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(.45, .7, 4, 10), M.white); body.position.y = 1; g.add(body);
@@ -418,8 +419,31 @@ function syncRobots() {
   }
   orbs.forEach((o, i) => { const a = AG[i]; o.userData.agent = a?.id; o.material.color.set(a ? colorOf(a.id) : 0x444455); o.material.opacity = a ? .75 : .3; });
 }
+// at night idle agents go to bed: one bed each, lined up in front of their building
+const BED_TOP = .5, RH = 2.4;
+function bedOf(b) {
+  if (b.bed) return b.bed;
+  const p = PLACES[b.place], s = b.slot;
+  const g = new THREE.Group();
+  g.position.set(p.door.x + (s % 4 - 1.5) * 2.1, 0, p.door.z + 6.5 + Math.floor(s / 4) * 3.6);
+  const wood = std(0x5a4030, { roughness: .8 });
+  BOX(1.3, .3, 3.2, wood, 0, .2, 0, g);                                         // frame
+  BOX(1.2, .18, 3.0, std(0xf2efe8, { roughness: .9 }), 0, .41, 0, g);           // mattress
+  const blanket = std(colorOf(b.agent.id).getHex(), { roughness: .85 });
+  const flat = BOX(1.32, .2, 1.9, blanket, 0, .44, .5, g);                     // blanket, bed made
+  const cover = new THREE.Group(); g.add(cover); cover.visible = false;        // over a sleeping robot
+  BOX(1.36, .08, 2.0, blanket, 0, .86, .55, cover); for (const x of [-.66, .66]) BOX(.06, .42, 2.0, blanket, x, .65, .55, cover);
+  g.userData = { flat, cover };
+  BOX(.9, .16, .45, std(0xffffff, { roughness: .9 }), 0, .55, -1.2, g);         // pillow
+  BOX(1.3, .9, .12, wood, 0, .45, -1.6, g);                                     // headboard
+  for (const x of [-.58, .58]) for (const z of [-1.5, 1.5]) BOX(.1, .2, .1, wood, x, .05, z, g);
+  g.visible = night; scene.add(g); b.bed = g;
+  return g;
+}
 function pickTarget(b) {
   const p = PLACES[b.place];
+  b.toBed = night && !b.busy;
+  if (b.toBed) { b.target.copy(bedOf(b).position); return; }
   if (b.busy) {   // at the door, side by side
     const s = b.slot, off = (s % 6 - 2.5) * 1.6;
     b.target.set(p.door.x + off, 0, p.door.z + 1.2 + Math.floor(s / 6) * 1.6); return;
@@ -440,6 +464,7 @@ function init() {
   hemi = new THREE.HemisphereLight(0xb9a8ff, 0x2a2233, 1.1); scene.add(hemi);
   sun = new THREE.DirectionalLight(0xc8c0ff, .7); sun.position.set(-40, 80, 40); scene.add(sun);
   mats(); sky(); island(); fountain = plaza(); buildCity(); scenery();
+  if (robotReady()) setRobotEnv(new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture, 1.1);
   setNight(isNightNow());
   new ResizeObserver(resize).observe(wrap); resize();
   canvas.addEventListener("pointerdown", e => { downAt = [e.clientX, e.clientY]; });
@@ -447,7 +472,19 @@ function init() {
   addEventListener("keydown", e => { if (e.key === "Escape" && $("viewPlanet").classList.contains("on")) goHome(); });
   renderer.setAnimationLoop(tick);
 }
-function isNightNow() { const h = new Date().getHours(); return h >= 19 || h < 7; }
+// real-time day and night on Pacific time (PST/PDT): day from 6 AM to 7 PM
+const PT = "America/Los_Angeles";
+function ptNow() {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: PT, hour: "numeric", hour12: false }).formatToParts(new Date()).map(x => [x.type, x.value]));
+  return { hour: Number(parts.hour) % 24,
+    label: new Date().toLocaleTimeString("en-US", { timeZone: PT, hour: "numeric", minute: "2-digit", hour12: true, timeZoneName: "short" }) };
+}
+function isNightNow() { const h = ptNow().hour; return h >= 19 || h < 6; }
+let manualUntil = 0;             // the button switches day/night by hand for an hour, then real time again
+function clockTick() {
+  if (Date.now() > manualUntil && night !== isNightNow()) setNight(isNightNow());
+  else $("pNight").textContent = `${night ? "☾" : "☀"} ${ptNow().label}`;
+}
 function setNight(on) {
   night = on;
   const bg = on ? 0x1a1430 : 0x9fc3ec;
@@ -455,7 +492,8 @@ function setNight(on) {
   hemi.intensity = on ? 1.1 : 1.9; hemi.color.set(on ? 0xb9a8ff : 0xffffff); sun.intensity = on ? .7 : 2.2; sun.color.set(on ? 0xc8c0ff : 0xfff2dc);
   M.stars.opacity = on ? .8 : 0; M.clouds.color.set(on ? 0x3c3360 : 0xffffff);
   M.lamp.color.set(on ? 0xffe2a8 : 0xbfb9ad);
-  $("pNight").textContent = on ? "☾ Night" : "☀ Day";
+  $("pNight").textContent = `${on ? "☾" : "☀"} ${ptNow().label}`;
+  $("pNight").title = "Day and night follow Pacific time. Click to switch by hand for an hour.";
 }
 function resize() {
   const w = wrap.clientWidth, h = wrap.clientHeight || 560;
@@ -513,6 +551,8 @@ function tick() {
   letters = letters.filter(l => { l.t += dt; l.m.position.addScaledVector(l.v, dt); l.m.rotation.y += dt * 3; l.m.material.opacity = Math.max(0, 1 - l.t / 4); if (l.t > 4) { scene.remove(l.m); return false; } return true; });
   const rect = canvas.getBoundingClientRect();
   for (const b of robots.values()) {
+    if (b.toBed !== (night && !b.busy)) { b.hasTarget = false; b.wait = 0; }   // bedtime, or up for work
+    if (b.bed) b.bed.visible = night;
     if (b.wait > 0) b.wait -= dt;
     else {
       if (!b.hasTarget || b.g.position.distanceTo(b.target) < .3) { if (b.hasTarget && !b.busy) b.wait = 1 + b.r() * 3; pickTarget(b); b.hasTarget = true; }
@@ -522,9 +562,13 @@ function tick() {
     }
     if (b.wait > 0) b.moving = false;
     if (b.busy && b.g.position.distanceTo(b.target) < .4) b.g.rotation.y = Math.PI;   // face the building
+    b.asleep = b.toBed && !b.moving && Math.hypot(b.g.position.x - b.target.x, b.g.position.z - b.target.z) < .3;
+    if (b.g.userData.robot) b.g.position.y = b.asleep ? BED_TOP - LIE * RH : 0;
+    if (b.asleep) b.g.rotation.y = 0;
+    if (b.bed) { b.bed.userData.cover.visible = !!b.asleep; b.bed.userData.flat.visible = !b.asleep; }
     if (b.g.userData.robot) {
       const st = b.agent.live?.status;
-      const mode = b.moving ? "walk" : b.busy ? (st === "thinking" || st === "planning" ? "think" : "work")
+      const mode = b.asleep ? "sleep" : b.moving ? "walk" : b.busy ? (st === "thinking" || st === "planning" ? "think" : "work")
         : st === "completed" ? "cheer" : st === "failed" ? "sad" : (Math.sin(t * .3 + b.phase * 3) > .97 ? "wave" : "idle");
       animateRobot(b.g, t, mode, b.busy && b.moving ? 1.6 : 1);
     } else b.g.position.y = Math.abs(Math.sin(t * (b.busy ? 9 : 5) + b.phase)) * .12;
@@ -537,7 +581,7 @@ function tick() {
       b.tip.hidden = !vis;
       if (vis) {
         b.tip.style.transform = `translate(${(v3.x * .5 + .5) * rect.width}px, ${(-v3.y * .5 + .5) * rect.height}px) translate(-50%, -100%)`;
-        const st = b.agent.live?.status || "idle", tool = b.agent.live?.tool;
+        const st = b.asleep ? "asleep 💤" : b.agent.live?.status || "idle", tool = b.agent.live?.tool;
         b.tip.innerHTML = `<b>${esc(b.agent.name)}</b><small>${esc(st)}${tool ? " · " + esc(tool) : ""}</small>`;
       }
     } else b.tip.hidden = true;
@@ -552,7 +596,7 @@ function sendLetter() {
 
 // --- panels ---------------------------------------------------------------------------------------
 function agentRow(a) {
-  const st = a.live?.status || "idle";
+  const st = robots.get(a.id)?.asleep ? "asleep 💤" : a.live?.status || "idle";
   return `<div class="pagent ${BUSY.has(st) ? "busy" : ""}" data-agent="${a.id}"><i style="background:#${colorOf(a.id).getHexString()}"></i>
     <b>${esc(a.name)}</b><small>${esc(a.role)} · ${esc(st)}</small></div>`;
 }
@@ -747,7 +791,8 @@ window.Planet = {
     feed.sort((a, b) => (a.ts || 0) - (b.ts || 0));
     showJobs();
     $("planetHome").addEventListener("click", goHome);
-    $("pNight").addEventListener("click", () => setNight(!night));
+    $("pNight").addEventListener("click", () => { manualUntil = Date.now() + 3600e3; setNight(!night); });
+    setInterval(clockTick, 15000);
     $("pGuide").addEventListener("click", showGuide);
 $("pBrain").addEventListener("click", () => { showBrain(); goTo(new THREE.Vector3(PLACES.brain.x, 0, PLACES.brain.z), 34); });
     $("pJobs").addEventListener("click", () => { showJobs(); goTo(new THREE.Vector3(0, 0, 0), 26); });

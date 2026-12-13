@@ -125,6 +125,10 @@ project at `docs/HANDOFF.md`.
 - Still open: wire the walk-forward tuner button (`/api/lab/tune`); MCP client; pypdf for PDFs
   (needs the user's OK to install).
 
+## Done 2026-12-12 (v0.3.9)
+- XTECH robot for every agent and stock bot (robot.js paints and joints the user's GLB in code), stock thought bubbles, beams pulse only on activity, labelled Demo show, idea globe, building detail, agent guide + templates + edit form. See PROGRESS.
+- Still open: making the stock world "its own world" beyond the tower city (a trading floor district) can go further; the live-trading unlock question is unanswered (it stays locked).
+
 ## TODO, in the user's order
 1. **"forget" tool:** JARVIS finds the memory; deleting waits for the user's approval (Risk.ASK),
    because only the user deletes memory.

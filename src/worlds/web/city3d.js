@@ -13,7 +13,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { animateRobot, loadRobot, makeRobot, robotReady } from "/static/robot.js";
+import { animateRobot, isSitting, LIE, loadRobot, makeRobot, robotReady, SEAT } from "/static/robot.js";
 
 const ET = "America/New_York";
 const wrap = document.querySelector(".city-wrap");
@@ -23,7 +23,14 @@ const hint = document.getElementById("cityHint");
 // --- small helpers ----------------------------------------------------------------------------
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const usd = v => (v < 0 ? "-$" : "+$") + Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: Math.abs(v) < 100 ? 2 : 0 });
-const hhmm = iso => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: ET });
+const PT = "America/Los_Angeles";   // times are shown on Pacific time, 12-hour clock
+const hhmm = iso => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: PT });
+// is the US stock market open right now? (9:30 AM to 4 PM New York time, Monday to Friday; holidays not counted)
+function marketOpen(d = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: ET, weekday: "short", hour: "numeric", minute: "numeric", hour12: false }).formatToParts(d).map(x => [x.type, x.value]));
+  const m = (Number(p.hour) % 24) * 60 + Number(p.minute);
+  return !["Sat", "Sun"].includes(p.weekday) && m >= 570 && m < 960;
+}
 const dayName = iso => new Date(iso).toLocaleDateString([], { weekday: "short", month: "numeric", day: "numeric", timeZone: ET });
 const dayKey = d => { const [y, m, dd] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1, dd, 17)); };
 const arrow = dir => dir === "long" ? "▲" : "▼";
@@ -757,6 +764,7 @@ function drawFace(mood, lx, ly, blink) {
 
 // --- animation: each state sets target angles, joints ease toward them (no snapping) --------------
 const _v = new THREE.Vector3();
+const DESK_H = 6.4;
 const anim = { last: 0, blinkAt: 2, lookAt: 0, look: 0, sipAt: 12, sipUntil: 0, pointUntil: {}, sadUntil: {} };
 const ease = (obj, prop, target, k) => { obj[prop] += (target - obj[prop]) * k; };
 function poseRobot(t, b) {
@@ -833,9 +841,52 @@ function poseRobot(t, b) {
   screenGlow.intensity = 8 + Math.sin(t * 3) * 1.5;
   // the XTECH robot stands at the desk in place of the old cartoon robot and its chair
   if (robotReady()) {
-    if (!R.x) { R.swivel.children.forEach(c => { c.visible = false; }); R.x = makeRobot(5.4, 0xff2a4f); R.x.rotation.y = Math.PI; R.swivel.add(R.x); }
-    R.swivel.rotation.y = 0;
-    animateRobot(R.x, t, celebrating ? "cheer" : sad ? "sad" : pointing ? "wave" : signal ? "think" : inTrade ? "work" : asleep ? "idle" : "work");
+    if (!R.x) {
+      R.root.visible = false; R.x = makeRobot(DESK_H); R.x.rotation.y = Math.PI; R.swivel.add(R.x); R.x.userData.sitK = 1;
+      // a bed in the corner of the room for when the bot is done for the day
+      const bed = new THREE.Group(); bed.position.set(-6, 0, 4); bed.rotation.y = Math.PI / 2; desk.add(bed); R.bed = bed;
+      const bm = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; bed.add(o); };
+      bm(2.5, .5, 7.6, gunmetal, 0, .5, 0);
+      bm(2.3, .4, 7.2, new THREE.MeshStandardMaterial({ color: 0xe8e4e6, roughness: .9 }), 0, .9, 0);
+      const blanketMat = new THREE.MeshStandardMaterial({ color: 0x4a0d1a, roughness: .8 });
+      bm(2.5, .3, 4, blanketMat, 0, 1.02, 1.6); R.flatBlanket = bed.children[bed.children.length - 1];
+      const cover = new THREE.Group(); bed.add(cover); R.cover = cover;   // tucked in over the sleeping robot
+      for (const [w, h, d, x, y] of [[2.6, .16, 4.6, 0, 1.95], [.12, 1.0, 4.6, -1.3, 1.45], [.12, 1.0, 4.6, 1.3, 1.45]]) {
+        const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), blanketMat); o.position.set(x, y, 1.9); cover.add(o);
+      }
+      bm(1.7, .28, .85, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9 }), 0, 1.22, -3.0);
+      bm(2.5, 2.1, .25, gunmetal, 0, 1.05, -3.85);
+      bm(2.1, .06, .06, neon, 0, 2.0, -3.7);
+    }
+    anim.sipAt = Infinity;                 // the XTECH robot doesn't hold the old robot's cup
+    const offDay = !b || (!marketOpen() && !inTrade) || ["stopped", "paused"].includes(b?.status);
+    const mode = celebrating ? "cheer" : sad ? "sad" : pointing ? "wave" : dead ? "sad" : offDay ? "sleep" : "sittype";
+    animateRobot(R.x, t, mode, inTrade || signal ? 1.7 : 1);
+    if (mode === "sleep") {                 // tucked into bed
+      if (R.x.parent !== R.bed) { R.bed.add(R.x); R.x.rotation.set(0, 0, 0); }
+      R.x.position.set(0, 1.1 - LIE * DESK_H, .4);
+    }
+    // the camera glides to the bed when the robot goes to sleep, and back to the desk when it wakes
+    if ((mode === "sleep") !== R.sawSleep) {
+      R.sawSleep = mode === "sleep";
+      R.fly = R.sawSleep ? { to: new THREE.Vector3(-6, 1.5, 4), eye: new THREE.Vector3(3.5, 8, 11), k: 0 }
+        : { to: new THREE.Vector3(0, 4.2, -2.6), eye: new THREE.Vector3(12, 7.2, 4), k: 0 };
+    }
+    if (R.fly && R.fly.k < 1) {
+      R.fly.k = Math.min(1, R.fly.k + .02);
+      deskCtl.target.lerp(R.fly.to, .08); deskCam.position.lerp(R.fly.eye, .08);
+    }
+    R.cover.visible = mode === "sleep"; R.flatBlanket.visible = mode !== "sleep";
+    R.zs.forEach(z => {                     // Z's float up from the pillow
+      const p = (t * .35 + z.userData.o) % 1;
+      z.visible = mode === "sleep";
+      if (z.visible) { z.position.set(-8.7 + p * .8, 2.4 + p * 2.6, 4 - p * .6); z.scale.setScalar(.5 + p * .6); z.material.opacity = Math.sin(p * Math.PI); }
+    });
+    if (mode !== "sleep") {
+      if (R.x.parent !== R.swivel) { R.swivel.add(R.x); R.x.rotation.set(0, Math.PI, 0); R.x.userData.sitK = 1; }
+      const sk = R.x.userData.sitK += ((isSitting(mode) ? 1 : 0) - R.x.userData.sitK) * .1;
+      R.x.position.set(0, sk * (1.64 - SEAT * DESK_H), (1 - sk) * .9);
+    }
   }
 }
 
@@ -984,7 +1035,7 @@ function updateOverlays() {
   const S = S3.state; if (!S) return;
   const lastBars = S.bots.map(b => b.last_bar?.ts).filter(Boolean).sort();
   const lb = lastBars[lastBars.length - 1];
-  $("c3Clock").innerHTML = lb ? `<span>MARKET TIME</span> ${esc(dayName(lb))} · ${esc(hhmm(lb))} ET <em>${esc(S.feed?.mode || "")}${S.feed && !S.feed.realtime ? " · not live" : ""}</em>`
+  $("c3Clock").innerHTML = lb ? `<span>MARKET TIME</span> ${esc(dayName(lb))} · ${esc(hhmm(lb))} PT <em>${esc(S.feed?.mode || "")}${S.feed && !S.feed.realtime ? " · not live" : ""}</em>`
     : `<span>MARKET TIME</span> no bars yet <em>${esc(S.feed ? S.feed.mode : "no data feed")}</em>`;
   $("c3Chips").innerHTML = S.bots.map(b => {
     const st = statusLine(b);
@@ -1248,9 +1299,57 @@ const crew = (() => {
   const demo = { on: false, timer: 0, thoughts: {} };
   const v = new THREE.Vector3();
   function pulse(bot, color) { pulses[bot] = { at: performance.now(), color }; }
+  // each bot's workstation in front of its tower: chair, desk, keyboard and a monitor glowing in
+  // the bot's colour (it flashes when the bot acts). The robot sits and types while it runs.
+  const RH = 7, SEAT_TOP = 1.9;
+  const deskMat = new THREE.MeshStandardMaterial({ color: 0x1a1216, roughness: .35, metalness: .6 });
+  const chairMat = new THREE.MeshStandardMaterial({ color: 0x0c0a0c, roughness: .55, metalness: .3 });
+  function station(tw) {
+    const g = new THREE.Group(); g.position.set(0, 0, 11.5); g.rotation.y = 1.05;   // 3/4 view from the plaza
+    const box = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
+    box(1.7, .25, 1.6, chairMat, 0, SEAT_TOP - .12, -.15);                      // seat
+    box(1.7, 2.3, .22, chairMat, 0, SEAT_TOP + 1.2, -1.05).rotation.x = -.12;    // backrest
+    box(.18, SEAT_TOP - .25, .18, deskMat, 0, (SEAT_TOP - .25) / 2, -.15);       // pole
+    box(1.4, .12, .14, deskMat, 0, .06, -.15); box(.14, .12, 1.4, deskMat, 0, .06, -.15);
+    box(4.6, .16, 1.8, deskMat, 0, 2.95, 1.85);                                  // desk top
+    for (const x of [-2.1, 2.1]) box(.14, 2.9, 1.6, deskMat, x, 1.45, 1.85);
+    const glow = new THREE.MeshBasicMaterial({ color: tw.color, toneMapped: false });
+    box(4.4, .06, .06, glow, 0, 2.98, 0.96);                                     // neon edge
+    box(1.9, .08, .55, chairMat, 0, 3.07, 1.3);                                  // keyboard
+    // two monitors angled in at the desk ends, a gap in the middle so the robot shows through
+    const screenMat = new THREE.MeshBasicMaterial({ color: tw.color, toneMapped: false, transparent: true, opacity: .55 });
+    const screen = { material: screenMat };
+    for (const sx of [-1, 1]) {
+      const mon = box(1.9, 1.2, .1, deskMat, sx * 1.45, 3.95, 2.25); mon.rotation.set(.06, -sx * .5, 0);
+      const sc = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.05), screenMat); sc.position.z = -.06; sc.rotation.y = Math.PI; mon.add(sc);
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(1.5, .06), glow); back.position.set(0, -.45, .06); mon.add(back);
+      box(.14, .75, .14, deskMat, sx * 1.5, 3.35, 2.35);
+    }
+    // a bed beside the desk for when the bot is done for the day
+    const bed = new THREE.Group(); bed.position.set(-4.6, 0, .4); g.add(bed);
+    const bbox = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; bed.add(o); return o; };
+    bbox(2.6, .5, 8.2, deskMat, 0, .55, 0);                                                        // frame
+    bbox(2.4, .4, 7.8, new THREE.MeshStandardMaterial({ color: 0xe8e4e6, roughness: .9 }), 0, 1.0, 0);   // mattress
+    const blMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(tw.color).multiplyScalar(.45), roughness: .8 });
+    const flat = bbox(2.6, .32, 4.4, blMat, 0, 1.12, 1.6);                      // blanket, bed made
+    const cover = new THREE.Group(); bed.add(cover); cover.visible = false;   // blanket over a sleeping robot
+    for (const [w, h, d, x, y] of [[2.7, .18, 4.8, 0, 2.3], [.14, 1.1, 4.8, -1.35, 1.75], [.14, 1.1, 4.8, 1.35, 1.75]]) {
+      const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), blMat); o.position.set(x, y, 1.9); cover.add(o);
+    }
+    bed.userData = { flat, cover };
+    bbox(1.8, .3, .9, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9 }), 0, 1.32, -3.3);   // pillow
+    bbox(2.6, 2.2, .25, deskMat, 0, 1.1, -4.1);                                                   // headboard
+    bbox(2.2, .06, .06, glow, 0, 2.1, -3.96);                                                     // neon trim
+    const light = new THREE.PointLight(tw.color, 6, 9, 1.6); light.position.set(0, 4.2, 1.6); g.add(light);
+    const key = new THREE.SpotLight(0xffffff, 60, 18, .7, .6, 1.2); key.position.set(3, 9, 6); key.target.position.set(0, 3, 0); g.add(key, key.target);
+    tw.group.add(g);
+    g.traverse(o => { if (o.isMesh) { o.userData.bot = tw.hit.userData.bot; } });
+    return { g, screen, light, bed };
+  }
   function robotOf(tw) {
     if (tw.robot || !robotReady()) return tw.robot;
-    const r = makeRobot(7, tw.color); r.position.set(0, .05, 11.5); tw.group.add(r); tw.robot = r;
+    tw.station = station(tw);
+    const r = makeRobot(RH, tw.color); tw.station.g.add(r); tw.robot = r; r.userData.sitK = 1;
     r.traverse(o => { if (o.isMesh) o.userData.bot = tw.hit.userData.bot; });
     return r;
   }
@@ -1279,24 +1378,35 @@ const crew = (() => {
       const b = S3.state?.bots.find(x => x.id === id);
       const fresh = th && newest.has(id) && (Date.now() - th.at < 20000);
       if (r) {
-        let mode = "idle";
+        const running = b && !["stopped", "paused", "error"].includes(b.status) && !b.killed;
+        // done for the day (market closed, or the bot is switched off): asleep in bed. The demo show wakes everyone.
+        const asleep = !demo.on && (!marketOpen() || !running) && !b?.position;
+        let mode = asleep ? "sleep" : running || demo.on ? "sittype" : "sit", speed = 1;
         if ((S3.celebrate[id] || 0) > now) mode = "cheer";
         else if ((anim.sadUntil[id] || 0) > now) mode = "sad";
         else if ((anim.pointUntil[id] || 0) > now) mode = "wave";
-        else if (b?.position) mode = "work";
-        else if (fresh && (th.kind === "signal" || th.kind === "skipped")) mode = "think";
-        animateRobot(r, t, mode);
+        else if (b?.position || (fresh && th.kind === "signal")) speed = 1.8;   // busy hands
+        animateRobot(r, t, mode, speed);
+        // sit in the chair, or stand up beside it to celebrate
+        const k = r.userData.sitK += ((isSitting(mode) ? 1 : 0) - r.userData.sitK) * .12;
+        const zk = r.userData.bedK = (r.userData.bedK ?? 0) + ((mode === "sleep" ? 1 : 0) - (r.userData.bedK ?? 0)) * .12;
+        r.position.set((1 - k) * 2.7 * (1 - zk) + zk * -4.6, k * (SEAT_TOP - SEAT * RH) + zk * (1.2 - LIE * RH), (1 - k) * .4 * (1 - zk) + zk * .9);
+        tw.station.bed.userData.cover.visible = zk > .9; tw.station.bed.userData.flat.visible = zk <= .9;
+        const st = tw.station, glowK = age < 4 ? 1 - age / 4 : 0;
+        st.screen.material.opacity = .45 + glowK * .5 + (mode === "sittype" ? Math.sin(t * 9) * .04 : 0);
+        st.light.intensity = 5 + glowK * 25;
+        if (glowK > 0) st.light.color.set(p.color ?? tw.color); else st.light.color.set(tw.color);
       }
       // the thought bubble over the robot's head
       let el = bubbles.get(id);
       if (!el) { el = document.createElement("div"); el.className = "c3-thought"; layer.appendChild(el); bubbles.set(id, el); }
-      if (!th || !r) { el.hidden = true; continue; }
-      v.set(0, 8.6, 11.5); tw.group.localToWorld(v); v.project(cityCam);
+      if (!r || (!th && r.userData.robot.cur !== "Sleep")) { el.hidden = true; continue; }
+      v.set(r.position.x, r.userData.robot.cur === "Sleep" ? 3.2 : 7.6, r.position.z); tw.station.g.localToWorld(v); v.project(cityCam);
       const vis = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && view === "city";
       el.hidden = !vis; if (!vis) continue;
       el.style.transform = `translate(${(v.x * .5 + .5) * rect.width}px, ${(-v.y * .5 + .5) * rect.height}px) translate(-50%, -100%)`;
       el.classList.toggle("fresh", !!fresh);
-      const html = fresh ? `<b>${esc(b?.config.name || id)}</b> ${KINDS[th.kind] || "💭"} ${esc(String(th.text || "").slice(0, 120))}` : `${KINDS[th.kind] || "💭"}`;
+      const html = r.userData.robot.cur === "Sleep" && !fresh ? "💤" : fresh ? `<b>${esc(b?.config.name || id)}</b> ${KINDS[th.kind] || "💭"} ${esc(String(th.text || "").slice(0, 120))}` : `${KINDS[th.kind] || "💭"}`;
       if (el._h !== html) { el.innerHTML = html; el._h = html; }
     }
     for (const [id, el] of bubbles) if (!seen.has(id)) { el.remove(); bubbles.delete(id); }
@@ -1407,6 +1517,14 @@ const City = {
   redraw() { kick(); },
   onSelect(cb) { S3.onSelect = cb; },
   open(id) { enterDesk(id); },
+  // fly the city camera to a bot's workstation in front of its tower
+  visit(id) {
+    const tw = towers.get(id); if (!tw?.station) return false;
+    const p = new THREE.Vector3(0, 3.5, 0); tw.station.g.localToWorld(p);
+    const eye = new THREE.Vector3(5, 6.2, 7.5); tw.station.g.localToWorld(eye);
+    cityCtl.target.copy(p); cityCam.position.copy(eye); cityCtl.update(); kick();
+    return true;
+  },
 };
 window.City = City;
 loadEvents();
