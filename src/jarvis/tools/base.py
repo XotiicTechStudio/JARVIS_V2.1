@@ -129,10 +129,11 @@ class ToolBox:
 
     def abilities(self) -> str:
         """The persona's "what you can do" section, written from the real tool list."""
-        lines = [f"- {t.name}: {t.description}" for t in self.tools.values()]
+        # names only: each tool's description already comes with it (repeating them here
+        # doubled the prompt and pushed it past a small model's context window)
         return (
-            "You have these tools (call them only when the user asks for that action; never "
-            "for small talk):\n" + "\n".join(lines) + "\n"
+            "You have these tools (each comes with its own description; call one only when the "
+            "user asks for that action, never for small talk): " + ", ".join(self.tools) + ".\n"
             "- Tools marked 'needs approval' wait for the user's click in the Approvals page: "
             "tell the user it is waiting for their approval. You can never approve anything.\n"
             "- Keyboard, mouse, screenshot, notes, any-app and Discord tools only work while the "

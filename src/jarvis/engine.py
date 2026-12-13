@@ -1598,6 +1598,7 @@ class Engine:
                              self.voice.speaker.synth, emit, on_left=self._forget_bot_call,
                              ask_text=self._bot_text, forget_all=self._forget_text_chats)
         self.bot.ask_friend = self._bot_friend
+        self.bot.see = self.s.describe  # pictures people post: his eyes look at them
         self.bot.on_ignored = self._save_ignored
         self.bot.stats, self.bot.set_mode = self.bot_stats, self.bot_set_mode
         self.bot.set_model = self.bot_set_model

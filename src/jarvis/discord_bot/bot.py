@@ -26,6 +26,7 @@ import numpy as np
 from jarvis.discord_bot import dave
 from jarvis.discord_bot.ear import CallEar
 from jarvis.discord_bot.guard import IGNORED, MUTED, OVERLOAD, RESTING, SPAM, CallGuard
+from jarvis.discord_bot.images import ASK_ABOUT, LOOK, pick_images, shrink, with_pictures
 from jarvis.discord_bot.live import (
     WEB_TOOLS,
     LiveCard,
@@ -50,6 +51,7 @@ Ask = Callable[[str, str, int, Callable[[dict[str, Any]], None] | None], AsyncIt
 Synth = Callable[[str], tuple[np.ndarray, int]]  # text -> (float audio, sample rate)
 # (channel id, where e.g. "Server / #general", author name, text, is the owner) -> the answer
 AskText = Callable[[int, str, str, str, bool], Awaitable[str]]
+See = Callable[[bytes, str], Awaitable[str]]  # (picture, question) -> what the eyes see
 IgnoreSaved = Callable[[dict[int, str]], Awaitable[None]]  # the ignore list changed: save it
 
 
@@ -77,6 +79,7 @@ class JarvisBot:
         self.token, self.owner_id = token, owner_id
         self.ask, self.synth, self.emit, self.on_left = ask, synth, emit, on_left
         self.ask_text, self.forget_all = ask_text, forget_all
+        self.see: See | None = None  # the vision model, for pictures people post
         self._typing_lock = asyncio.Lock()  # one text answer at a time (one local brain)
         self._cool = Cooldown()
         self.friend = FriendChat()
@@ -275,6 +278,10 @@ class JarvisBot:
             if not to_me:
                 return
             text = clean_prompt(msg.content or "", me.id)
+            pictures = pick_images(msg.attachments) or pick_images(
+                getattr(ref, "attachments", None))  # or the message they replied to
+            if not text and pictures:
+                text = ASK_ABOUT
             if not text:
                 await msg.reply("Yes? Ask me anything.", mention_author=False)
                 return
@@ -283,6 +290,8 @@ class JarvisBot:
                     await msg.add_reaction("⏳")  # hourglass: slow down
                 return
             async with msg.channel.typing():
+                if pictures:
+                    text = await self._look(pictures, text, _where(msg.channel))
                 answer = await self._answer_text(msg.channel.id, _where(msg.channel),
                                                  msg.author.display_name, text, msg.author.id)
             none = discord.AllowedMentions.none()
@@ -344,6 +353,24 @@ class JarvisBot:
         self.emit("discord.activity", {"kind": kind, "step": step, "who": who,
                                        "text": text[:600], "where": where,
                                        "ts": time.time()})
+
+    async def _look(self, pictures: list[Any], text: str, where: str) -> str:
+        """Their message with what his eyes saw in the pictures (nothing is saved)."""
+        if self.see is None:
+            return (f"{text}\n\n[They attached a picture, but you have no eyes here (no vision "
+                    "model is set up). Say so briefly and answer what you can.]")
+        self.act("text", "info", "JARVIS", f"looking at {len(pictures)} picture(s)", where)
+        seen = []
+        for a in pictures:
+            try:
+                small = await asyncio.to_thread(shrink, await a.read())
+                seen.append(await self.see(small, LOOK.format(q=text[:300])))
+            except (ValueError, discord.HTTPException) as e:
+                seen.append(f"(couldn't open this picture: {e})")
+            except Exception:  # the vision model failed: answer without it
+                log.exception("looking at a picture failed")
+                seen.append("(couldn't look at this picture)")
+        return with_pictures(text, seen)
 
     async def _answer_text(self, channel_id: int, where: str, name: str, text: str,
                            user_id: int) -> str:

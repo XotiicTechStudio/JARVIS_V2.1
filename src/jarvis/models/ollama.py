@@ -143,6 +143,12 @@ class OllamaClient:
             raise OllamaError(str(data.get("error") if isinstance(data, dict) else data))
         return data if isinstance(data, dict) else {}
 
+    async def capabilities(self, model: str) -> list[str]:
+        """What a model can do, as Ollama reports it ("completion", "tools", "thinking" ...);
+        empty when this Ollama doesn't say."""
+        caps = (await self._post("/api/show", {"model": model})).get("capabilities")
+        return [str(c) for c in caps] if isinstance(caps, list) else []
+
     async def version(self) -> str:
         return str((await self._get("/api/version")).get("version", ""))
 

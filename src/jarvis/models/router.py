@@ -81,6 +81,7 @@ class ModelRouter:
         self._health_interval = health_interval
         self._task: asyncio.Task[None] | None = None
         self.cloud: Cloud | None = None  # set by services: cloud brains (own API keys)
+        self._thinks: dict[str, bool] = {}  # model -> can it think first (Ollama's word)
 
     async def load(self) -> None:
         self.model = str(await self.prefs.get(PREF_MODEL, self.model))
@@ -148,6 +149,20 @@ class ModelRouter:
         finally:
             await self.audit.record(actor, "model.pull", outcome, {"model": name})
             await self.refresh()
+
+    async def can_think(self, model: str) -> bool:
+        """Whether this model can think before answering. A model that can't refuses the
+        switch (HTTP 400), so it isn't sent: one wasted request less on every message. Unknown
+        (an older Ollama, or it can't be asked): True, and the chat finds out itself."""
+        if is_cloud(model):
+            return True
+        if model not in self._thinks:
+            try:
+                caps = await self.client.capabilities(model)
+            except OllamaError:
+                return True
+            self._thinks[model] = "thinking" in caps if caps else True
+        return self._thinks[model]
 
     def installed(self, name: str) -> bool:
         if is_cloud(name):

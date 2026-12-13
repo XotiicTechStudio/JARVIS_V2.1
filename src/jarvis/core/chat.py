@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import logging
 import re
 import unicodedata
@@ -24,7 +25,7 @@ from jarvis.core.actors import USER, Actor
 from jarvis.core.approvals import NotAllowed
 from jarvis.core.clock import utcnow
 from jarvis.core.memory import MemoryService, parse_remember, prompt_block
-from jarvis.core.persona import NO_TOOLS, system_prompt
+from jarvis.core.persona import ABOUT_APP, NO_TOOLS, system_prompt
 from jarvis.db.database import Database
 from jarvis.db.models import Conversation, Message
 from jarvis.models.ollama import ChatChunk, OllamaError, ToolCall
@@ -571,6 +572,7 @@ class ChatService:
             {"role": "system", "content": system_prompt(
                 model or self.router.model, extra=extra, unfiltered=style["unfiltered"],
                 funny=style["funny"], persona=persona,
+                about_app=not query or bool(ABOUT_APP.search(query)),
                 abilities=self.tools.abilities() if self.tools and self.tools.tools else NO_TOOLS)}]
         msgs += [{"role": m.role, "content": m.content} for m in history]
         return msgs
@@ -669,9 +671,15 @@ class ChatService:
         # False must be sent, not left out: qwen3 and other thinking models otherwise
         # reason silently first (about 10x slower for a one-line answer)
         think: bool | None = wants_thinking(text, voice) and await self.thinking_on()
+        if not await self.router.can_think(model):
+            think = None  # it can't think first and refuses the switch: leave it out
         empty = 0  # rounds that came back with nothing at all
+        done: set[str] = set()  # tool calls already made for this message
+        repeats = 0
         try:
-            for _ in range(MAX_TOOL_ROUNDS + 1):
+            for rnd in range(MAX_TOOL_ROUNDS + 1):
+                if rnd == MAX_TOOL_ROUNDS or repeats >= 2:
+                    schemas = None  # out of rounds, or going round in circles: answer now
                 calls: list[ToolCall] = []
                 said: list[str] = []
                 raw: Any = None  # a cloud brain's own turn, sent back exactly as it came
@@ -722,7 +730,12 @@ class ChatService:
                     # what it works on (search words, web address…), for the live view
                     shown = {k: str(v)[:300] for k, v in (c.arguments or {}).items()}
                     yield ChatChunk(extra={"tool": c.name, "state": "running", "args": shown})
-                    if allowed is not None and c.name not in allowed:
+                    key = c.name + json.dumps(c.arguments or {}, sort_keys=True, default=str)
+                    if key in done:  # a small model searching the same thing over and over
+                        repeats += 1
+                        result = ("Already done: its result is above. Don't call it again; "
+                                  "answer the user now with what you have.")
+                    elif allowed is not None and c.name not in allowed:
                         result = "Not allowed: other people can't use that."
                     elif c.name == "power" and not asked_for_power(
                             text, str((c.arguments or {}).get("action", ""))):
@@ -731,6 +744,7 @@ class ChatService:
                                   "don't ask them about it.")
                     else:
                         result = await self.tools.call(c.name, c.arguments)
+                    done.add(key)
                     yield ChatChunk(extra={"tool": c.name, "state": "done", "result": result})
                     messages.append({"role": "tool", "content": result, "tool_name": c.name})
                 if think:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -63,6 +63,8 @@ class Services:
     # yours; same persona and app knowledge, no access to your memory
     discord_chat: ChatService | None = None
     discord_db: Database | None = None
+    # the eyes: (picture, question) -> what the vision model sees (screen tool, Discord pictures)
+    describe: Callable[[bytes, str], Awaitable[str]] | None = None
 
 
 Progress = Callable[[str, str, bool], None]
@@ -260,7 +262,7 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
          else f"Health checks: {problems} warning{'s' if problems > 1 else ''}", not problems)
     return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor,
                     notifications, prefs, models, chat, memory, people, toolbox, timers,
-                    projects, discord_chat, discord_db)
+                    projects, discord_chat, discord_db, describe)
 
 
 async def stop_services(services: Services) -> None:

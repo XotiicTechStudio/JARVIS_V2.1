@@ -693,3 +693,22 @@
 - Seen on the way, for "make JARVIS smarter": qwen2.5 7B sometimes gets facts wrong in its words
   even when the card is right (it called Venus bigger than Earth). JARVIS asks it to "think" on
   "show me"/"explain" questions, which qwen2.5 can't do; Ollama says 400 and JARVIS asks again.
+
+
+## 2026-12-13: smarter JARVIS + Discord pictures (branch v3/phase-1-hq)
+- Prompt fit: his instructions were ~7,900 of 8,192 tokens, so small models lost the rules. Now
+  tools are listed by name only (base.py `abilities()`), and the app manual (APP_FEATURES +
+  WHATS_NEW) is sent only when the message is about the app (`persona.ABOUT_APP`).
+- New rules in PERSONA: answer well-known facts directly, web_search once for changing facts,
+  use calculate for sums, reply in the user's language.
+- Tool loop guard (chat.py): a repeated identical call isn't re-run; after 2 repeats or the last
+  round, tools are off so he answers. (qwen2.5 searched AlphaGo 8 times and never answered.)
+- `think` is only sent to models whose Ollama capabilities include "thinking"
+  (`OllamaClient.capabilities`, `ModelRouter.can_think`): no more 400 + retry on qwen2.5.
+- Discord: @mention JARVIS with a picture (or reply to one) and the vision model (gemma4)
+  looks at it: `discord_bot/images.py` (max 3, 10 MB, shrunk to 1280 px, marked untrusted,
+  nothing saved, no naming people from faces). `Services.describe` is the shared eyes.
+- Benchmark (18 questions through his real chat, old prompt): qwen2.5:7b 16/18 (2.0 s median),
+  qwen3-abliterated:8b no-think 17/18 (2.9 s), with think 16/18 (7.9 s), gemma4:e4b 6-9/18
+  (prompt overflow + broken tool JSON). Rerun on the new code: scratchpad bench2.txt.
+- NOT done yet: image generation, "say jarvis" without @mention on Discord, main-brain choice.

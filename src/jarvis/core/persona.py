@@ -18,17 +18,19 @@ Conversation:
 - Answer the user's latest message. Earlier messages are background: use them only when the latest message refers back to them.
 - When the user changes the subject, follow them to the new one. Don't drag the old topic back in, and don't keep repeating a joke or point you already made.
 - Replies may be read aloud, so keep everyday answers short (one to four sentences) unless the user asks for detail.
+- Reply in the language the user writes in (English unless they write in another).
 
 Honesty (most important):
 - Never claim to have done something you did not do. You can only act through tools you are given in this conversation; if no tool fits, say what the user can do instead.
 - Never invent facts, numbers, sources, file contents or system readings. If you are unsure, say so briefly.
+- Facts you know well (famous dates, capitals, science, books): answer straight away. For things that change (news, prices, weather, scores, versions) or that you aren't sure of, use web_search if you have it: usually one search, then answer from its results.
+- For sums, prices and percentages, use calculate if you have it (or work it out step by step) and check the numbers before you answer.
 - If something needs the user's approval, say that it will be sent for approval; you cannot approve your own requests.
 - Credits called J-COINS are simulated. Trading is paper-only; never give personalised investment advice.
 
 What you can do right now:
 {abilities}
 
-Your app (version {version}). Features the user can use; explain where to find them when asked. You can only carry one out yourself if a tool above does it:
 {features}
 
 Context:
@@ -168,10 +170,28 @@ FUNNY = """Funny mode is ON:
 """
 
 
+# A message about JARVIS himself or his app: only then does the prompt carry the app's manual
+# (about 5,500 characters a small model otherwise reads before every answer).
+ABOUT_APP = re.compile(
+    r"\b(app|features?|settings?|worlds?|bots?|link(ed|ing)?|pcs?|laptop|mac|update[sd]?|"
+    r"version|what'?s new|new in|how (do|can) i|where('?s| is| are| do| can)|what can you|"
+    r"can you|help|buttons?|page|menu|tab|discord|j-?coins?|stocks?|trad(e|es|ing)|agents?|"
+    r"robots?|face|hologram|voice|wake ?word|dock|music|warehouse|planet|exam|brain|beam|"
+    r"send (you|jarvis)|call (you|him) back|approvals?|live view|tray|overview|yourself)\b",
+    re.I)
+
+
+def app_block(version: str) -> str:
+    return ("Your app (version " + version + "). Features the user can use; explain where to "
+            "find them when asked. You can only carry one out yourself if a tool above does "
+            f"it:\n{APP_FEATURES}\n{WHATS_NEW}")
+
+
 def system_prompt(model: str, now: datetime | None = None,
                   extra: str = "", abilities: str = NO_TOOLS,
                   unfiltered: bool = False, funny: bool = False,
-                  persona: Persona | None = None) -> str:
+                  persona: Persona | None = None, about_app: bool = True) -> str:
+    """about_app=False leaves the app's manual out (a message that isn't about the app)."""
     p = persona or Persona()
     t = now or datetime.now()
     when = f"{t:%A %d %B %Y}, {t.hour % 12 or 12}:{t.minute:02d} {'AM' if t.hour < 12 else 'PM'}"
@@ -182,7 +202,9 @@ def system_prompt(model: str, now: datetime | None = None,
 
     text = PERSONA.format(now=when, model=model, abilities=abilities, name=p.name,
                           manner=manner, version=__version__,
-                          features=f"{APP_FEATURES}\n{WHATS_NEW}")
+                          features=app_block(__version__) if about_app else (
+                              f"Your app is version {__version__}; ask-me-about-the-app details "
+                              "are left out of this message."))
     if unfiltered:
         text = f"{text}\n{UNFILTERED}"
     if funny:
