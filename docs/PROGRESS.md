@@ -639,3 +639,8 @@
 - Stock: a desk, chair, two monitors and a bed per bot; robots sit and type, stand to cheer, sleep when the market is closed (9:30 AM to 4 PM New York, weekdays) or the bot is off. The desk view uses the same robot in the original swivel chair and a bed in the corner (the camera glides to it).
 - Agent World: day/night follows Pacific time (12-hour clock on the button, manual switch lasts an hour); at night idle agents walk to their own bed and sleep. Stock times show in PT, 12-hour.
 - **Bedtime** (src/worlds/web/sleep.js, shared): Automatic / my times (Pacific) / never, plus wake or bed one robot or everyone for 2 hours; saved in the browser (localStorage), visual only (bots trade by their own rules either way). Buttons: Agent World "🌙 Bedtime" + Wake up/Go to bed on each agent; Stock World "🌙 Bedtime" panel.
+
+## 2026-12-12 (late): JARVIS V3, Phase 0 audit
+- The V3 pack (3D AI headquarters, 30 roles, content factory spec, diagrams, concept image) copied to `docs/v3-pack/`.
+- CI fix: ruff failed on `packaging/blender/rig_xtech.py` (long pose lines: per-file E501 ignore like theme.py/persona.py; unused loop variable removed). ruff clean.
+- `JARVIS_V3_MASTER_PLAN.md`: baseline, what works, what's broken and why (beds on the plaza in city3d.js `station()`, likely lag causes, old robot in factory.js, paper bots not resumed after a restart and no market data on weekends, no JARVIS -> Worlds client, 6 of 30 role templates), contradictions C1-C9, target architecture, HQ layout, phases 1-10, Track B (the ULTRON-style assistant features), acceptance gate. Waiting for the user's OK before Phase 1.

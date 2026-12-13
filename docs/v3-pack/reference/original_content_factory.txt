@@ -1,0 +1,330 @@
+# Build my content factory
+
+You are going to build a content factory on this computer: a 3D factory floor in the browser, with a belt of nine stations and a robot at each one, that follows every video from the first idea to the numbers after it posts, plus the small local apps behind it. Claude Code does the work at each station, and the robots show that work live. It is modeled on Ty Farrago's factory (codetavern.world/factory).
+
+Build it in the order below, one part at a time. The 3D floor comes first, with sample videos, so I can walk around my factory on day one; every part after that connects one more station to live work. After each part, start it, show me it working (a screenshot or the command output), and wait for my OK before the next part.
+
+Before you write any code, ask me these questions in one message and wait for my answers:
+1. My name, my Instagram handle and my time zone.
+2. Do I make short form, long form, or both?
+3. What do I record with (Tella, OBS, my phone, something else), and which folder on this computer do the files land in?
+4. Three to five rules for how I talk (words I never use, how I open a video), or a sample script of mine to learn from.
+5. Which posting times I want each day (default: 9:15, 11:15, 14:15, 17:15, 19:15, 22:15).
+
+Ground rules for the whole build:
+- Everything runs locally on 127.0.0.1. Node.js 20 or newer, plain HTML, CSS and JavaScript, three.js for the 3D floor, JSON files or SQLite through node:sqlite. Keep dependencies to a minimum and tell me before adding one.
+- Never post, message anyone, spend money or delete files without asking me in the chat first.
+- Secrets (tokens, keys) live in files under ~/.content-factory/ with permission 600, outside the project folder. Never in code, git, logs or the chat.
+- Tests and previews fake every call to Instagram. Live posting stays off until Part 10 is done and I say "go live".
+- Say what you checked and how. Never call a part done without proof.
+
+Project layout:
+content-factory/
+  CLAUDE.md               the house rules and the doorbell loop (Step 0 and Part 5)
+  voice.md                how I talk
+  factory/                the server, the 3D floor and the review room (Parts 1 to 4, 7 and 8, port 4330)
+  posting-desk/           the calendar, Instagram and results (Parts 9 to 11, port 4319)
+  videos/<date>-<slug>/   one folder per video (Part 6)
+  tools/                  watch.mjs and doorbell-check.sh (Part 5)
+
+---
+
+## Step 0: House rules (write CLAUDE.md first)
+
+Create CLAUDE.md at the root of this project with these rules in plain words, so every Claude Code session in this folder follows them:
+
+1. Nothing posts, sends a message, spends money or deletes a file without my yes in the chat for that exact action.
+2. Tokens and keys live in ~/.content-factory/ (folder 700, files 600). They never go into code, git, logs, screenshots or the chat. Code reads them from those files when it runs.
+3. Tests and previews never touch my live Instagram. Every test fakes the Instagram calls. Live posting stays off until I say "go live".
+4. Every screen that shows numbers says when they were last checked.
+5. Never call a part done without proof from this session: a screenshot, a command's output or a test result. Say which one.
+6. Captions, scripts and on-screen text follow my voice rules in voice.md. Write voice.md now from what I told you about how I talk.
+7. Work arrives through the doorbell (Part 5). When a request comes in: take it, say in one sentence what you are doing, do it, close it with a one-line note, and start the watcher again.
+8. Keep my computer usable: one heavy render at a time, no sound out loud during tests, no pop-up windows.
+
+---
+
+## Part 1: The 3D factory floor (build it first, with sample videos)
+
+Build the factory's local server and its 3D floor. The floor is what I will look at every day, so it gets the most care.
+
+The server: factory/ with Node.js 20 or newer, node:http and no framework, at http://127.0.0.1:4330. Plain HTML, CSS and JavaScript in factory/public. The floor lives at /#conveyor.
+
+What the floor draws: GET /api/conveyor returns
+{ at, sig, stations: [{ id, label }], items: [{ key, title, form ("short" | "long"), station, cover, label, next: { who ("you" | "claude" | null), what }, work: { step, editor, eta } | null }] }
+- Station ids in order: idea, skeleton, broll, recorded, version, approved, scheduled, published, results.
+- label is the series and number ("AI news 24"). next.what is the action ("Record", "Review v3"). work is set while Claude Code works on that video.
+- sig is a string that changes whenever anything changes.
+- For now it serves factory/data/sample-floor.json. Write 14 sample videos spread over both belts, two of them needing me and one with work in progress. Make their covers as title cards (a PNG with the title in large type on a colored background). Part 3 swaps the sample for live data.
+
+The hall (three.js at a pinned version, with OrbitControls):
+- A long dark hall: a charcoal floor with faint lane lines and arrows pointing down each belt, tall black columns, tall windows along the back wall with a night city outside (a dark sky with small warm lights), soft ambient light plus one warm key light, and gentle shadows. Keep it dark so the stations glow.
+- Two belts run the length of the hall: long form at the back, short form at the front. Each is a raised black conveyor with rollers, and its surface creeps slowly toward Results.
+- Nine stations per belt. Each station is a rectangle of floor in its own color (01 #F2A65A, 02 #F08A7E, 03 #EF6F9B, 04 #D46BD8, 05 #A77BF3, 06 #6E8CF7, 07 #4FB3E8, 08 #3CC7B5, 09 #5AD177) with its number and name painted large on the floor ("05 VERSIONS"), a waist-high railing with a yellow top rail and chain-link panels, and a sign hanging over the belt with the number, the name and the count ("03 B-roll added · 3 to record"). Draw signs and labels as HTML pinned to 3D points so the type stays sharp, and hide any label that would overlap another.
+- Props that say what each station does: 01 Fresh idea, a bookshelf of colored idea books. 02 Skeleton built, a whiteboard titled BEATS with colored bars. 03 B-roll added, shelves of footage thumbnails. 04 Recorded, a camera on a tripod, a ring light and an ON AIR sign. 05 Versions, an edit suite with monitors showing a timeline, and a hologram render scanner. 06 Approved, stacked shipping boxes. 07 Scheduled, a wall clock and a small calendar board. 08 Published, a bench with phones on stands. 09 Results, screens with line and bar charts.
+- Each video is an upright card on its station's stretch of belt, with its cover as a texture, its label and its title. A card that needs me gets a green capsule over it with the action ("Record"). When a card's station changes, it slides along the belt with an ease-in-out; a new card fades in.
+- Three screens on the back wall: "The floor right now" (a grid of counts per station for both belts), the clock with the date and what needs me next with its picture, and the latest moves this week, one line each. Draw them as canvas textures and redraw only when the data changes.
+- A posting calendar on the wall at the far end of the hall (Part 9 fills it in).
+- An HTML layer on top: the title "Conveyor" with a Factory | Board segmented control, a "Your move" capsule with a count that opens the list of what needs me, camera buttons (Your next step, Whole floor, Calendar), a Live dot with the time, a minimap of both belts in a corner, and a ? button that lists the controls.
+
+Moving around: drag turns, scroll zooms toward the pointer, Space plus drag (or right-drag) slides the floor with the spot under the pointer staying put, W A S D walk, Q and E turn, 1 to 9 fly to a station, 0 shows the whole floor, double-click flies to a spot, and the minimap jumps wherever it is clicked. On a phone, one finger turns and two fingers slide and zoom. Every camera flight eases in and out over about 1.1 seconds and stops the instant I grab. Past the edges of the hall the floor resists softly and springs back. Clicking a card flies to it and opens a sheet with its details.
+
+The look of the HTML layer: Apple-like and dark. Apple's system font in sentence case, one charcoal surface (#1C1C1E) told apart by tone, capsule buttons with one white primary, iOS segmented controls, 16px continuous corners, color only where it means something, and motion between 200 and 350ms with cubic-bezier(.22,1,.36,1).
+
+Performance: 60 frames a second on a laptop at the Whole floor view. Merge static geometry, share materials, instance repeated props, cap the pixel ratio at 2, lower it while the tab is in the background, and stop drawing while the tab is hidden. Sound starts muted.
+
+Refresh: read /api/conveyor every 4 seconds and change only what changed (compare sig).
+
+Done when: the floor loads in under 3 seconds, all 14 sample cards stand at their stations on the right belts, the signs show the right counts, every camera button and key works, and the frame rate holds at 60 on the Whole floor view. Measure the frame rate and tell me the number.
+
+---
+
+## Part 2: The robots
+
+Put one robot at every station on both belts. Each acts out what is happening at its station, read from /api/conveyor. Nothing moves just for show.
+
+The robot: a white humanoid about 1.7 meters tall, built from basic shapes. A rounded helmet head with a black glossy visor and a small glowing eye line, a white torso with two black bands, jointed arms with black hands, jointed legs. Give every joint its own pivot so poses can blend. A charging pad on the floor beside its bench.
+
+Its state comes from the data for its station (first match wins):
+1. Working: a video at this station has work set (Claude has taken a request on it). The robot walks to its bench and works. Pick the motion from work.step: "render", "export" or "upload" means typing at the machine; "check", "gate", "proof" or "practice" means inspecting (leaning in, head tilting); "note", "fix" or "revise" means hammering. Over its head: crackling electricity (a few flickering light-blue line segments) and a floating label with the step, the editor's name and "done about 9:40" from work.eta.
+2. Needs you: a video here has next.who = "you". It walks to the front rail, faces the camera, and waves every few seconds.
+3. Recording: I am recording or a take is uploading for a video here. It stands at attention and its label turns red.
+4. Resting: the station is empty or waiting on something else. It walks to its charger and idles with a slow breathing motion.
+Blend between poses over 400ms, walk along a short path at a calm pace, and never pop from one spot to another.
+
+Helpers: when more videos at a station have work than there are robots, a helper robot walks in from the side for each extra edit and walks back out when its edit is done.
+
+Talking to a robot: clicking a robot flies the camera to it and opens its station panel at the side. The panel lists the station's videos and has a message box at the bottom ("Tell it what to do here"). Sending a message saves a "robot" request in factory/data/requests.json with key "robot:<form>:<station>", the station's videos as context and my words. The doorbell in Part 5 carries these requests to Claude. While that request is open, the robot works at its bench with "Working on your message" over it, and Claude's progress lines and closing note appear in the panel as replies.
+
+Done when: with the sample data, robots at stations that need me wave, the sample video with work makes its robot work with the right motion and label, an empty station's robot rests at its charger, and clicking a robot opens its panel and saves the message I type. Then edit sample-floor.json by hand and watch every robot change state within 4 seconds without reloading the page.
+
+---
+
+## Part 3: The belt goes live
+
+Replace the sample data behind GET /api/conveyor with live data, keeping the same shape, so the floor from Parts 1 and 2 shows my own videos.
+
+Work out each video's station from proof every time. Never store a station by hand:
+- Fresh idea (idea): an idea saved from the idea box (factory/data/ideas.json), or a folder in videos/ that only holds an idea.
+- Skeleton built (skeleton): videos/<folder>/video.json has built.skeleton (a time), or script.md exists.
+- B-roll added (broll): video.json has built.broll.
+- Ready to record: B-roll added plus practice.ok = true. It stays in station 3 with next = { who: "you", what: "Record" }.
+- Recorded (recorded): a take in videos/<folder>/src/ (skip any file whose name contains practice, stand-in or proxy), or any version in the review room.
+- Versions (version): the review room (Part 4) has a version that is not approved. next = { who: "you", what: "Review vN" } while it has no open revise request.
+- Approved (approved): approved in the review room.
+- Scheduled and Published: read from the posting desk (Part 9) at GET http://127.0.0.1:4319/api/posts, read only. Treat the desk being off as "no change", never as an empty list.
+- Results: published, with Instagram numbers saved (Part 11).
+
+Requests: add GET /api/conveyor/requests?state=queued and POST /api/conveyor/requests { kind, key, text } so the doorbell (Part 5) carries "build", "finish", "identify" and "robot" requests, each with take, say and done steps. While a request is taken, set work on its video so its robot works.
+
+The idea box: across the top of the page, one wide text field ("Say or type a video idea"), a Short / Long segmented control and a white "Add idea" button. Adding an idea saves it, puts a card on Fresh idea and files a "build" request so Claude starts building it ahead (Part 6).
+
+Your move: the "Your move" capsule opens a list of only the cards that need me, in order (Record, Review vN), each with its cover, title and one line saying why.
+
+The Board: the Factory | Board control switches to a flat view of the same data: the idea box, Your move as a row of cards, then each belt as nine columns with a count per station. Cards show the cover, the label, the title and one colored status line.
+
+Freshness: a Live dot with the time in the corner. It turns amber and names the feed that is behind whenever any source is more than 2 minutes stale.
+
+Done when: adding an idea shows a card on Fresh idea within a second along with a queued build request, and creating script.md in that video's folder moves its card to Skeleton built on the next refresh, on both the floor and the Board, without reloading the page.
+
+---
+
+## Part 4: The review room (behind the Versions station)
+
+Add a review room to the factory's server (port 4330). Use ffmpeg and ffprobe for poster frames and durations.
+
+Data (factory/data/videos.json):
+- video: { id (slug of the title), title, form ("short" | "long"), state ("review" | "approved"), createdAt, versions: [version] }
+- version: { v (1, 2, 3...), file (absolute path to the mp4), duration, poster, addedAt, changes: [{ noteId, text }] }
+- note: { id, videoId, v, at (seconds, one decimal), end (optional, for a range), text, state ("open" | "fixed" | "not-yet"), createdAt }
+- revise request: { id, videoId, v, state ("queued" | "taken" | "done"), by, takenAt, doneAt, summary }
+
+Endpoints:
+- GET /api/videos and GET /api/videos/:id
+- POST /api/videos { title, form, file } adds a video, or a new version when that video exists
+- GET /media/:videoId/:v streams the mp4 with HTTP Range support, so seeking works
+- POST /api/notes { videoId, v, at, end?, text } and PATCH /api/notes/:id { state }
+- POST /api/revise { videoId, v } queues a revise request (the Revise now button)
+- GET /api/revise?state=queued
+- POST /api/revise/:id/take { by } and POST /api/revise/:id/done { summary, changes: [{ noteId, text }] }
+- POST /api/videos/:id/approve { v }
+
+Screens:
+1. Home (/#home): one list of every video in progress, newest work first. Each row shows the poster, the title, one colored line that says where it stands ("Waiting for your notes", "Claude is making v3", "Approved") and a Watch button.
+2. Video page (/#<id>/v<n>): the player on the left and a panel on the right with three tabs: Since last version, Notes, Versions.
+   - Under the player, a timeline with each note as a numbered dot at its second. Clicking a dot jumps there.
+   - A composer docked at the bottom of the panel: "Leave a note at 0:08.0". Its time follows the playhead. Enter sends. A Range option sets a start and an end.
+   - A version menu in the title bar ("v7 of 8"). Keyboard: space plays and pauses, left and right move one second, N jumps to the note box.
+   - A white "Revise now" button whenever open notes exist, and a green "Approve vN" button at the top right.
+   - After a revise, each note shows what changed, a "Watch the fix" button that jumps to that second in the new version, and Fixed / Not yet buttons.
+3. Clicking a Versions card on the floor or the Board opens its video page.
+
+Design language: the same as the floor's HTML layer. Dark, one charcoal surface told apart by tone (#1C1C1E, #2C2C2E, #3A3A3C), Apple's system font in sentence case, capsule buttons with exactly one white primary per screen, green (#30D158) only for go and approve, 16px continuous corners on panels and 10px on rows, iOS segmented controls for tabs, motion between 200 and 350ms with nothing linear. Nothing highlights when I click and drag (user-select: none) except text fields.
+
+Done when: I can add a video file, watch it, seek, leave three notes at different seconds, press Revise now and see a queued request at GET /api/revise?state=queued, add v2 through the API with a change for each note, see the before and after under each note, and approve it. The card on the floor follows each step.
+
+---
+
+## Part 5: The doorbell
+
+Write tools/watch.mjs, a watcher that wakes a Claude Code session when the factory has work.
+
+How it behaves:
+- Every 2 seconds it reads GET http://127.0.0.1:4330/api/revise?state=queued and GET /api/conveyor/requests?state=queued.
+- Once the newest queued item is at least 5 seconds old (so several quick notes arrive together), it prints one JSON object and exits with code 0:
+  { "kind": "revise" | "build" | "finish" | "identify" | "robot", "requests": [...], "how": "one line telling the agent what to do next" }
+- Flags for the agent: --list, --take <id> --by "<name>" --step "<what you are doing>", --say <id> "<a progress line for the page>", --done <id> --note "<what changed>".
+- --take and --say set work { step, editor, eta } on the video, so its robot on the floor works and shows the step (Part 2). --done clears it.
+- If the server is down it keeps waiting and prints nothing. It never exits 0 without work.
+
+Write this loop into CLAUDE.md so every session in this folder knows it:
+1. Run `node tools/watch.mjs` as a background command.
+2. When it exits, read its JSON, run --take on each request, and tell me in one plain sentence what you are doing.
+3. Do the work. For a revise: read every open note on that version, make the edit, render, add the new version with POST /api/videos, and send one change line per note. Keep --say current as the step changes (rendering, checking, uploading).
+4. Run --done with a one-line note, then start the watcher again in the background.
+5. A request is permission for reversible work on that video only. Posting, messaging anyone, paid credits and deleting files still need my yes in the chat.
+
+Also write tools/doorbell-check.sh. It prints "OK" when a watcher process is alive, "RESTART" when none is, and a "WAITING n" line when queued requests exist. I will run it every 10 minutes (cron, launchd, or a scheduled run in the Claude app) and wake the session when it says RESTART.
+
+Done when: pressing Revise now makes the background watcher exit within 7 seconds with the request in its output, --take turns the page to "Claude is on it" and sets the Versions robot working on the floor, and --done turns both back.
+
+---
+
+## Part 6: Build every video ahead
+
+When the doorbell brings a "build" request, build the whole video before I record it, so my take slots in. Keep --say current, so the robot at each station works as you go.
+
+For each idea:
+1. Make videos/<YYYY-MM-DD>-<slug>/ with video.json: { title, form, script, built: {}, practice: {}, stage }.
+2. Write script.md in my voice (voice.md). Short form: the hook in the first line, one idea, about 45 to 75 seconds spoken. Read it back and cut every word that carries nothing.
+3. Write beats.md: a table with one row per spoken line: the line, what is on screen while I say it (a picture, a clip, on-screen text, or just me), and the sound under it. Set built.skeleton to the current time.
+4. Gather what each row needs into assets/: official logos and product pictures from the maker's own site or press kit, screen recordings you can make yourself, and the on-screen text. Write the source of every file in assets/SOURCES.md. Set built.broll when every row has its picture.
+5. Pick music from a library I own or one that allows this use, and note which.
+6. Do a practice run: make a stand-in voice reading the script (any local text to speech is fine), cut it against beats.md with ffmpeg, and check the timing and the levels (voice around -16 LUFS, music 10 to 13 dB under the voice). Put "practice" in the name of every practice file. Set practice.ok = true and stage = "ready-to-record" when it passes.
+7. Write finish.sh in the folder. Given my take, it makes v1 with one command (Part 7).
+8. Make a cover picture for the card (a frame or a designed title card), so the belt never shows a blank card.
+
+Close the request with a note like "Built ahead: script, 14 beats, B-roll for every line, practice run passed."
+
+Done when: one idea walks from Fresh idea to Ready to record on the floor with no help from me, and practice.mp4 plays with the B-roll in the right places.
+
+---
+
+## Part 7: Record and cut version 1
+
+Add a Record button to every card that is Ready to record, on the floor's card sheet and on the Board.
+
+1. Pressing Record saves { videoKey, pressedAt } to factory/data/record-presses.json and opens my recorder (ask me which one I use: for Tella, open https://www.tella.tv; for anything else, open the app or folder I name). Set the Recorded robot to its Recording state.
+2. Watch for the take: check my recordings folder (ask me where it is) every 15 seconds. The first new video file that has finished writing (its size steady for 10 seconds) within 45 minutes of a press belongs to that video. Copy it into videos/<folder>/src/. Never edit or move the original.
+3. A take that arrives with no press files an "identify" request on the doorbell, so Claude can match it to a video by its words, or ask me.
+4. When a take lands, file a "finish" request. On that request Claude runs finish.sh: transcribe with Whisper (word timings), cut long pauses and retakes without ever cutting a word, place the B-roll from beats.md on its lines, add captions and music, check loudness (-16 LUFS, true peak under -1.5 dBTP), export 1080x1920 H.264 with AAC sound, and add it to the review room as v1.
+
+Done when: dropping a test file into the recordings folder after pressing Record moves the card to Recorded, and v1 appears in the review room.
+
+---
+
+## Part 8: Approve and write the caption
+
+When I approve a version in the review room:
+
+1. Transcribe the approved cut with Whisper.
+2. Ask Claude Code in headless mode to write the caption:
+   claude -p --output-format json "<brief>"
+   The brief holds the title, the transcript (say that names may be misheard), voice.md, my caption rules, my last five captions so the opening line changes each time, and the call to action I use. Ask for the caption only.
+3. Check the draft in code: no em dashes or en dashes, none of my banned words, no number that is missing from the video, and under 2,200 characters. If it fails, send it back once with the problems listed.
+4. Save "<Title> - vN - caption.txt" beside the video, then send the video and caption to the posting desk: POST http://127.0.0.1:4319/api/ready { title, file, caption, videoKey }.
+5. A caption I type myself on the posting desk always wins over the written one.
+
+Done when: approving a test video produces caption.txt within a minute, and the video shows up in the posting desk's To be posted tray with that caption.
+
+---
+
+## Part 9: The posting desk
+
+Build a second local app, the posting desk, at http://127.0.0.1:4319 (Node.js 20 or newer, SQLite through node:sqlite, the same design language as the factory).
+
+Tables:
+- posts: id, videoKey, title, file, caption, state ("ready" | "booked" | "publishing" | "posted" | "failed" | "missed"), at (ISO time, empty until booked), igContainerId, igMediaId, permalink, error, createdAt, updatedAt
+- events: id, postId, at, kind, detail (every state change and every Instagram response, for my records)
+
+Endpoints:
+- POST /api/ready (from the factory)
+- GET /api/posts?from=&to=
+- POST /api/posts/:id/schedule { at } and POST /api/posts/:id/unschedule
+- PATCH /api/posts/:id { caption }
+- Every write needs the header X-Desk: 1 and an Origin of http://127.0.0.1:4319, so no other web page can book a post.
+
+Booking rules (refuse with one plain sentence that says why):
+- at least 2 minutes in the future and at most 15 days ahead
+- at least 1 hour from any other booked post
+- a caption is required, at most 2,200 characters
+
+The screen:
+- A "To be posted" tray at the top: cover, title, Watch.
+- Below it, two weeks of day columns. Each day shows my posting windows as slots (default 9:15, 11:15, 14:15, 17:15, 19:15, 22:15 in my time zone). A booked slot shows the cover, the time and a countdown ("in 11h 53m").
+- Drag a video onto a slot to book it, or tap the video and then tap a slot. Drag a booked post to move it; an x unbooks it.
+- A Week view that shows only what is booked and posted, one card per post.
+
+The wall calendar on the floor: on the factory's far wall, draw a big whiteboard titled "Posting calendar" with today and the next six days across the top, my posting times down the side, and each booked or posted video in its slot as a small card with its cover, time and title. A wall clock hangs above it. Read it from GET /api/posts, redraw it as a canvas texture only when the posts change, and fly to it with the Calendar camera button.
+
+The scheduler: every 30 seconds, pick up booked posts whose time has come, set them to publishing, and hand them to the publisher (Part 10), one at a time. If the desk was off when a post was due, mark it "missed" and ask me for a new time instead of posting late.
+
+The live switch: a setting that starts OFF. While it is off, the publisher fakes every Instagram call and marks the post "posted (test)". Turning it on needs me to type "go live" in this chat, and you ask before you flip it.
+
+Done when: I can book, move and unbook a post by dragging, the rules refuse a bad time with a clear sentence, the wall calendar on the floor shows the booking within 4 seconds, and a post booked 3 minutes out turns into "posted (test)" on its own with the switch off.
+
+---
+
+## Part 10: Connect Instagram (the Instagram API with Instagram Login)
+
+I make the Meta developer app and generate the token myself. Then:
+
+1. Ask me to save the token myself in ~/.content-factory/instagram.json as { "accessToken": "..." } and to tell you when it is there. Never ask me to paste it into the chat. Set the folder to permission 700 and the file to 600.
+2. Read the account: GET https://graph.instagram.com/v23.0/me?fields=user_id,username&access_token=<token>. Save userId into the same file, plus expiresAt (60 days from now unless a response says otherwise).
+3. Refresh the token: once a day, if the token is more than 24 hours old and expires in under 20 days, call GET https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=<token> and save the new token and expiry. Show the expiry date on the desk's settings screen and warn me 7 days before it.
+
+Video hosting: Instagram downloads the video from a public link. Upload the file to a private storage bucket I own (Supabase Storage, Cloudflare R2 or Amazon S3; ask me which, and keep those keys in ~/.content-factory/ as well), make a signed link that lasts 1 hour, and delete the file once the post is published or has failed.
+
+Publishing a Reel (every call to https://graph.instagram.com/v23.0 with the token as access_token):
+1. GET /<userId>/content_publishing_limit. Stop with a clear message if the account is at its limit.
+2. POST /<userId>/media with media_type=REELS, video_url=<signed link>, caption=<caption>, share_to_feed=true, and thumb_offset=<cover time in milliseconds> when I picked a cover frame. The id in the response is the container id; save it on the post.
+3. Check GET /<containerId>?fields=status_code,status about every 30 seconds. FINISHED means ready. ERROR or EXPIRED means stop and save Instagram's status text on the post. Give up after 15 minutes.
+4. POST /<userId>/media_publish with creation_id=<containerId>. Save the media id it returns.
+5. GET /<mediaId>?fields=permalink,timestamp, save the permalink, and mark the post posted. The card moves to Published on the floor.
+6. Retry a failed call at most twice, waiting longer each time, and respect a Retry-After header. Never make a second container for the same post while the first could still publish.
+
+While a post publishes, set work on its video (step "upload", then "publish") so the Published robot works.
+
+Optional, trial reels (shown to non-followers first): the same container call with share_to_feed=false and trial_params={"graduation_strategy":"MANUAL"}, or "SS_PERFORMANCE" to let Instagram share it with followers when it does well.
+
+Tests: fake graph.instagram.com and cover a clean publish, an ERROR status, an expired token and the daily limit. Tests never call the live API.
+
+Done when: the tests pass, the desk shows my username and the token's expiry date, and a "posted (test)" run logs every step. Then stop and ask me before the first live post.
+
+---
+
+## Part 11: Results
+
+Every hour, for each post published in the last 30 days:
+GET https://graph.instagram.com/v23.0/<mediaId>/insights?metric=views,reach,likes,comments,saved,shares,total_interactions,ig_reels_avg_watch_time,ig_reels_video_view_total_time
+Instagram refuses the whole request when it cannot report one metric. If that happens, retry with that metric left out. This needs the instagram_business_manage_insights permission on the token.
+
+Also every hour: GET /<userId>/media?fields=id,caption,media_type,media_product_type,permalink,timestamp,thumbnail_url&limit=50, so posts I made by hand from my phone show up too. Match each one to a video by media id first, then by caption and time.
+
+Save every reading with its time in a results table on the posting desk, and expose GET /api/results?videoKey=. On the floor, cards at the Results station show views and average watch time, and the Results screens draw the week's views as a line chart. The card's sheet shows every number and a small line chart of views over the first 7 days. Every number shows when it was last checked.
+
+Done when: with faked responses in tests, a posted video gets numbers on its card, and a post made by hand appears on the floor as Published.
+
+---
+
+## Last: Check the whole factory
+
+Run it end to end with test data, with the 3D floor open the whole time, and show me proof of each step:
+1. Add an idea. Its card appears on Fresh idea and walks to Ready to record by itself, while the robot at each station works.
+2. Press Record and drop a test take into my recordings folder. The card moves to Recorded and v1 appears in the review room.
+3. Leave two notes and press Revise now. The Versions robot works, and v2 appears with a change under each note.
+4. Approve v2. A caption appears and the video lands in the posting desk.
+5. Book it 3 minutes out. It shows on the wall calendar, and with live posting off it turns into "posted (test)" on time and moves to Published.
+6. Faked results land on its card at the Results station.
+
+Then write a one-page README: how to start both apps, how to open the 3D floor, where my data lives, how to go live, and how to turn live posting off again.
