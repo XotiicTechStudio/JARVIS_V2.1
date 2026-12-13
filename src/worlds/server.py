@@ -18,6 +18,7 @@ import hmac
 import io
 import json
 import os
+import re
 import secrets
 import sys
 import time
@@ -30,7 +31,7 @@ from aiohttp import web
 
 from worlds import bots as botcfg
 from worlds.agents.factory import Factory, row_info
-from worlds.agents.models import TEMPLATES
+from worlds.agents.models import TEMPLATES, ConfigError
 from worlds.agents.store import AgentStore
 from worlds.agents.world import AgentWorld
 from worlds.botlab import TEAM, BotLab, prove
@@ -775,6 +776,30 @@ class WorldsServer:
         self.agents.delete_agent(request.match_info["agent"])
         return web.json_response({"ok": True})
 
+    async def agent_mind(self, request: web.Request) -> web.Response:
+        return web.json_response(self.agents.mind_of(request.match_info["agent"]))
+
+    async def agent_feed(self, request: web.Request) -> web.Response:
+        q = request.query
+        a = q.get("after", "")
+        agent = q.get("agent", "")
+        kinds = q.get("kinds", "")
+        bad_agent = agent and not re.match(r"^[a-z0-9]{4,32}$", agent)
+        if bad_agent or not re.match(r"^[a-z,]{0,60}$", kinds):
+            raise ConfigError("bad filter")
+        return web.json_response(self.agents.feed(int(a) if a.isdigit() else 0, agent, kinds))
+
+    async def agent_chat(self, request: web.Request) -> web.Response:
+        b = await self._body(request)
+        convo = self.agents.chatter.start(b.get("a"), b.get("b"), b.get("topic", ""),
+                                          b.get("lines", 6))
+        return web.json_response({"convo": convo})
+
+    async def agent_chatter(self, request: web.Request) -> web.Response:
+        if request.method == "POST":
+            return web.json_response(self.agents.chatter.set_settings(await self._body(request)))
+        return web.json_response(self.agents.chatter.settings())
+
     async def agent_files(self, request: web.Request) -> web.Response:
         return web.json_response(self.agents.files(request.match_info["agent"]))
 
@@ -934,6 +959,11 @@ class WorldsServer:
         app.router.add_put("/api/agents/{agent}", self.agent_update)
         app.router.add_delete("/api/agents/{agent}", self.agent_delete)
         g("/api/agents/{agent}/files", self.agent_files)
+        g("/api/agents/{agent}/mind", self.agent_mind)
+        g("/api/agents/feed", self.agent_feed)
+        p("/api/agents/chat", self.agent_chat)
+        g("/api/agents/chatter", self.agent_chatter)
+        p("/api/agents/chatter", self.agent_chatter)
         g("/api/runs", self.run_list)
         p("/api/runs", self.run_start)
         g("/api/runs/{run}", self.run_get)
@@ -956,6 +986,7 @@ class WorldsServer:
         if self.port == 0:
             sock = site._server.sockets[0]  # type: ignore[union-attr]
             self.port = sock.getsockname()[1]
+        self.agents.chatter.run_forever()   # small talk between idle agents (a setting)
 
     async def stop(self) -> None:
         await self.agents.shutdown()

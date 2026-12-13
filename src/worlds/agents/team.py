@@ -164,7 +164,8 @@ class Team:
                 result.tokens += r.tokens
                 t.result, t.error = r.answer, r.error
                 busy.discard(t.agent)
-                self._task(t, "done" if r.ok else "failed", error=r.error)
+                self._task(t, "done" if r.ok else "failed", error=r.error,
+                           result=(t.result or "")[:600])
 
             await asyncio.gather(*(one(t) for t in picked))
 

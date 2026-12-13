@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from worlds.agents.llm import Model, OllamaModel, local_models
+from worlds.agents.mind import Chatter, MindStore, remember_event
 from worlds.agents.models import TEMPLATES, ConfigError, validate_agent
 from worlds.agents.store import AgentStore
 from worlds.agents.team import Team
@@ -38,6 +39,9 @@ class AgentWorld:
         # called when a run ends: (run id, state, ok, report, review); may return an awaitable
         self._hooks: set[asyncio.Future[Any]] = set()
         self.on_finish: list[Callable[[str, str, bool, str, str], Any]] = []
+        self.run_info: dict[str, tuple[list[str], str]] = {}   # run id -> (team, goal)
+        self.mind = MindStore(store.db)
+        self.chatter = Chatter(self, self.mind)
 
     # --- agents -----------------------------------------------------------------------------
     def agents(self) -> list[dict[str, Any]]:
@@ -71,6 +75,38 @@ class AgentWorld:
             raise ConfigError("that agent is working: stop its run first")
         self.store.delete_agent(agent_id)
         self.status.pop(agent_id, None)
+        self.mind.forget(agent_id)
+
+    # --- minds: memory, thinking, saying, doing ---------------------------------------------
+    def mind_of(self, agent_id: str) -> dict[str, Any]:
+        """One agent's mind, all from real records: what it's doing now, its latest thoughts,
+        what it said and heard, and its memory."""
+        a = self.store.agent(agent_id)
+        live = {**self.status.get(a.id, {"status": "idle"}), "run": self.busy.get(a.id, "")}
+        doing = ""
+        if live["run"]:
+            goal = self.run_info.get(live["run"], ([], ""))[1]
+            doing = f"{live['status']} on the job: {goal}" if goal else live["status"]
+        elif a.id in self.chatter.talking:
+            doing = "talking with another agent"
+        mem = self.mind.recent(a.id, limit=80)
+        names = {x.id: x.name for x in self.store.agents()}
+        for m in mem:
+            m["otherName"] = names.get(m["other"], "")
+        return {"agent": a.to_dict(), "live": live, "doing": doing or "free time",
+                "thinking": [m for m in mem if m["kind"] == "thought"][:12],
+                "saying": [m for m in mem if m["kind"] in ("said", "heard")][:20],
+                "memory": mem}
+
+    def feed(self, after: int = 0, agent: str | None = None,
+             kinds: str = "") -> list[dict[str, Any]]:
+        """Everyone's thoughts, words and work, newest first (from the memory log)."""
+        ks = tuple(k for k in kinds.split(",") if k) or ("job", "thought", "task", "said", "note")
+        out = self.mind.recent(agent or None, ks, 200, after)
+        names = {x.id: x.name for x in self.store.agents()}
+        for m in out:
+            m["name"], m["otherName"] = names.get(m["agent"], "?"), names.get(m["other"], "")
+        return out
 
     def files(self, agent_id: str) -> list[str]:
         self.store.agent(agent_id)
@@ -119,6 +155,7 @@ class AgentWorld:
         team = Team(agents, lambda a: self.model_factory(names[a.id]), self.root,
                     self._emitter(run_id))
         self.store.new_run(run_id, goal.strip(), agent_ids)
+        self.run_info[run_id] = (agent_ids, goal.strip())
         for a in agent_ids:
             self.busy[a] = run_id
         self.teams[run_id] = team
@@ -177,6 +214,11 @@ class AgentWorld:
                 team = self.teams.get(run_id)
                 if team is not None and team.result is not None:
                     self.store.save_tasks(run_id, team.result.tasks)
+            team_ids, goal = self.run_info.get(run_id, ([], ""))
+            try:
+                remember_event(self.mind, run_id, kind, data, team_ids, goal)
+            except Exception:  # memory never breaks a run
+                log.exception("couldn't save a memory")
             self._publish(run_id, kind, data)
         return emit
 
@@ -198,6 +240,7 @@ class AgentWorld:
         self.subscribers.discard(q)
 
     async def shutdown(self) -> None:
+        await self.chatter.shutdown()
         tasks = list(self.tasks.values())
         for t in tasks:
             t.cancel()
