@@ -861,6 +861,7 @@ function feedRow(e) {
   if (e.kind === "agent.status") what = `${esc(e.status)}${e.error ? ": " + esc(e.error) : ""}`;
   else if (e.kind === "agent.tool") what = `${e.thought ? `<i>“${esc(e.thought)}”</i> → ` : ""}used <b>${esc(e.tool)}</b>${e.ok ? "" : " (failed)"}`;
   else if (e.kind === "task.state") what = `task “${esc(e.title || e.task)}” is ${esc(e.state)}`;
+  else if (e.kind === "task.retry") what = `task “${esc(e.title || e.task)}” failed (try ${esc(e.attempt)}): ${esc(e.error || "no answer")}. Trying again${e.attempt >= 2 ? " with another worker" : ""}.`;
   else if (e.kind === "team.started") what = `job started: ${esc(e.goal)}`;
   else if (e.kind === "run.finished") what = `job finished: ${esc(e.state)}${e.ok ? " (passed review)" : ""}`;
   else what = esc(e.kind);
@@ -940,6 +941,7 @@ function live() {
     }
     if (e.kind === "agent.status") { const a = AG.find(x => x.id === e.agent); if (a) { a.live = { ...a.live, status: e.status, tool: e.tool }; const b = robots.get(a.id); if (b) { const busy = BUSY.has(e.status); if (busy !== b.busy) b.hasTarget = false; b.busy = busy; } } }
     if (e.kind === "agent.tool") { const a = AG.find(x => x.id === e.agent); if (a) a.live = { ...a.live, tool: e.tool }; }
+    if (e.kind === "task.retry") { const b = robots.get(e.agent); if (b) b.say = { text: `That didn't work (try ${e.attempt}). Trying again…`, until: performance.now() + 7000 }; }
     if (e.kind === "run.finished") { sendLetter(); }
     if (e.kind === "agent.chat") onChat(e);
     if (e.kind === "agent.say") { const b = robots.get(e.agent); if (b) b.say = { text: e.text, until: performance.now() + 9000 };
