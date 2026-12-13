@@ -23,4 +23,4 @@
 **Install (Windows)**: run JARVIS-Setup-0.3.10.exe. If the Stock or Agent World is running, restart the PC first so the new Worlds server starts. Windows SmartScreen may warn because the app isn't signed: More info > Run anyway.
 **Mac (Apple Silicon)**: open JARVIS-0.3.10-macOS-arm64.dmg, drag JARVIS onto Applications, then the first time right-click JARVIS > Open > Open.
 
-SHA-256 (JARVIS-Setup-0.3.10.exe): HASH_AFTER_BUILD
+SHA-256 (JARVIS-Setup-0.3.10.exe): bbcc1af7644243d8389c5248493ea15dbb71b3a6d42ad366159cb888dedc5bf2

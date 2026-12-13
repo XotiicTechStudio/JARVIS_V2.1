@@ -163,3 +163,9 @@ Later:
 - The source download (see above).
 - M6: agents doing real work. Stock Lab with real data, paper only. Music Studio. Linux.
 - Rebuild the exe when features settle; update the public repo with the user's OK.
+
+## Release 0.3.10 (built 2026-12-13)
+- D:\JARVIS Build\release: JARVIS-Setup-0.3.10.exe (192 MB, SHA-256 bbcc1af7644243d8389c5248493ea15dbb71b3a6d42ad366159cb888dedc5bf2), SHA256SUMS.txt, RELEASE_NOTES.md. Smoke-tested: the built engine's Worlds server serves the Agent World (welcome card, planet, train), no console errors.
+- Local main fast-forwarded to v3/phase-1-hq (23 commits ahead of origin/main). Pushing main starts the Mac .dmg build in Actions.
+- NOT published yet: AGPL decision pending (Roamies draw tool in src/jarvis/visuals). Public exe needs complete source offered, or a build without visuals, or stay private.
+- Discord post: docs/release/DISCORD_ANNOUNCEMENT_v0.3.10.md.
