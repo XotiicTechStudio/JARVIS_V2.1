@@ -15,7 +15,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { asleep as bedAsleep, bindBedtime, bedtimeHtml } from "/static/sleep.js";
 import { animateRobot, isSitting, LIE, loadRobot, makeRobot, robotReady, SEAT } from "/static/robot.js";
-import { buildHome, makeRoamer, ROBOT_M } from "/static/apartment.js";
+import { bed, buildHome, couch, floorLamp, Kit, kitchen, makeRoamer, nightstand, plant, ROBOT_M } from "/static/apartment.js";
 
 const ET = "America/New_York";
 const wrap = document.querySelector(".city-wrap");
@@ -675,11 +675,17 @@ function makeScreen(w, h, x, y, z, ry, px = 1024) {
   const armH = y - h / 2 - 2.35;
   addM(desk, new THREE.CylinderGeometry(.07, .07, armH), legMat, x, 2.35 + armH / 2, z - .12);
   addM(desk, RB(1, .06, .6, .03), legMat, x, 2.38, z - .12);
+  T.frame = frame; deskScreens.push(T);
   return T;
 }
-const scrScan = makeScreen(5, 3.4, -4.8, 4.7, -3.3, .42);
-const scrChart = makeScreen(6.4, 3.8, 0, 5.1, -4.25, 0);
-const scrEarn = makeScreen(5, 3.4, 5, 4.7, -3.3, -.42);
+// three screens in an arc with gaps between them; each opens a big live view when clicked
+const deskScreens = [];
+const scrScan = makeScreen(4.6, 3.1, -5.35, 4.6, -3.15, .5);
+const scrChart = makeScreen(5.6, 3.4, 0, 5.0, -4.25, 0);
+const scrEarn = makeScreen(4.6, 3.1, 5.35, 4.6, -3.15, -.5);
+Object.assign(scrScan, { title: "Signal scanner and thoughts", tab: "strategies" });
+Object.assign(scrChart, { title: "Live chart", tab: "charts" });
+Object.assign(scrEarn, { title: "Earnings", tab: "perf" });
 
 // --- the robot: rounded glossy shell, a black visor face with expressive eyes, posed by code ------
 const shell = new THREE.MeshPhysicalMaterial({ color: 0xc9c1c5, roughness: .3, metalness: .05, clearcoat: 1, clearcoatRoughness: .12 });
@@ -854,55 +860,59 @@ function poseRobot(t, b) {
   const leds = desk.userData.rack.userData.leds;
   if (Math.random() < .3) leds[Math.floor(Math.random() * leds.length)].color.setHex(Math.random() < .5 ? 0x330810 : Math.random() < .8 ? 0xff2a4f : 0x3dff9a);
   screenGlow.intensity = 8 + Math.sin(t * 3) * 1.5;
-  // the XTECH robot stands at the desk in place of the old cartoon robot and its chair
+  // the XTECH robot lives in this room: works at the desk, sleeps in the bed, free time on the couch,
+  // in the kitchen, at the window or with the plants (same rules as its apartment in the city)
   if (robotReady()) {
     if (!R.x) {
-      R.root.visible = false; R.x = makeRobot(DESK_H); R.x.rotation.y = Math.PI; R.swivel.add(R.x); R.x.userData.sitK = 1;
-      // a bed in the corner of the room for when the bot is done for the day
-      const bed = new THREE.Group(); bed.position.set(-6, 0, 4); bed.rotation.y = Math.PI / 2; desk.add(bed); R.bed = bed;
-      const bm = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; bed.add(o); };
-      bm(2.5, .5, 7.6, gunmetal, 0, .5, 0);
-      bm(2.3, .4, 7.2, new THREE.MeshStandardMaterial({ color: 0xe8e4e6, roughness: .9 }), 0, .9, 0);
-      const blanketMat = new THREE.MeshStandardMaterial({ color: 0x4a0d1a, roughness: .8 });
-      bm(2.5, .3, 4, blanketMat, 0, 1.02, 1.6); R.flatBlanket = bed.children[bed.children.length - 1];
-      const cover = new THREE.Group(); bed.add(cover); R.cover = cover;   // tucked in over the sleeping robot
-      for (const [w, h, d, x, y] of [[2.6, .16, 4.6, 0, 1.95], [.12, 1.0, 4.6, -1.3, 1.45], [.12, 1.0, 4.6, 1.3, 1.45]]) {
-        const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), blanketMat); o.position.set(x, y, 1.9); cover.add(o);
-      }
-      bm(1.7, .28, .85, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9 }), 0, 1.22, -3.0);
-      bm(2.5, 2.1, .25, gunmetal, 0, 1.05, -3.85);
-      bm(2.1, .06, .06, neon, 0, 2.0, -3.7);
+      R.root.visible = false;
+      R.home = officeHome(b?.config ? towers.get(b.id)?.color ?? 0xff2a4f : 0xff2a4f);
+      R.x = makeRobot(ROBOT_M); R.home.group.add(R.x);
+      R.roam = makeRoamer(R.x, R.home, { speed: () => (inTrade || signal ? 1.7 : 1) });
     }
     anim.sipAt = Infinity;                 // the XTECH robot doesn't hold the old robot's cup
-    const offDay = bedAsleep("stock", b?.id, !b || (!marketOpen() && !inTrade) || ["stopped", "paused"].includes(b?.status));
-    const mode = celebrating ? "cheer" : sad ? "sad" : pointing ? "wave" : dead ? "sad" : offDay ? "sleep" : "sittype";
-    animateRobot(R.x, t, mode, inTrade || signal ? 1.7 : 1);
-    if (mode === "sleep") {                 // tucked into bed
-      if (R.x.parent !== R.bed) { R.bed.add(R.x); R.x.rotation.set(0, 0, 0); }
-      R.x.position.set(0, 1.1 - LIE * DESK_H, .4);
-    }
-    // the camera glides to the bed when the robot goes to sleep, and back to the desk when it wakes
-    if ((mode === "sleep") !== R.sawSleep) {
-      R.sawSleep = mode === "sleep";
-      R.fly = R.sawSleep ? { to: new THREE.Vector3(-6, 1.5, 4), eye: new THREE.Vector3(3.5, 8, 11), k: 0 }
-        : { to: new THREE.Vector3(0, 4.2, -2.6), eye: new THREE.Vector3(12, 7.2, 4), k: 0 };
+    const want = dead ? "free" : stockWant(b, b?.id, crew.demo.on);
+    const over = celebrating ? "cheer" : sad || dead ? "sad" : pointing ? "wave" : null;
+    const did = R.roam.update(t, want, over);
+    // the camera follows: the bed when it sleeps, the desk while it works, the room in free time
+    const view = want === "sleep" ? "bed" : want === "work" ? "desk" : "room";
+    if (view !== R.sawView) {
+      R.sawView = view;
+      const S = DESK_H / ROBOT_M;
+      R.fly = view === "bed" ? { to: new THREE.Vector3(-2.9 * S, 1.2, 1.35 * S), eye: new THREE.Vector3(.5 * S, 3.2 * S, 3.6 * S), k: 0 }
+        : view === "desk" ? { to: new THREE.Vector3(0, 4.2, -2.6), eye: new THREE.Vector3(12, 7.2, 4), k: 0 }
+        : { to: new THREE.Vector3(-2, 3, 0), eye: new THREE.Vector3(10, 13, 15), k: 0 };
     }
     if (R.fly && R.fly.k < 1) {
       R.fly.k = Math.min(1, R.fly.k + .02);
       deskCtl.target.lerp(R.fly.to, .08); deskCam.position.lerp(R.fly.eye, .08);
     }
-    R.cover.visible = mode === "sleep"; R.flatBlanket.visible = mode !== "sleep";
+    const sleeping = did.mode === "sleep";
     R.zs.forEach(z => {                     // Z's float up from the pillow
       const p = (t * .35 + z.userData.o) % 1;
-      z.visible = mode === "sleep";
-      if (z.visible) { z.position.set(-8.7 + p * .8, 2.4 + p * 2.6, 4 - p * .6); z.scale.setScalar(.5 + p * .6); z.material.opacity = Math.sin(p * Math.PI); }
+      z.visible = sleeping;
+      if (z.visible) { _v.set(-3.7, 1.1 + p * .7, 1.35); R.home.group.localToWorld(_v); z.position.copy(_v); z.position.x += p * .8; z.scale.setScalar(.5 + p * .6); z.material.opacity = Math.sin(p * Math.PI); }
     });
-    if (mode !== "sleep") {
-      if (R.x.parent !== R.swivel) { R.swivel.add(R.x); R.x.rotation.set(0, Math.PI, 0); R.x.userData.sitK = 1; }
-      const sk = R.x.userData.sitK += ((isSitting(mode) ? 1 : 0) - R.x.userData.sitK) * .1;
-      R.x.position.set(0, sk * (1.64 - SEAT * DESK_H), (1 - sk) * .9);
-    }
   }
+}
+// the office's furniture (bed, couch, kitchen, plants, lamp) around the existing desk, in metres
+// scaled to this room; spots and walking paths go around the desk
+function officeHome(color) {
+  const S = DESK_H / ROBOT_M, k = new Kit(), group = new THREE.Group(); group.scale.setScalar(S); desk.add(group);
+  const duvet = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0x777777), .35).multiplyScalar(.8), roughness: .9 });
+  const B = bed(k, -3.05, 1.35, Math.PI / 2, duvet);
+  nightstand(k, -3.85, .2, Math.PI / 2);
+  const C = couch(k, -3.75, -1.6, Math.PI / 2);
+  const Kt = kitchen(k, 3.95, 1.4, -Math.PI / 2);
+  plant(k, -2.4, -2.6, 1.1); plant(k, 3.0, -2.6, 1); floorLamp(k, -3.9, -.35);
+  k.build(group); group.add(B.flat, B.cover);
+  const spots = {
+    desk: { name: "desk", x: 0, z: .14, ry: Math.PI, pose: "sit", top: 1.64 / S, ap: [.35, 1.0] },
+    bed: B.spot, kitchen: Kt.spot,
+    couch: { ...C.spot, via: [[-2.0, .2]] },
+    window: { name: "window", x: 2.3, z: -2.3, ry: Math.PI, pose: "think", ap: [2.3, -2.3], via: [[2.4, .2]] },
+    plant: { name: "plant", x: -2.4, z: -1.95, ry: Math.PI, pose: "type", ap: [-2.4, -1.95], via: [[-2.0, .2]] },
+  };
+  return { group, spots, bed: B, hub: [.6, 1.4] };
 }
 
 // the view out of the window: the real city scene from this bot's tower, every other frame
@@ -1187,14 +1197,28 @@ canvas.addEventListener("pointerup", async e => {
   } else {
     ray.setFromCamera(ptr, deskCam);
     if (ray.intersectObject(redBtn)[0]) await pressRedButton();
+    else { const sc = deskScreens.find(T => ray.intersectObject(T.frame, true)[0]); if (sc) openScreen(sc); }
   }
 });
+// a clicked desk screen, big: the same live canvas, refreshed every second, and a link to its tab
+let screenTimer = 0;
+function openScreen(T) {
+  let box = $("c3Screen");
+  if (!box) { wrap.insertAdjacentHTML("beforeend", `<div class="c3-screen" id="c3Screen" hidden></div>`); box = $("c3Screen"); }
+  const draw = () => { const img = box.querySelector("img"); if (img) img.src = T.c.toDataURL(); };
+  box.innerHTML = `<div class="c3-screen-head"><b>${esc(T.title)}</b><span><button data-go>Open ${esc(T.tab === "perf" ? "Performance" : T.tab[0].toUpperCase() + T.tab.slice(1))}</button><button data-x>Close</button></span></div><img alt="">`;
+  box.hidden = false; draw();
+  clearInterval(screenTimer); screenTimer = setInterval(() => { if (box.hidden) clearInterval(screenTimer); else draw(); }, 1000);
+  box.querySelector("[data-x]").onclick = () => { box.hidden = true; };
+  box.querySelector("[data-go]").onclick = () => { box.hidden = true; document.querySelector(`#tabs button[data-tab="${T.tab}"]`)?.click(); };
+}
 canvas.addEventListener("pointermove", e => {
   if (!renderer || down) return;
   const r = canvas.getBoundingClientRect();
   ptr.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ptr, view === "city" ? cityCam : deskCam);
-  const over = view === "city" ? ray.intersectObjects(hitTargets).length || ray.intersectObject(vault, true).length : ray.intersectObject(redBtn).length;
+  const over = view === "city" ? ray.intersectObjects(hitTargets).length || ray.intersectObject(vault, true).length
+    : ray.intersectObject(redBtn).length || deskScreens.some(T => ray.intersectObject(T.frame, true).length);
   canvas.style.cursor = over ? "pointer" : "grab";
 });
 addEventListener("pointerup", () => { setTimeout(() => { down = null; }, 0); });

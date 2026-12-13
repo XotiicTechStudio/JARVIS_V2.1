@@ -315,3 +315,10 @@ dialog::backdrop { background: #000a; }
 .c3-market.open b { background: #19c37d; color: #04140c; }
 .c3-market.closed b { background: #3a2a30; color: #f1d9df; border: 1px solid #6a4a54; }
 .c3-market span { color: #c9b3ba; }
+
+/* a desk screen opened big */
+.c3-screen { position: absolute; inset: 40px 6% auto; z-index: 6; background: #0b0306; border: 1px solid #5a1a28; border-radius: 10px; padding: 10px; box-shadow: 0 20px 60px #000c; }
+.c3-screen-head { display: flex; justify-content: space-between; align-items: center; color: #f3e3e7; font: 700 14px "Segoe UI", sans-serif; margin-bottom: 8px; }
+.c3-screen-head button { margin-left: 6px; background: #22090f; color: #fff; border: 1px solid #6a2434; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.c3-screen img { width: 100%; display: block; border-radius: 6px; }
+.c3-screen { max-height: calc(100% - 60px); overflow: auto; }

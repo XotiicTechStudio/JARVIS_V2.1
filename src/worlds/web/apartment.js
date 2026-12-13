@@ -29,7 +29,7 @@ const M = {
 const RB = (w, h, d, r = .04) => new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2 - .001, h / 2 - .001, d / 2 - .001));
 
 // collects pieces, then merges them per material
-class Kit {
+export class Kit {
   constructor() { this.parts = new Map(); this.keep = []; }
   add(geo, mat, x, y, z, ry = 0, rx = 0, rz = 0) {
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1));
@@ -197,7 +197,10 @@ export function makeRoamer(robot, home, opts = {}) {
     const from = st.spot ? home.spots[st.spot] : null;
     st.path = [];
     if (from?.ap) st.path.push(new THREE.Vector2(...from.ap));
-    st.path.push(new THREE.Vector2(...home.hub), new THREE.Vector2(...s.ap));
+    for (const v of [...(from?.via || [])].reverse()) st.path.push(new THREE.Vector2(...v));
+    st.path.push(new THREE.Vector2(...home.hub));
+    for (const v of s.via || []) st.path.push(new THREE.Vector2(...v));
+    st.path.push(new THREE.Vector2(...s.ap));
     st.spot = null;
     st.until = now + 15 + Math.random() * 20;
   };
