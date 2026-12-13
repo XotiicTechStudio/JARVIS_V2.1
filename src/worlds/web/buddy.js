@@ -133,7 +133,7 @@ function setFace(B, mood, lx, ly) {
 
 // --- poses: joint angles per mode, blended towards every frame -----------------------------------
 // arm "out" angles are outward for both arms (raised to the side = bigger).
-const JOINTS = ["hipY", "lean", "turn", "headX", "headY", "headZ", "aLx", "aLo", "eL", "aRx", "aRo", "eR", "lLx", "kL", "lRx", "kR", "lie"];
+const JOINTS = ["lift", "hipY", "lean", "turn", "headX", "headY", "headZ", "aLx", "aLo", "eL", "aRx", "aRo", "eR", "lLx", "kL", "lRx", "kR", "lie"];
 function target(mode, t, B) {
   const p = Object.fromEntries(JOINTS.map(k => [k, 0]));
   p.aLo = p.aRo = .14; p.eL = p.eR = -.12;
@@ -166,7 +166,7 @@ function target(mode, t, B) {
     p.headX = Math.sin(ph * .23) * .07; p.headZ = Math.sin(ph * .19) * .05; p.lean = Math.sin(ph * .3) * .02;
     p.aLo = p.aRo = .14 + Math.sin(ph * 1.6) * .015;
   }
-  if (mode === "sit" || mode === "sittype") { p.lLx = p.lRx = -1.5; p.kL = p.kR = 1.5; p.hipY = -.16; p.lean = 0; }
+  if (mode === "sit" || mode === "sittype") { p.lLx = p.lRx = -1.5; p.kL = p.kR = 1.5; p.hipY = -.16; p.lean = 0; p.lift = B.seatLift || 0; }
   return p;
 }
 
@@ -186,7 +186,7 @@ export function animateBuddy(g, t, mode = "idle", speed = 1, talking = false) {
   lL.top.rotation.x = P.lLx; lL.mid.rotation.x = P.kL; lR.top.rotation.x = P.lRx; lR.mid.rotation.x = P.kR;
   // in bed: on its back along the bed, head to the pillow (-z), centred on the spot
   B.body.rotation.x = -Math.PI / 2 * P.lie;
-  B.body.position.set(0, P.lie * (.5 + .3 * B.scale), P.lie * B.scale);
+  B.body.position.set(0, P.lie * (.5 + .33 * B.scale) + P.lift, P.lie * .95 * B.scale);
   B.blink -= dt;
   const blinking = B.blink < 0; if (B.blink < -.13) B.blink = 2 + Math.random() * 4;
   const mood = mode === "sleep" ? "sleep" : mode === "cheer" || mode === "wave" ? "happy" : blinking ? "blink"

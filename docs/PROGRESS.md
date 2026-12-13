@@ -774,3 +774,13 @@
   typing); otherwise it walks the aisles to its dock on the left wall and charges (bar fills while
   docked, drains while working). "Charging wall" button flies there. Checked live: walk + sit.
 - Fixed: planet tick used `saying` before it was declared (threw every frame while bubbles showed).
+- Agents' Tower replaces the street houses (web/tower.js): a lobby, then one furnished floor per
+  agent (bed, desk + screen, armchair, rug, shelf, plant, lamps, accent wall and blanket in its
+  colour) behind a glass front with a balcony and name plate. A glass elevator (doors open at the
+  car's floor) and an open stair tower; floors 1-2 walk the stairs, the rest ride. Rooms light up
+  when the owner is home, dim when it sleeps. "Look into its apartment" on each agent's panel.
+  Checked live: Scout walked the lobby, rode to floor 5 and fell asleep in its bed.
+- Fixed: every agent status update threw away the agent's route, so agents never reached bed.
+- New monorail (web/monorail.js): box-beam guideway on T-pillars (off the avenues), four-car
+  train with rounded noses, wrap-around windscreens, lit window band, stripe, doors, skirts,
+  head/tail lights. The tower moved behind the loop (the old track ran through it).

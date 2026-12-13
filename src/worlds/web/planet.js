@@ -11,6 +11,8 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { asleep as bedAsleep, bindBedtime, bedtimeHtml, override as bedOverride } from "/static/sleep.js";
 import { animateBuddy, makeBuddy } from "/static/buddy.js";   // the planet's people (XTECH works in the warehouse)
+import { buildMonorail, RIDE } from "/static/monorail.js";
+import { SPOTS, Tower } from "/static/tower.js";             // their apartment tower
 import { mindHtml } from "/static/mind.js";
 
 const $ = id => document.getElementById(id);
@@ -416,13 +418,7 @@ function scenery() {
   scene.add(g);
   // the monorail: an elevated loop with a train
   const path = new THREE.CatmullRomCurve3(Array.from({ length: 24 }, (_, i) => { const a = i / 24 * Math.PI * 2; return new THREE.Vector3(Math.cos(a) * 50, 9, Math.sin(a) * 40 + 2); }), true);
-  const rail = new THREE.Mesh(new THREE.TubeGeometry(path, 200, .7, 6, true), std(0x8b8f9c, { metalness: .5, roughness: .4 })); scene.add(rail);
-  for (let i = 0; i < 24; i += 2) { const p = path.getPointAt(i / 24); CYL(.5, .7, 9, M.steel, p.x, 4.5, p.z, scene, 8); }
-  for (let i = 0; i < 4; i++) {
-    const car = new THREE.Mesh(new THREE.BoxGeometry(5, 2.2, 2.4), std(0xe8eaf0, { roughness: .3 }));
-    const win = new THREE.Mesh(new THREE.BoxGeometry(5.05, .7, 2.45), new THREE.MeshBasicMaterial({ color: 0x8fe7ff })); win.position.y = .3; car.add(win);
-    scene.add(car); train.push({ car, off: i * .014 });
-  }
+  train.push(...buildMonorail(scene, path));   // box-beam guideway, T-pillars, a four-car train (monorail.js)
   train.path = path;
   makeLife();
 }
@@ -509,92 +505,50 @@ function makeRobot(a) {
 }
 function syncRobots() {
   const ids = new Set(AG.map(a => a.id));
-  for (const [id, b] of robots) if (!ids.has(id)) { scene.remove(b.g); if (b.house) scene.remove(b.house); b.tip.remove(); robots.delete(id); }
+  for (const [id, b] of robots) if (!ids.has(id)) { scene.remove(b.g); b.tip.remove(); robots.delete(id); }
   const perPlace = {};
   AG.forEach(a => {
     if (!robots.has(a.id)) robots.set(a.id, makeRobot(a));
-    const b = robots.get(a.id); b.agent = a; b.place = placeOf(a); b.homeIdx = AG.indexOf(a);
+    const b = robots.get(a.id); b.agent = a; b.place = placeOf(a);
+    if (b.homeIdx !== AG.indexOf(a)) { b.homeIdx = AG.indexOf(a); b.hasTarget = false; }
+    towerOf().setRoom(b.homeIdx, a, colorOf(a.id));
     const k = b.place; perPlace[k] = (perPlace[k] || 0) + 1; b.slot = perPlace[k] - 1;
     b.busy = BUSY.has(a.live?.status);
   });
+  for (let i = AG.length; i < towerOf().rooms.length; i++) tower.setRoom(i, null);   // empty floors
   for (const k of Object.keys(PLACES)) {
     const here = AG.filter(a => placeOf(a) === k);
     signs[k].draw(here.length, here.filter(a => BUSY.has(a.live?.status)).length);
   }
   orbs.forEach((o, i) => { const a = AG[i]; o.userData.agent = a?.id; o.material.color.set(a ? colorOf(a.id) : 0x444455); o.material.opacity = a ? .75 : .3; });
 }
-// every agent has a house on Agents' Street (the south avenue). Off duty it goes home: porch,
-// garden or its armchair; at bedtime it sleeps in its own bed. Robots walk in and out by the door.
-
+// every agent has its own floor in the apartment tower on Agents' Street (tower.js). Off duty it
+// goes home to its armchair, desk, balcony or window; at bedtime it sleeps in its own bed. It
+// walks in through the lobby and takes the stairs (low floors) or the glass elevator.
 // asleep by the user's bedtime setting (automatic = at night); a robot at work never sleeps
 const wantsBed = b => !b.busy && !b.meet && bedAsleep("agents", b.agent.id, night);
-const HOUSE_LOCAL = { bed: [-1.15, -.6], chair: [1.2, -1.3], doorIn: [1.1, 1.4], doorOut: [1.1, 3.6], porch: [-.9, 3.4], garden: [-1.8, 5.2] };
-function houseSpot(b, key) { return b.house.localToWorld(new THREE.Vector3(HOUSE_LOCAL[key][0], 0, HOUSE_LOCAL[key][1])); }
-function houseOf(b) {
-  if (b.house) return b.house;
-  const k = b.homeIdx >= 0 ? b.homeIdx : 0, side = k % 2 ? 1 : -1, row = Math.floor(k / 2), far = Math.floor(row / 5);
-  const g = new THREE.Group();
-  g.position.set(side * (9.5 + far * 11), 0, 32 + (row % 5) * 7);
-  g.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;            // front door faces the street
-  const col = colorOf(b.agent.id), wallM = std(0xd9d2c4, { roughness: .85 }), trim = std(0x3a3340);
-  const roofM = std(col.clone().multiplyScalar(.55).getHex(), { roughness: .6 });
-  BOX(5.4, .25, 5.4, M.paving, 0, .12, 0, g);                                       // floor slab
-  BOX(5, 3, .2, wallM, 0, 1.6, -2.4, g); for (const x of [-2.4, 2.4]) BOX(.2, 3, 5, wallM, x, 1.6, 0, g);
-  BOX(2.6, .9, .2, wallM, -1.1, .7, 2.4, g); BOX(2.6, .5, .2, wallM, -1.1, 2.85, 2.4, g);   // under / over the window
-  BOX(.5, 3, .2, wallM, .45, 1.6, 2.4, g); BOX(.5, 3, .2, wallM, 2.15, 1.6, 2.4, g); BOX(1.3, .7, .2, wallM, 1.3, 2.75, 2.4, g);
-  const win = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.45), new THREE.MeshBasicMaterial({ color: 0x3a3550, transparent: true, opacity: .8 }));
-  win.position.set(-1.1, 1.88, 2.42); g.add(win); BOX(.06, 1.45, .08, trim, -1.1, 1.88, 2.46, g);
-  for (const sx of [-1, 1]) { const r = BOX(3.1, .16, 5.8, roofM, sx * 1.35, 3.85, 0, g); r.rotation.z = -sx * .55; }   // gable roof
-  BOX(5.6, .15, 1.8, std(0x6b4a33), 0, .2, 3.4, g);                                   // porch
-  BOX(1.5, .12, .5, std(0x6b4a33), -.9, .55, 3.7, g); BOX(1.5, .45, .08, std(0x6b4a33), -.9, .8, 3.95, g);  // bench
-  BOX(1.2, .08, 1.6, std(0x4a3a30), 1.1, .05, 4.9, g);                                // path to the street
-  tree(-2.2, 5.6, g, .6);
-  // inside: the bed, an armchair and a lamp
-  const wood = std(0x5a4030, { roughness: .8 }), bed = new THREE.Group(); bed.position.set(HOUSE_LOCAL.bed[0], 0, HOUSE_LOCAL.bed[1]); g.add(bed);
-  BOX(1.3, .3, 3.2, wood, 0, .2, 0, bed); BOX(1.2, .18, 3.0, std(0xf2efe8, { roughness: .9 }), 0, .41, 0, bed);
-  const blanket = std(col.getHex(), { roughness: .85 });
-  const flat = BOX(1.32, .2, 1.9, blanket, 0, .44, .5, bed);
-  const cover = new THREE.Group(); bed.add(cover); cover.visible = false;
-  BOX(1.36, .08, 2.0, blanket, 0, .86, .55, cover); for (const x of [-.66, .66]) BOX(.06, .42, 2.0, blanket, x, .65, .55, cover);
-  BOX(.9, .16, .45, std(0xffffff, { roughness: .9 }), 0, .55, -1.2, bed); BOX(1.3, .9, .12, wood, 0, .45, -1.6, bed);
-  bed.userData = { flat, cover };
-  BOX(1.1, .45, 1, std(0x7a5a8a), 1.2, .35, -1.3, g); BOX(1.1, .8, .25, std(0x7a5a8a), 1.2, .8, -1.75, g);
-  const lampB = new THREE.Mesh(new THREE.SphereGeometry(.22, 10, 8), M.lamp); lampB.position.set(2, 1.5, -1.9); g.add(lampB);
-  // name sign by the path
-  const c = document.createElement("canvas"); c.width = 256; c.height = 64; const x = c.getContext("2d");
-  x.fillStyle = "#1b1b22"; x.fillRect(0, 0, 256, 64); x.fillStyle = "#" + col.getHexString(); x.fillRect(0, 0, 8, 64);
-  x.fillStyle = "#f2eee6"; x.font = "600 30px Segoe UI, sans-serif"; x.textBaseline = "middle"; x.fillText(String(b.agent.name).slice(0, 14), 20, 33);
-  const st = new THREE.CanvasTexture(c); st.colorSpace = THREE.SRGBColorSpace;
-  CYL(.05, .05, 1.4, M.dark, 2.3, .7, 5.6, g, 6);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.6, .4), new THREE.MeshBasicMaterial({ map: st })); sign.position.set(2.3, 1.45, 5.62); g.add(sign);
-  g.userData = { win, bed };
-  g.traverse(o => { if (o.isMesh) { o.userData.agentHome = b.agent.id; } });
-  scene.add(g); b.house = g; b.bed = bed;
-  return g;
+let tower = null;
+function towerOf() {
+  if (!tower) tower = new Tower(scene, new THREE.Vector3(-16, 0, 56), Math.PI / 2);   // behind the monorail loop (it passes z~40 here)
+  for (const m of tower.pick) if (!m.userData.picked) { m.userData.picked = true; pick.push(m); }   // click a room: its owner
+  return tower;
 }
-const bedOf = b => (houseOf(b), b.bed);
-// walk via the door: out of the house first if inside, into it last if the goal is inside
-function insideHouse(b, v) { if (!b.house) return false; const l = b.house.worldToLocal(v.clone()); return Math.abs(l.x) < 2.3 && l.z > -2.3 && l.z < 2.3; }
-function planTo(b, goal) {
-  houseOf(b);
-  const path = [];
-  if (insideHouse(b, b.g.position)) path.push(houseSpot(b, "doorIn"), houseSpot(b, "doorOut"));
-  if (insideHouse(b, goal)) path.push(houseSpot(b, "doorOut"), houseSpot(b, "doorIn"));
-  path.push(goal.clone());
-  b.target.copy(path.shift()); b.path = path;
+function planTo(b, goal, floor = -1, spot = null) {
+  const path = towerOf().route(b.g.position, goal, floor);
+  b.target.copy(path.shift()); b.path = path; b.spot = spot;
 }
+function goHomeSpot(b, key) { planTo(b, towerOf().spot(b.homeIdx, key), b.homeIdx + 1, key); }
 function pickTarget(b) {
   const p = PLACES[b.place];
   b.toBed = wantsBed(b);
-  houseOf(b);
   if (b.meet) { planTo(b, b.meet.clone()); return; }       // walking over to talk with someone
-  if (b.toBed) { planTo(b, b.bed.getWorldPosition(new THREE.Vector3())); return; }
+  if (b.toBed) { goHomeSpot(b, "bed"); return; }
   if (b.busy) {   // at work: at its building's door, side by side
     const s = b.slot, off = (s % 6 - 2.5) * 1.6;
     planTo(b, new THREE.Vector3(p.door.x + off, 0, p.door.z + 1.2 + Math.floor(s / 6) * 1.6)); return;
   }
-  const r = b.r(), spot = r < .25 ? "porch" : r < .45 ? "garden" : r < .7 ? "chair" : null;   // off duty: mostly home
-  if (spot) { planTo(b, houseSpot(b, spot)); return; }
+  const r = b.r(), spot = r < .28 ? "lounge" : r < .48 ? "desk" : r < .6 ? "balcony" : r < .68 ? "window" : null;   // off duty: mostly home
+  if (spot) { goHomeSpot(b, spot); return; }
   const a = b.r() * Math.PI * 2, R = 7 + b.r() * 4;                                          // or a walk to the plaza
   planTo(b, b.r() < .5 ? new THREE.Vector3(Math.cos(a) * R, 0, Math.sin(a) * R) : new THREE.Vector3(0, 0, 20 + b.r() * 8));
 }
@@ -669,6 +623,13 @@ function goTo(at, dist) {
   const toP = new THREE.Vector3(at.x + dist * .25, dist * .55, at.z + dist);
   fly = { t: 0, fromP: camera.position.clone(), fromL: controls.target.clone(), toP, toL }; $("planetHome").hidden = false;
 }
+// look into an agent's apartment from the street, level with its floor
+function peekHome(id) {
+  const b = robots.get(id); if (!b) return false;
+  const v = towerOf().view(b.homeIdx);
+  fly = { t: 0, fromP: camera.position.clone(), fromL: controls.target.clone(), toP: v.pos, toL: v.look };
+  $("planetHome").hidden = false; return true;
+}
 function goHome() { fly = { t: 0, fromP: camera.position.clone(), fromL: controls.target.clone(), toP: HOME.pos.clone(), toL: HOME.look.clone() }; $("planetHome").hidden = true; }
 const v3 = new THREE.Vector3();
 function tick() {
@@ -704,34 +665,48 @@ function tick() {
   orbs.forEach(o => { const b = robots.get(o.userData.agent); const s = b?.busy ? 1 + Math.sin(t * 6) * .18 : 1; o.scale.setScalar(s);
     o.position.y = o.userData.base.y + Math.sin(t * .9 + o.userData.ph) * .6; });
   if (train.path) train.forEach(({ car, off }) => { const u = ((t * .018) + off) % 1; const p = train.path.getPointAt(u), q = train.path.getPointAt((u + .002) % 1);
-    car.position.set(p.x, p.y + 1.6, p.z); car.lookAt(q.x, q.y + 1.6, q.z); car.rotateY(Math.PI / 2); });
+    car.position.set(p.x, p.y + RIDE, p.z); car.lookAt(q.x, q.y + RIDE, q.z); });
   letters = letters.filter(l => { l.t += dt; l.m.position.addScaledVector(l.v, dt); l.m.rotation.y += dt * 3; l.m.material.opacity = Math.max(0, 1 - l.t / 4); if (l.t > 4) { scene.remove(l.m); return false; } return true; });
   const rect = canvas.getBoundingClientRect();
+  // the tower: lights by who's home, the elevator follows whoever is riding or waiting
+  if (tower) {
+    const riders = [];
+    for (const b of robots.values()) {
+      if (tower.carSpot(b.g.position) || (b.hasTarget && tower.carSpot(b.target) && b.g.position.distanceTo(b.target) < 4)) riders.push(b.g.position.y);
+      const home = tower.inside(b.g.position) && tower.floorOf(b.g.position) === b.homeIdx + 1;
+      tower.light(b.homeIdx, b.asleep ? "asleep" : home ? "home" : "away", night);
+      const room = tower.rooms[b.homeIdx]; if (room) { room.cover.visible = !!b.asleep; room.flat.visible = !b.asleep; }
+    }
+    for (let i = robots.size; i < tower.rooms.length; i++) tower.light(i, "away", night);
+    tower.update(dt, t, riders);
+  }
   for (const b of robots.values()) {
     const saying = b.say && b.say.until > performance.now() ? b.say : null;
     if (b.toBed !== wantsBed(b)) { b.hasTarget = false; b.wait = 0; }   // bedtime, or up for work
-    if (b.house) { const home = insideHouse(b, b.g.position);
-      b.house.userData.win.material.color.set(home && !b.asleep ? 0xffd9a0 : night ? 0x3a3550 : 0x8a9ab0); }
     if (b.wait > 0) b.wait -= dt;
     else {
       if (b.hasTarget && b.path?.length && b.g.position.distanceTo(b.target) < .3) b.target.copy(b.path.shift());
       else if (b.meet && b.hasTarget && b.g.position.distanceTo(b.target) < .3) b.wait = .5;
       else if (!b.hasTarget || b.g.position.distanceTo(b.target) < .3) { if (b.hasTarget && !b.busy) b.wait = 4 + b.r() * 10; pickTarget(b); b.hasTarget = true; }
-      v3.subVectors(b.target, b.g.position); v3.y = 0; const d = v3.length();
-      if (d > .05) { const sp = b.busy ? 6 : 2.2; b.g.position.addScaledVector(v3.normalize(), Math.min(d, sp * dt)); b.g.rotation.y = Math.atan2(v3.x, v3.z); b.moving = true; }
-      else b.moving = false;
+      v3.subVectors(b.target, b.g.position); const flat = Math.hypot(v3.x, v3.z), d = v3.length();
+      if (d > .05) {   // walking (stairs too), or riding the elevator straight up or down
+        const ride = flat < .05, sp = ride ? 3.2 : b.busy ? 6 : 2.2;
+        b.g.position.addScaledVector(v3.normalize(), Math.min(d, sp * dt));
+        if (!ride) b.g.rotation.y = Math.atan2(v3.x, v3.z);
+        b.moving = !ride; b.riding = ride;
+      } else b.moving = b.riding = false;
     }
     if (b.wait > 0) b.moving = false;
     if (b.busy && b.g.position.distanceTo(b.target) < .4) b.g.rotation.y = Math.PI;   // face the building
     if (b.meet && b.partner && !b.moving) { const o = robots.get(b.partner); if (o) b.g.rotation.y = Math.atan2(o.g.position.x - b.g.position.x, o.g.position.z - b.g.position.z); }
-    b.asleep = b.toBed && !b.moving && !b.path?.length && Math.hypot(b.g.position.x - b.target.x, b.g.position.z - b.target.z) < .3;
-    b.g.position.y = 0;   // lying in bed is the body's own pose (buddy.js)
-    if (b.asleep) b.g.rotation.y = b.house ? b.house.rotation.y : 0;
-    else if (!b.moving && b.house && !b.busy && b.g.position.distanceTo(houseSpot(b, "chair")) < .4) { b.g.rotation.y = b.house.rotation.y; }
-    if (b.bed) { b.bed.userData.cover.visible = !!b.asleep; b.bed.userData.flat.visible = !b.asleep; }
+    const atSpot = b.spot && !b.moving && !b.riding && !b.path?.length && b.g.position.distanceTo(b.target) < .3;
+    b.asleep = b.toBed && atSpot && b.spot === "bed";
+    const seat = atSpot && !b.asleep ? SPOTS[b.spot].sit : null;   // lying in bed / sitting are the body's own poses (buddy.js)
+    if (atSpot) b.g.rotation.y = tower.g.rotation.y + SPOTS[b.spot].face;
+    b.g.userData.buddy.seatLift = b.spot === "lounge" ? .2 : .26;
     {
       const st = b.agent.live?.status;
-      const mode = b.asleep ? "sleep" : b.moving ? "walk" : saying ? (Math.sin(t * 2 + b.phase) > .6 ? "wave" : "think") : b.busy ? (st === "thinking" || st === "planning" ? "think" : "work")
+      const mode = b.asleep ? "sleep" : b.moving ? "walk" : b.riding ? "idle" : seat && !saying ? seat : saying ? (Math.sin(t * 2 + b.phase) > .6 ? "wave" : "think") : b.busy ? (st === "thinking" || st === "planning" ? "think" : "work")
         : st === "completed" ? "cheer" : st === "failed" ? "sad" : (Math.sin(t * .3 + b.phase * 3) > .97 ? "wave" : "idle");
       animateBuddy(b.g, t, mode, b.busy && b.moving ? 1.6 : 1, !!saying);
     }
@@ -799,11 +774,12 @@ async function showAgent(id) {
     ${mind ? mindHtml(mind) : `<p class="small">Couldn't load its mind.</p>`}
     ${others.length ? `<form id="pTalk" class="ptalk"><select id="pTalkTo">${others.map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join("")}</select>
       <input id="pTalkTopic" maxlength="300" placeholder="Topic (optional)"><button>Talk</button></form>` : ""}
-    <p><button id="pSleep">${robots.get(id) && wantsBed(robots.get(id)) ? "Wake up" : "Send to bed"}</button> <button id="pEdit">Change how it works</button> <button class="danger" id="pFire">Remove this agent</button></p><p class="small" id="pAgentMsg"></p>`;
+    <p><button id="pPeek">Look into its apartment</button> <button id="pSleep">${robots.get(id) && wantsBed(robots.get(id)) ? "Wake up" : "Send to bed"}</button> <button id="pEdit">Change how it works</button> <button class="danger" id="pFire">Remove this agent</button></p><p class="small" id="pAgentMsg"></p>`;
   $("pEdit").addEventListener("click", () => editAgent(a));
   $("pTalk")?.addEventListener("submit", async ev => { ev.preventDefault();
     try { await api("/api/agents/chat", { a: id, b: $("pTalkTo").value, topic: $("pTalkTopic").value.trim(), lines: 6 }); $("pAgentMsg").textContent = "They're walking over to talk."; }
     catch (err) { $("pAgentMsg").textContent = err.message; } });
+  $("pPeek").addEventListener("click", () => peekHome(id));
   $("pSleep").addEventListener("click", () => { bedOverride("agents", id, !!robots.get(id) && wantsBed(robots.get(id))); setTimeout(() => showAgent(id), 50); });
   $("pRun")?.addEventListener("click", () => showRun(a.live.run));
   $("pFire").addEventListener("click", async () => {
@@ -962,7 +938,7 @@ function live() {
     if (["agent.status", "agent.tool", "task.state", "team.started", "run.finished"].includes(e.kind)) {
       feed.push(e); if (feed.length > 400) feed.shift();
     }
-    if (e.kind === "agent.status") { const a = AG.find(x => x.id === e.agent); if (a) { a.live = { ...a.live, status: e.status, tool: e.tool }; const b = robots.get(a.id); if (b) { b.busy = BUSY.has(e.status); b.hasTarget = false; } } }
+    if (e.kind === "agent.status") { const a = AG.find(x => x.id === e.agent); if (a) { a.live = { ...a.live, status: e.status, tool: e.tool }; const b = robots.get(a.id); if (b) { const busy = BUSY.has(e.status); if (busy !== b.busy) b.hasTarget = false; b.busy = busy; } } }
     if (e.kind === "agent.tool") { const a = AG.find(x => x.id === e.agent); if (a) a.live = { ...a.live, tool: e.tool }; }
     if (e.kind === "run.finished") { sendLetter(); }
     if (e.kind === "agent.chat") onChat(e);
@@ -976,6 +952,15 @@ function live() {
 }
 window.Planet = {
   look: (x, z, d = 20) => goTo(new THREE.Vector3(x, 0, z), d),   // for checks from the console
+  train() { const c = train[train.length - 1]?.car; if (c) { const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(c.quaternion); fly = { t: 0, fromP: camera.position.clone(), fromL: controls.target.clone(), toP: c.position.clone().addScaledVector(ahead, 16).add(new THREE.Vector3(0, .8, 0)).addScaledVector(new THREE.Vector3(-ahead.z, 0, ahead.x), 6), toL: c.position.clone().addScaledVector(ahead, 6) }; $("planetHome").hidden = false; } },
+  tower() { const T = towerOf(), h = T.floors.length * 3.4; fly = { t: 0, fromP: camera.position.clone(), fromL: controls.target.clone(), toP: T.v(-14, 46, h * .55), toL: T.v(0, 0, h * .45) }; $("planetHome").hidden = false; },
+  peekHome,
+  // for checking by hand in the console: where one agent is and what it's trying to do
+  state(id) {
+    const b = robots.get(id); if (!b) return null; const f = v => v && [+v.x.toFixed(1), +v.z.toFixed(1)];
+    return { pos: f(b.g.position), target: f(b.target), path: (b.path || []).map(f), toBed: b.toBed, wantsBed: wantsBed(b),
+      asleep: !!b.asleep, wait: +b.wait.toFixed(1), moving: !!b.moving, busy: b.busy, meet: !!b.meet, spot: b.spot, riding: !!b.riding, y: +b.g.position.y.toFixed(2), floor: tower ? tower.floorOf(b.g.position) : null, home: b.homeIdx + 1 };
+  },
   showAgent(id) { const b = robots.get(id); if (b) goTo(b.g.position.clone(), 14); showAgent(id); },
   async open() {
     init();
