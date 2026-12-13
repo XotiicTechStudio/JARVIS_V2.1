@@ -287,3 +287,15 @@ dialog::backdrop { background: #000a; }
 .pform fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; } .pform .pcheck { display: flex; gap: 6px; align-items: center; margin: 3px 0; }
 .ptpls { display: grid; gap: 8px; } .ptpl { border: 1px solid var(--line); border-radius: 10px; padding: 8px; display: grid; gap: 4px; } .ptpl small { color: var(--muted); }
 .planet-tools button { white-space: nowrap; }
+
+/* bedtime panel (both worlds) */
+.bedtime label { display: flex; gap: 6px; align-items: center; margin: 6px 0; font-size: 13px; flex-wrap: wrap; }
+.bedtime .bt-times { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; } .bedtime small { color: var(--muted, #b9a); }
+.bedtime .bt-all { display: flex; flex-wrap: wrap; gap: 6px; }
+.bedtime .bt-list { display: grid; gap: 4px; max-height: 240px; overflow: auto; margin-top: 6px; }
+.bedtime .bt-row { display: flex; gap: 8px; align-items: center; font-size: 13px; } .bedtime .bt-row button { margin-left: auto; }
+.c3-bedpanel { position: absolute; right: 14px; top: 60px; width: 330px; max-height: calc(100% - 120px); overflow: auto; z-index: 5;
+  background: rgba(14, 3, 8, .94); border: 1px solid #ff2a4f66; border-radius: 12px; padding: 10px 12px; color: #eee; font-size: 13px; }
+.c3-bedpanel h4 { margin: 0 0 6px; display: flex; justify-content: space-between; } .c3-bedpanel p { color: #cbb; margin: 4px 0 8px; }
+.c3-bedpanel button { background: #2a0b14; color: #fff; border: 1px solid #ff2a4f55; border-radius: 8px; padding: 4px 8px; cursor: pointer; }
+.bedtime .bt-times[hidden] { display: none; }

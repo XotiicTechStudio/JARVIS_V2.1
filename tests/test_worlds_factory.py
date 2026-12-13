@@ -202,7 +202,9 @@ async def test_agent_hq_is_its_own_page_not_on_the_stock_page(tmp_path: Path) ->
             assert r.headers["Location"] == "/"                 # only our own pages
             hq = await (await s.get(f"{o}/agents", headers=H)).text()
             assert "AGENT WORLD" in hq and "factory.js" in hq and "planet.js" in hq
-            assert "pGuide" in hq                                  # the how-to guide button
+            assert "pGuide" in hq and "pBed" in hq                 # the how-to guide and bedtime buttons
+            r = await s.get(f"{o}/static/sleep.js", headers=H)
+            assert r.status == 200 and "bedtimeHtml" in await r.text()
             r = await s.get(f"{o}/static/robot.js", headers=H)
             assert r.status == 200 and "animateRobot" in await r.text()
             r = await s.get(f"{o}/static/models/xtech-rigged.glb", headers=H)

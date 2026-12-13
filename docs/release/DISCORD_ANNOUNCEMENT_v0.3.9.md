@@ -14,6 +14,7 @@
   - An **idea globe** floats over the fountain with your real job goals and your agents' newest thoughts orbiting it.
   - Buildings got real detail: sidewalks, entrances with awnings, rooftop units, benches.
   - **"How agents work"** guide with templates you can hire in one click, and **"Change how it works"** to edit an agent's name, job, personality, instructions, brain, tools and limits.
+- **Bedtime** button in both worlds: choose Automatic, your own sleep and wake times (Pacific time), or Never sleep. Wake one robot or everyone up to work for 2 hours, or send them to bed early.
 - Paper trading only. Real-money trading stays locked.
 
 **Install**: run JARVIS-Setup-0.3.9.exe. If the Stock or Agent World is running, restart the PC first so the new Worlds server starts. Windows SmartScreen may warn because the app isn't signed: More info > Run anyway.

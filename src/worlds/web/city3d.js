@@ -13,6 +13,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { asleep as bedAsleep, bindBedtime, bedtimeHtml } from "/static/sleep.js";
 import { animateRobot, isSitting, LIE, loadRobot, makeRobot, robotReady, SEAT } from "/static/robot.js";
 
 const ET = "America/New_York";
@@ -859,7 +860,7 @@ function poseRobot(t, b) {
       bm(2.1, .06, .06, neon, 0, 2.0, -3.7);
     }
     anim.sipAt = Infinity;                 // the XTECH robot doesn't hold the old robot's cup
-    const offDay = !b || (!marketOpen() && !inTrade) || ["stopped", "paused"].includes(b?.status);
+    const offDay = bedAsleep("stock", b?.id, !b || (!marketOpen() && !inTrade) || ["stopped", "paused"].includes(b?.status));
     const mode = celebrating ? "cheer" : sad ? "sad" : pointing ? "wave" : dead ? "sad" : offDay ? "sleep" : "sittype";
     animateRobot(R.x, t, mode, inTrade || signal ? 1.7 : 1);
     if (mode === "sleep") {                 // tucked into bed
@@ -1292,6 +1293,11 @@ const life = (() => {
 // pretend events (clearly labelled) so you can see every animation when the market is closed.
 loadRobot().catch(() => null);
 const KINDS = { signal: "💡", skipped: "✋", rejected: "⛔", entry: "🟢", exit: "🏁", stop_moved: "🛡", info: "ℹ", error: "⚠" };
+// asleep by the user's bedtime setting; "automatic" = the market is closed or the bot is off (never mid-trade)
+function stockAsleep(b, id) {
+  const running = b && !["stopped", "paused", "error"].includes(b.status) && !b.killed;
+  return bedAsleep("stock", id, (!marketOpen() || !running) && !b?.position);
+}
 const crew = (() => {
   const layer = document.createElement("div"); layer.className = "c3-thoughts"; wrap.appendChild(layer);
   const bubbles = new Map();   // bot id -> element
@@ -1380,7 +1386,8 @@ const crew = (() => {
       if (r) {
         const running = b && !["stopped", "paused", "error"].includes(b.status) && !b.killed;
         // done for the day (market closed, or the bot is switched off): asleep in bed. The demo show wakes everyone.
-        const asleep = !demo.on && (!marketOpen() || !running) && !b?.position;
+        const asleep = !demo.on && stockAsleep(b, id);
+        tw.asleep = asleep;
         let mode = asleep ? "sleep" : running || demo.on ? "sittype" : "sit", speed = 1;
         if ((S3.celebrate[id] || 0) > now) mode = "cheer";
         else if ((anim.sadUntil[id] || 0) > now) mode = "sad";
@@ -1453,6 +1460,21 @@ const crew = (() => {
 wrap.insertAdjacentHTML("beforeend", `<div class="c3-demo-banner" id="c3DemoBanner" hidden>DEMO SHOW: pretend events to show the animations. No trades, nothing saved, not real data.</div>`);
 document.getElementById("c3Team").insertAdjacentHTML("afterend", `<button class="c3-team" id="c3Demo" title="Plays pretend events so you can see the animations (nothing is traded)">✨ Demo show</button>`);
 document.getElementById("c3Demo").addEventListener("click", () => crew.setDemo(!crew.demo.on));
+// bedtime: automatic (asleep when the market is closed or the bot is off), the user's own times, or never
+document.getElementById("c3Demo").insertAdjacentHTML("afterend", `<button class="c3-team" id="c3Bed" title="When the robots sleep, and waking them up">🌙 Bedtime</button>`);
+wrap.insertAdjacentHTML("beforeend", `<div class="c3-bedpanel" id="c3BedPanel" hidden></div>`);
+function drawBedtime() {
+  const el = document.getElementById("c3BedPanel");
+  const rows = (S3.state?.bots || []).map(b => ({ id: b.id, name: b.config.name, asleep: !crew.demo.on && stockAsleep(b, b.id) }));
+  el.innerHTML = `<h4>Bedtime <button class="bt-x" title="Close">✕</button></h4>
+    <p>Robots sleep in the bed next to their desk. Waking one keeps it at its desk for a while. Bots keep trading by their own rules either way: this only changes what you see.</p>
+    ${bedtimeHtml("stock", rows, "market closed or bot off")}`;
+  el.querySelector(".bt-x").addEventListener("click", () => { el.hidden = true; });
+  bindBedtime("stock", el, () => setTimeout(drawBedtime, 60));
+}
+document.getElementById("c3Bed").addEventListener("click", () => {
+  const el = document.getElementById("c3BedPanel"); el.hidden = !el.hidden; if (!el.hidden) drawBedtime();
+});
 
 // --- render loop: runs only while the City tab is on screen -------------------------------------
 const clock = new THREE.Clock();

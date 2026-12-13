@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { asleep as bedAsleep, bindBedtime, bedtimeHtml, override as bedOverride } from "/static/sleep.js";
 import { animateRobot, LIE, loadRobot, makeRobot as makeXtech, robotReady, setRobotEnv } from "/static/robot.js";
 
 const $ = id => document.getElementById(id);
@@ -421,6 +422,8 @@ function syncRobots() {
 }
 // at night idle agents go to bed: one bed each, lined up in front of their building
 const BED_TOP = .5, RH = 2.4;
+// asleep by the user's bedtime setting (automatic = at night); a robot at work never sleeps
+const wantsBed = b => !b.busy && bedAsleep("agents", b.agent.id, night);
 function bedOf(b) {
   if (b.bed) return b.bed;
   const p = PLACES[b.place], s = b.slot;
@@ -437,12 +440,12 @@ function bedOf(b) {
   BOX(.9, .16, .45, std(0xffffff, { roughness: .9 }), 0, .55, -1.2, g);         // pillow
   BOX(1.3, .9, .12, wood, 0, .45, -1.6, g);                                     // headboard
   for (const x of [-.58, .58]) for (const z of [-1.5, 1.5]) BOX(.1, .2, .1, wood, x, .05, z, g);
-  g.visible = night; scene.add(g); b.bed = g;
+  g.visible = true; scene.add(g); b.bed = g;
   return g;
 }
 function pickTarget(b) {
   const p = PLACES[b.place];
-  b.toBed = night && !b.busy;
+  b.toBed = wantsBed(b);
   if (b.toBed) { b.target.copy(bedOf(b).position); return; }
   if (b.busy) {   // at the door, side by side
     const s = b.slot, off = (s % 6 - 2.5) * 1.6;
@@ -551,8 +554,8 @@ function tick() {
   letters = letters.filter(l => { l.t += dt; l.m.position.addScaledVector(l.v, dt); l.m.rotation.y += dt * 3; l.m.material.opacity = Math.max(0, 1 - l.t / 4); if (l.t > 4) { scene.remove(l.m); return false; } return true; });
   const rect = canvas.getBoundingClientRect();
   for (const b of robots.values()) {
-    if (b.toBed !== (night && !b.busy)) { b.hasTarget = false; b.wait = 0; }   // bedtime, or up for work
-    if (b.bed) b.bed.visible = night;
+    if (b.toBed !== wantsBed(b)) { b.hasTarget = false; b.wait = 0; }   // bedtime, or up for work
+    if (b.bed) b.bed.visible = night || b.toBed;
     if (b.wait > 0) b.wait -= dt;
     else {
       if (!b.hasTarget || b.g.position.distanceTo(b.target) < .3) { if (b.hasTarget && !b.busy) b.wait = 1 + b.r() * 3; pickTarget(b); b.hasTarget = true; }
@@ -630,8 +633,9 @@ async function showAgent(id) {
     <p><span class="pill">${esc(a.live?.status || "idle")}</span> ${a.live?.run ? `<button id="pRun">See the job</button>` : ""}</p>
     <h4>Thoughts and actions <small>this session, real events</small></h4>
     <div class="pfeed">${mine.map(feedRow).join("") || `<p class="small">Nothing yet. Thoughts show here while it works.</p>`}</div>
-    <p><button id="pEdit">✎ Change how it works</button> <button class="danger" id="pFire">Remove this agent</button></p><p class="small" id="pAgentMsg"></p>`;
+    <p><button id="pSleep">${robots.get(id) && wantsBed(robots.get(id)) ? "☀ Wake up" : "🌙 Go to bed"}</button> <button id="pEdit">✎ Change how it works</button> <button class="danger" id="pFire">Remove this agent</button></p><p class="small" id="pAgentMsg"></p>`;
   $("pEdit").addEventListener("click", () => editAgent(a));
+  $("pSleep").addEventListener("click", () => { bedOverride("agents", id, !!robots.get(id) && wantsBed(robots.get(id))); setTimeout(() => showAgent(id), 50); });
   $("pRun")?.addEventListener("click", () => showRun(a.live.run));
   $("pFire").addEventListener("click", async () => {
     if (!confirm(`Remove ${a.name}? Its settings are deleted; past jobs stay in the log.`)) return;
@@ -669,6 +673,14 @@ async function editAgent(a) {
     try { await api(`/api/agents/${a.id}`, body, "PUT"); await load(); showAgent(a.id); }
     catch (err) { $("pEditMsg").textContent = err.message; }
   });
+}
+// bedtime: automatic (asleep at night), the user's own times, or never; wake or bed anyone
+function showBedtime() {
+  sel = { kind: "bedtime", id: "" };
+  const rows = AG.map(a => { const b = robots.get(a.id); return { id: a.id, name: a.name, asleep: !!b && wantsBed(b) }; });
+  $("pPanel").innerHTML = `<h3>Bedtime</h3><p class="small">Agents go to bed in front of their building and get up when a job needs them.
+    Waking one up keeps it awake for a while, ready to work.</p>${bedtimeHtml("agents", rows, "asleep at night, 7 PM to 6 AM")}`;
+  bindBedtime("agents", $("pPanel"), () => setTimeout(showBedtime, 50));
 }
 // the guide: what agents are, how to use them, and the templates
 function showGuide() {
@@ -794,6 +806,7 @@ window.Planet = {
     $("pNight").addEventListener("click", () => { manualUntil = Date.now() + 3600e3; setNight(!night); });
     setInterval(clockTick, 15000);
     $("pGuide").addEventListener("click", showGuide);
+$("pBed").addEventListener("click", showBedtime);
 $("pBrain").addEventListener("click", () => { showBrain(); goTo(new THREE.Vector3(PLACES.brain.x, 0, PLACES.brain.z), 34); });
     $("pJobs").addEventListener("click", () => { showJobs(); goTo(new THREE.Vector3(0, 0, 0), 26); });
     setInterval(load, 15000);
