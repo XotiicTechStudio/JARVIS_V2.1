@@ -586,13 +586,73 @@ async function showAgent(id) {
     <p><span class="pill">${esc(a.live?.status || "idle")}</span> ${a.live?.run ? `<button id="pRun">See the job</button>` : ""}</p>
     <h4>Thoughts and actions <small>this session, real events</small></h4>
     <div class="pfeed">${mine.map(feedRow).join("") || `<p class="small">Nothing yet. Thoughts show here while it works.</p>`}</div>
-    <p><button class="danger" id="pFire">Remove this agent</button></p><p class="small" id="pAgentMsg"></p>`;
+    <p><button id="pEdit">✎ Change how it works</button> <button class="danger" id="pFire">Remove this agent</button></p><p class="small" id="pAgentMsg"></p>`;
+  $("pEdit").addEventListener("click", () => editAgent(a));
   $("pRun")?.addEventListener("click", () => showRun(a.live.run));
   $("pFire").addEventListener("click", async () => {
     if (!confirm(`Remove ${a.name}? Its settings are deleted; past jobs stay in the log.`)) return;
     try { await api(`/api/agents/${id}`, undefined, "DELETE"); await load(); showPlace(placeOf(a)); }
     catch (err) { $("pAgentMsg").textContent = err.message; }
   });
+}
+const TOOL_INFO = { note: "write notes", read_file: "read files in its folder", write_file: "save files in its folder",
+  list_files: "list its folder", calc: "do maths", web_search: "search the web", web_read: "read a web page" };
+const ROLE_INFO = { manager: "splits the job into tasks and hands them out", planner: "makes the plan", researcher: "finds facts",
+  specialist: "does one kind of work well", writer: "writes the result", reviewer: "checks the work and can send it back" };
+// edit an agent: name, role, personality, instructions, model, tools and limits (PUT /api/agents/{id})
+async function editAgent(a) {
+  const models = await api("/api/agents/models").catch(() => ({}));
+  const names = (models.models || models.available || []).map(m => typeof m === "string" ? m : m.name).filter(Boolean);
+  $("pPanel").innerHTML = `<h3>Change ${esc(a.name)}</h3>
+    <form id="pEditF" class="pform">
+      <label>Name <input name="name" maxlength="40" value="${esc(a.name)}" required></label>
+      <label>Job (role) <select name="role">${Object.entries(ROLE_INFO).map(([r, d]) => `<option value="${r}"${r === a.role ? " selected" : ""}>${r}: ${d}</option>`).join("")}</select></label>
+      <label>Personality <small>how it talks</small><input name="personality" maxlength="200" value="${esc(a.personality || "")}"></label>
+      <label>Instructions <small>what it should always do or never do</small><textarea name="instructions" rows="5" maxlength="2000">${esc(a.instructions || "")}</textarea></label>
+      <label>Brain (local model) <select name="model"><option value="">World default</option>${names.map(m => `<option${m === a.model ? " selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
+      <fieldset><legend>Tools it may use</legend>${Object.entries(TOOL_INFO).map(([t, d]) => `<label class="pcheck"><input type="checkbox" name="tools" value="${t}"${a.tools.includes(t) ? " checked" : ""}> ${t} <small>${d}</small></label>`).join("")}</fieldset>
+      <label>Steps per task <small>1 to 30</small><input name="max_iterations" type="number" min="1" max="30" value="${a.max_iterations}"></label>
+      <label>Seconds per task <small>30 to 3600</small><input name="timeout_s" type="number" min="30" max="3600" value="${a.timeout_s}"></label>
+      <p><button class="primary" type="submit">Save</button> <button type="button" id="pEditX">Cancel</button></p>
+      <p class="small" id="pEditMsg">You can't change an agent while it is working.</p>
+    </form>`;
+  $("pEditX").addEventListener("click", () => showAgent(a.id));
+  $("pEditF").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    const body = { name: f.get("name").trim(), role: f.get("role"), personality: f.get("personality"), instructions: f.get("instructions"),
+      model: f.get("model"), tools: f.getAll("tools"), max_iterations: Number(f.get("max_iterations")), timeout_s: Number(f.get("timeout_s")) };
+    try { await api(`/api/agents/${a.id}`, body, "PUT"); await load(); showAgent(a.id); }
+    catch (err) { $("pEditMsg").textContent = err.message; }
+  });
+}
+// the guide: what agents are, how to use them, and the templates
+function showGuide() {
+  sel = { kind: "guide", id: "" };
+  const tpl = Object.entries(TEMPLATES).map(([k, t]) => `<div class="ptpl"><b>${esc(t.name)}</b> <span class="pill">${esc(t.role)}</span>
+      <small>${esc(t.personality || t.instructions || "").slice(0, 140)}</small>
+      <small>Tools: ${(t.tools || []).map(esc).join(", ") || "none"}</small>
+      <button data-hire="${esc(k)}">Hire one</button></div>`).join("") || `<p class="small">No templates from the server.</p>`;
+  $("pPanel").innerHTML = `<h3>How agents work</h3>
+    <p><b>What is an agent?</b> A little worker that runs on your PC's own AI (Ollama). It reads a task, thinks, uses its tools
+      (notes, files in its own folder, maths, web search if you allow it), and writes a result. Nothing leaves your PC unless you give it web tools.</p>
+    <p><b>Teams.</b> A job needs a <i>manager</i> (splits the job up), a <i>reviewer</i> (checks the work and can send it back)
+      and at least one worker (planner, researcher, writer or specialist).</p>
+    <h4>How to use it</h4>
+    <ol class="small">
+      <li>Click a building and press <b>Hire</b>, or hire a template below. <b>Hire a starter team</b> on the job board makes a full team.</li>
+      <li>Click the <b>fountain</b> (the idea globe) to open the job board. Type what you want, tick a team, press <b>Start the job</b>.</li>
+      <li>Watch the robots walk to work. Their thoughts show in the <b>Brain feed</b> and orbit the globe.</li>
+      <li>When it's done a letter flies from the Post Office. Open the job to read the report and the review.</li>
+      <li>Click a robot, then <b>Change how it works</b> to edit its name, job, personality, instructions, brain, tools and limits.</li>
+    </ol>
+    <p class="small">Agents can only use the tools you tick. They can't touch your files outside their own folder, spend money or install anything.</p>
+    <h4>Templates</h4><div class="ptpls">${tpl}</div><p class="small" id="pGuideMsg"></p>`;
+  $("pPanel").querySelectorAll("[data-hire]").forEach(b => b.addEventListener("click", async () => {
+    const t = TEMPLATES[b.dataset.hire], dep = { manager: "brain", planner: "brain", reviewer: "exam", writer: "studio", researcher: "data" }[t.role];
+    try { await api("/api/agents", { template: b.dataset.hire, department: PLACES[dep || "idea"].deps[0] }); await load(); $("pGuideMsg").textContent = `Hired a ${t.name}.`; }
+    catch (err) { $("pGuideMsg").textContent = err.message; }
+  }));
 }
 function feedRow(e) {
   const who = AG.find(a => a.id === e.agent)?.name || e.name || "";
@@ -688,7 +748,8 @@ window.Planet = {
     showJobs();
     $("planetHome").addEventListener("click", goHome);
     $("pNight").addEventListener("click", () => setNight(!night));
-    $("pBrain").addEventListener("click", () => { showBrain(); goTo(new THREE.Vector3(PLACES.brain.x, 0, PLACES.brain.z), 34); });
+    $("pGuide").addEventListener("click", showGuide);
+$("pBrain").addEventListener("click", () => { showBrain(); goTo(new THREE.Vector3(PLACES.brain.x, 0, PLACES.brain.z), 34); });
     $("pJobs").addEventListener("click", () => { showJobs(); goTo(new THREE.Vector3(0, 0, 0), 26); });
     setInterval(load, 15000);
   },
