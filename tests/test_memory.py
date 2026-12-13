@@ -116,3 +116,23 @@ def test_only_lasting_facts_are_learned():
     assert [k for k in keep if not lasting_fact(k)] == []
     assert parse_facts("The user is holding on\nThe user likes Roblox games\nNONE") == [
         "The user likes Roblox games"]
+
+
+async def test_forget_needs_approval_and_the_exact_text(services):
+    from jarvis.core.permissions import Risk
+
+    mem, box = services.memory, services.tools
+    a = await mem.add(USER, "My car is a blue Civic")
+    forget = box.tools["forget"]
+    assert forget.risk == Risk.ASK                       # the user's click in Approvals
+    assert f"#{a}" in await box.tools["recall"].run({"query": "car"})
+    wrong = await forget.run({"id": a, "text": "My bike is red"})
+    assert wrong.startswith("Not done") and await mem.search("Civic")
+    assert (await forget.run({"id": 999, "text": "x"})).startswith("Not done")
+    ok = await forget.run({"id": a, "text": "my car is a  blue civic"})
+    assert ok.startswith("Forgot") and not await mem.search("Civic")
+    # the whole app came up with the new tools in it
+    import sys
+
+    assert "reminder_save" in box.tools
+    assert ("screen_point" in box.tools) == (sys.platform == "win32")
