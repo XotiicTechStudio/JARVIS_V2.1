@@ -85,7 +85,7 @@ try {
 const S3 = { state: null, perf: null, trades: [], events: {}, chart: {}, botPerf: {}, botTrades: {}, celebrate: {}, selected: null, onSelect: () => {} };
 
 if (renderer) {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));   // more pixels cost frames, not looks
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
 }
@@ -303,7 +303,7 @@ function buildTower(id, k, n) {
   const mats = [];
   const winMat = (seed, cols, rows, lit = .6) => {
     const tex = windowTex(seed, cols, rows, lit);
-    const m = new THREE.MeshPhysicalMaterial({ color: 0x080205, map: tex, emissiveMap: tex, emissive: 0xffd6dc, emissiveIntensity: 1, roughness: .32, metalness: .45, clearcoat: 1, clearcoatRoughness: .25 });
+    const m = new THREE.MeshStandardMaterial({ color: 0x080205, map: tex, emissiveMap: tex, emissive: 0xffd6dc, emissiveIntensity: 1, roughness: .3, metalness: .5 });
     mats.push(m); return m;
   };
   const neonM = new THREE.MeshBasicMaterial({ color: 0xff2a4f, toneMapped: false });
@@ -391,7 +391,7 @@ function buildTower(id, k, n) {
   });
   // trees at the plaza corners and along the front
   const treeM = new THREE.MeshStandardMaterial({ color: 0x2a0710, emissive: 0xff2a4f, emissiveIntensity: .35, roughness: .6 });
-  for (const [x, z] of [[-8.6, 8.6], [8.6, 8.6], [-8.6, -8.6], [8.6, -8.6], [-3.5, 8.8], [3.5, 8.8]]) {
+  for (const [x, z] of [[-8.6, -8.6], [8.6, -8.6], [-8.6, 2], [8.6, 2]]) {
     const t = new THREE.Mesh(new THREE.ConeGeometry(.75, 2.2, 10), treeM); t.position.set(x, 1.9, z); g.add(t);
   }
   // halo + beam (each bot its own colour) and a label above
@@ -1329,7 +1329,7 @@ const crew = (() => {
   const deskMat = new THREE.MeshStandardMaterial({ color: 0x1a1216, roughness: .35, metalness: .6 });
   const chairMat = new THREE.MeshStandardMaterial({ color: 0x0c0a0c, roughness: .55, metalness: .3 });
   function station(tw) {
-    const g = new THREE.Group(); g.position.set(0, 0, 11.5); g.rotation.y = 1.05;   // 3/4 view from the plaza
+    const g = new THREE.Group(); g.position.set(0, .8, 15.5); g.rotation.y = .35;   // in the office in front of the tower
     const box = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
     box(1.7, .25, 1.6, chairMat, 0, SEAT_TOP - .12, -.15);                      // seat
     box(1.7, 2.3, .22, chairMat, 0, SEAT_TOP + 1.2, -1.05).rotation.x = -.12;    // backrest
@@ -1364,8 +1364,22 @@ const crew = (() => {
     bbox(1.8, .3, .9, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9 }), 0, 1.32, -3.3);   // pillow
     bbox(2.6, 2.2, .25, deskMat, 0, 1.1, -4.1);                                                   // headboard
     bbox(2.2, .06, .06, glow, 0, 2.1, -3.96);                                                     // neon trim
-    const light = new THREE.PointLight(tw.color, 6, 9, 1.6); light.position.set(0, 4.2, 1.6); g.add(light);
-    const key = new THREE.SpotLight(0xffffff, 60, 18, .7, .6, 1.2); key.position.set(3, 9, 6); key.target.position.set(0, 3, 0); g.add(key, key.target);
+    // the office around desk and bed: floor, a solid back wall, glass sides and a glass roof with neon
+    // edges, so you look in from the plaza. No lights of its own (lights were what made the city slow).
+    const office = new THREE.Group(); g.add(office);
+    const W = 11.6, D = 10.6, H = 9.2, cx = -1.5, cz = .3;
+    const floorM = new THREE.MeshStandardMaterial({ color: 0x1b0a10, roughness: .4, metalness: .3 });
+    const wallM = new THREE.MeshStandardMaterial({ color: 0x14060b, roughness: .6, emissive: new THREE.Color(tw.color).multiplyScalar(.08) });
+    const glassM = new THREE.MeshBasicMaterial({ color: 0xffe6ea, transparent: true, opacity: .025, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+    const ob = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(cx + x, y, cz + z); office.add(o); return o; };
+    ob(W, .2, D, floorM, 0, .1, 0);
+    ob(W, H, .3, wallM, 0, H / 2, -D / 2);                       // back wall
+    ob(.12, H, D, glassM, -W / 2, H / 2, 0); ob(.12, H, D, glassM, W / 2, H / 2, 0);
+    ob(W, H, .12, glassM, 0, H / 2, D / 2);   // open roof: you look in from above
+    const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W, H, D)), new THREE.LineBasicMaterial({ color: tw.color, toneMapped: false }));
+    frame.position.set(cx, H / 2, cz); office.add(frame);
+    ob(W - 1, .08, .3, glow, 0, H - .25, -D / 2 + .3);            // ceiling light strip
+    const light = { intensity: 0, color: new THREE.Color() };    // kept so older code paths stay simple
     tw.group.add(g);
     g.traverse(o => { if (o.isMesh) { o.userData.bot = tw.hit.userData.bot; } });
     return { g, screen, light, bed };
@@ -1419,8 +1433,6 @@ const crew = (() => {
         tw.station.bed.userData.cover.visible = zk > .9; tw.station.bed.userData.flat.visible = zk <= .9;
         const st = tw.station, glowK = age < 4 ? 1 - age / 4 : 0;
         st.screen.material.opacity = .45 + glowK * .5 + (mode === "sittype" ? Math.sin(t * 9) * .04 : 0);
-        st.light.intensity = 5 + glowK * 25;
-        if (glowK > 0) st.light.color.set(p.color ?? tw.color); else st.light.color.set(tw.color);
       }
       // the thought bubble over the robot's head
       let el = bubbles.get(id);
@@ -1502,7 +1514,7 @@ function resize() {
   const w = wrap.clientWidth, h = wrap.clientHeight;
   if (w === size[0] && h === size[1]) return;
   size = [w, h];
-  renderer.setSize(w, h, false); composer.setSize(w, h);
+  renderer.setSize(w, h, false); composer.setSize(w, h); bloom?.setSize(Math.round(w / 2), Math.round(h / 2));
   for (const cam of [cityCam, deskCam]) { cam.aspect = w / h; cam.updateProjectionMatrix(); }
 }
 function frame() {
