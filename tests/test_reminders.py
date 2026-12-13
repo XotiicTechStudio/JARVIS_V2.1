@@ -133,3 +133,22 @@ async def test_a_scheduled_job_starts_the_agent_team_at_its_time(services):
     assert note.title == "Scheduled job" and "sum up the tech news" in note.body
     left = {i.id: i for i in await store.open()}
     assert left[job.id].due is not None        # weekdays: moved on to its next time
+
+
+async def test_snooze_rings_the_last_one_again_later(db):
+    t = [NOW.timestamp()]
+    store = Commitments(db, clock=lambda: t[0])
+    with pytest.raises(BadWhen):
+        await store.snooze("in 10m")                       # nothing has rung
+    r = await store.add("tea", "in 1m")
+    t[0] += 120
+
+    async def ring(item, late):
+        pass
+
+    assert await store.ring_due(ring) == 1 and not await store.open()
+    back = await store.snooze("in 10m")
+    assert back.id == r.id and back.status == "open"
+    assert back.due == t[0] + 600
+    t[0] += 601
+    assert await store.ring_due(ring) == 1

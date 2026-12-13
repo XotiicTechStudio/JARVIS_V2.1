@@ -40,6 +40,20 @@ def install(box: ToolBox, store: Commitments) -> None:
             return f"Not changed: {e}."
         return f"Now: {it.line()}."
 
+    async def snooze(a: dict[str, Any]) -> str:
+        try:
+            it = await store.snooze(str(a.get("due") or "in 10m"),
+                                    int(a["id"]) if a.get("id") else None)
+        except BadWhen as e:
+            return f"Not snoozed: {e}."
+        return f"Snoozed: {it.line()}."
+
+    box.add(Tool(
+        "reminder_snooze", "Snooze a reminder that just rang (or #id): it rings again at due "
+        "('in 10m' by default).", Risk.SAFE, snooze,
+        {"due": Param("string", "When to ring again, e.g. 'in 10m'", max_len=40),
+         "id": Param("integer", "Its number (optional: the last one that rang)", minimum=1)},
+        (), summary=lambda a: f"Snooze {a.get('due') or 'in 10m'}"))
     box.add(Tool(
         "reminder_save", "Save a reminder the user asked for ('remind me to X in 20m / at 9') "
         "or a commitment they made ('I'll finish it by Friday'). due: 'in 90s', 'in 1h30m', "

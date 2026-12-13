@@ -111,6 +111,31 @@ class Commitments:
         self.changed.set()
         return item
 
+    async def snooze(self, due: str, cid: int | None = None) -> Item:
+        """Ring it again later: the numbered item, or the one that rang last."""
+        now = self.clock()
+        at = parse_due(due or "in 10m", datetime.fromtimestamp(now))
+        if at is None:
+            raise BadWhen("say for how long, e.g. 'in 10m'")
+
+        def write(s: object) -> Item:
+            if cid is None:
+                c = s.scalars(select(Commitment).where(  # type: ignore[attr-defined]
+                    Commitment.reminded_at.is_not(None)).order_by(
+                    Commitment.reminded_at.desc()).limit(1)).first()
+            else:
+                c = s.get(Commitment, cid)  # type: ignore[attr-defined]
+            if c is None:
+                raise BadWhen("nothing has rung yet to snooze" if cid is None
+                              else f"there's no #{cid}")
+            c.due, c.reminded_at, c.status, c.done_at = at.timestamp(), None, "open", None
+            if c.repeat:
+                c.repeat_from = c.repeat_from or c.due
+            return _item(c)
+        item = await self.db.write(write)
+        self.changed.set()
+        return item
+
     async def ring_due(self, ring: Callable[[Item, bool], Awaitable[None]]) -> int:
         """Ring everything due now that hasn't rung. late=True when it came due over 2 minutes
         ago (JARVIS was off). Returns how many rang."""
