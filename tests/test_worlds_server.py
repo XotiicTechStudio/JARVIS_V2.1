@@ -200,3 +200,27 @@ async def test_paper_test_replays_recent_days_and_broker_api(tmp_path: Path, mon
             assert (await c.post(o + "/api/broker/close-all", json={})).status == 400
     finally:
         await s.stop()
+
+
+async def test_exam_and_starter_pack(srv: WorldsServer):
+    """The exam runs every team bot on downloaded history; the starter pack adds only the passed
+    ones, trading on paper. With no data at all nothing is invented."""
+    async def history(sym: str, days: int = 29):
+        return synth(10, seed=len(sym), drift=0.0003)
+
+    srv.history = history
+    async with aiohttp.ClientSession(headers=auth()) as s:
+        r = await s.post(srv.origin + "/api/lab/starter", json={})
+        assert r.status == 400                                   # no exam yet
+        assert (await s.post(srv.origin + "/api/lab/exam", json={})).status == 200
+        for _ in range(600):
+            j = await (await s.get(srv.origin + "/api/lab/exam")).json()
+            if not j["running"]:
+                break
+            await asyncio.sleep(0.1)
+        assert j["results"] and all("verdict" in x for x in j["results"])
+        passed = {x["bot"] for x in j["results"] if x.get("passed")}
+        r = await (await s.post(srv.origin + "/api/lab/starter", json={})).json()
+        assert set(r["added"]) == passed
+        for key in passed:
+            assert srv.sup.runners[key].cfg.auto_trade

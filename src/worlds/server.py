@@ -13,12 +13,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import csv
+import dataclasses
 import hmac
 import io
 import json
 import os
 import secrets
 import sys
+import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -31,7 +33,7 @@ from worlds.agents.factory import Factory, row_info
 from worlds.agents.models import TEMPLATES
 from worlds.agents.store import AgentStore
 from worlds.agents.world import AgentWorld
-from worlds.botlab import TEAM, BotLab
+from worlds.botlab import TEAM, BotLab, prove
 from worlds.custom import CustomBots
 from worlds.feed import LiveYahooFeed, ReplayFeed
 from worlds.live import AlpacaError
@@ -43,7 +45,7 @@ from worlds.trading.clock import session_date
 from worlds.trading.metrics import summarize
 from worlds.trading.models import Trade, load_csv
 from worlds.trading.risk import PROFILES
-from worlds.trading.strategies import RULES
+from worlds.trading.strategies import RULES, StrategyConfig
 
 COOKIE = "worlds_session"
 STATIC = Path(__file__).parent / "web"
@@ -132,6 +134,8 @@ class WorldsServer:
         self._runner: web.AppRunner | None = None
         self.custom = custom or CustomBots(sup.store.path.parent)
         self.lab = lab or BotLab()
+        self._exam: asyncio.Task[None] | None = None
+        self.history = LiveYahooFeed().history   # real 1-minute bars, ~29 days (tests swap it)
 
     @property
     def origin(self) -> str:
@@ -575,6 +579,77 @@ class WorldsServer:
         days = len({b.ts.date() for b in next(iter(bars.values()))})
         return web.json_response({"rows": rows, "days": days})
 
+    # --- the exam (the video's 4 steps) and the starter pack -----------------------------------
+    async def lab_exam(self, request: web.Request) -> web.Response:
+        return web.json_response({**(self.sup.store.get("exam") or {"results": []}),
+                                  "running": self._exam is not None and not self._exam.done()})
+
+    async def lab_exam_start(self, request: web.Request) -> web.Response:
+        if self._exam is not None and not self._exam.done():
+            raise BadRequest("the exam is already running")
+
+        async def work() -> None:
+            syms = sorted({t["symbol"] for t in TEAM.values()})
+            bars: dict[str, list[Any]] = {}
+            for sym in syms:
+                try:
+                    got = await self.history(sym, 29)
+                except Exception:  # noqa: BLE001 - no data for one symbol skips its bots
+                    got = []
+                if len(got) >= 500:
+                    bars[sym] = got
+            if not bars:
+                self.sup.note("*", "error", "exam: couldn't download market history")
+                return
+
+            def run_all() -> list[dict[str, Any]]:
+                out = []
+                for key, t in TEAM.items():
+                    if t["symbol"] not in bars:
+                        continue
+                    try:
+                        r = prove(bars[t["symbol"]], botcfg.strategy_from_dict(t["strategy"]),
+                                  t["symbol"], key)
+                    except Exception as e:  # noqa: BLE001
+                        r = {"bot": key, "symbol": t["symbol"], "passed": False,
+                             "verdict": f"couldn't test: {str(e)[:150]}"}
+                    out.append({**r, "name": t["name"]})
+                return out
+
+            results = await asyncio.to_thread(run_all)
+            self.sup.store.set("exam", {"at": time.time(), "results": results})
+            n = sum(1 for r in results if r.get("passed"))
+            self.sup.note("*", "info", f"exam finished: {n} of {len(results)} bots passed")
+
+        self._exam = asyncio.ensure_future(work())
+        return web.json_response({"running": True})
+
+    async def lab_starter(self, request: web.Request) -> web.Response:
+        """Add the bots that passed the latest exam, trading on paper by themselves. Real money
+        stays behind its own lock and arming on this PC."""
+        exam = self.sup.store.get("exam") or {}
+        passed = [r for r in exam.get("results", []) if r.get("passed")]
+        if not exam:
+            raise BadRequest("run the exam first")
+        added = []
+        for r in passed:
+            key = r["bot"]
+            if key in self.sup.runners or key not in TEAM:
+                continue
+            t = TEAM[key]
+            known = {f.name for f in dataclasses.fields(StrategyConfig)}
+            tuned = r.get("settings") or {}
+            strat = {**t["strategy"], **{k: v for k, v in tuned.items() if k in known}}
+            extra = {k: v for k, v in tuned.items() if k not in known}
+            if extra:
+                strat["params"] = {**strat.get("params", {}), **extra}
+            self.sup.create_bot({**t, "strategy": strat, "id": key, "auto_trade": True,
+                                 "profile": "low",
+                                 "notes": f"Starter pack: passed the exam ({r['exam_days'][0]} to "
+                                          f"{r['exam_days'][1]}). {t.get('notes', '')}"[:300]})
+            added.append(key)
+        return web.json_response({"added": added, "passed": len(passed), **self.sup.state()})
+
     async def speed(self, request: web.Request) -> web.Response:
         """Change how fast the replay plays (market seconds per real second), while it runs."""
         d = await self._body(request)
@@ -836,6 +911,9 @@ class WorldsServer:
         p("/api/lab/team", self.lab_team)
         p("/api/lab/tryout", self.lab_tryout)
         p("/api/lab/reload", self.lab_reload)
+        g("/api/lab/exam", self.lab_exam)
+        p("/api/lab/exam", self.lab_exam_start)
+        p("/api/lab/starter", self.lab_starter)
         g("/api/broker", self.broker_status)
         g("/api/broker/account", self.broker_account)
         g("/api/broker/trades", self.broker_trades)

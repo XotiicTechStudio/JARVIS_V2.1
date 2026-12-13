@@ -253,3 +253,20 @@ dialog::backdrop { background: #000a; }
 .pre { white-space: pre-wrap; font-size: 12px; max-height: 240px; overflow-y: auto; }
 @media (max-width: 1000px) { .planet { grid-template-columns: 1fr; } .planet-wrap { height: 64vh; } }
 .ptip small { display: block; }
+
+/* Brain Lab + exam */
+.brains { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.brain { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; cursor: pointer; background: #ffffff05; transition: box-shadow .4s, border-color .4s; }
+.brain:hover, .brain.sel { border-color: #ff6b81; }
+.brain.fresh { box-shadow: 0 0 18px #ff5c7a66; border-color: #ff5c7a; }
+.brain-head { display: flex; align-items: center; gap: 8px; } .brain-head small { color: var(--muted); margin-left: auto; }
+.brain-orb { width: 14px; height: 14px; border-radius: 50%; background: #555; flex: none; }
+.brain-orb.on { background: radial-gradient(circle at 35% 35%, #fff, #ff5c7a 45%, #7a0018); animation: orb 2.4s ease-in-out infinite; }
+@keyframes orb { 50% { box-shadow: 0 0 12px #ff5c7a; transform: scale(1.15); } }
+.brain-think { font-size: 13px; min-height: 40px; } .brain-think small, .brain > small { color: var(--muted); }
+.brain-strip { display: flex; gap: 2px; height: 10px; }
+.brain-strip i { flex: 1; max-width: 10px; border-radius: 2px; background: #444; }
+.brain-strip .bk-signal { background: #ffd36b; } .brain-strip .bk-entry { background: #38e08c; } .brain-strip .bk-exit { background: #ff5c7a; }
+.brain-strip .bk-skipped { background: #7a7f8c; } .brain-strip .bk-rejected { background: #ff9f43; } .brain-strip .bk-stop_moved { background: #7fe3ff; }
+.brainlog { max-height: 60vh; overflow-y: auto; } .brainlog .bk { color: var(--muted); font-size: 12px; margin-right: 4px; }
+.passrow td { background: #38e08c10; }

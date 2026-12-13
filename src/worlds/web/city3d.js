@@ -1135,6 +1135,88 @@ function addEvent(e) {
   list.unshift(e); if (list.length > 40) list.length = 40;
 }
 
+// --- life: traffic on the ring road, boats round the island, drones between the towers,
+// people on the plaza, and effects for real trades (a pulse on entry, fireworks on a winning exit,
+// red smoke on a losing one). Decoration only: nothing here is data except the trade effects.
+const life = (() => {
+  const r = rng(404), carGeo = new THREE.BoxGeometry(1.6, .7, .9);
+  const carMats = [0xf2f2f6, 0x22252c, 0xdc143c, 0x3a6fd8, 0xffb547].map(c => new THREE.MeshStandardMaterial({ color: c, metalness: .6, roughness: .35 }));
+  const head = new THREE.MeshBasicMaterial({ color: 0xfff4d6, toneMapped: false }), tail = new THREE.MeshBasicMaterial({ color: 0xff2a3a, toneMapped: false });
+  const lightGeo = new THREE.BoxGeometry(.12, .18, .7);
+  const cars = [];
+  for (let i = 0; i < 26; i++) {
+    const g = new THREE.Group(), dir = i % 2 ? 1 : -1;
+    g.add(new THREE.Mesh(carGeo, carMats[i % carMats.length]));
+    const h = new THREE.Mesh(lightGeo, head); h.position.x = .82 * dir; g.add(h);
+    const tl = new THREE.Mesh(lightGeo, tail); tl.position.x = -.82 * dir; g.add(tl);
+    g.position.y = .45; city.add(g);
+    cars.push({ g, dir, a: r() * Math.PI * 2, sp: (.12 + r() * .1), rad: dir > 0 ? 27.25 : 27.95 });
+  }
+  const boatMat = new THREE.MeshStandardMaterial({ color: 0xe9e9ee, roughness: .4 }), boatLight = new THREE.MeshBasicMaterial({ color: 0xffd1d9, toneMapped: false });
+  const boats = [];
+  for (let i = 0; i < 7; i++) {
+    const g = new THREE.Group();
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(6, 1.2, 2.2), boatMat); g.add(hull);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.2, 1.6), boatMat); cab.position.set(-.6, 1.1, 0); g.add(cab);
+    const l = new THREE.Mesh(new THREE.SphereGeometry(.25, 8, 6), boatLight); l.position.set(-.6, 1.9, 0); g.add(l);
+    g.position.y = -6.4; city.add(g);
+    boats.push({ g, a: r() * Math.PI * 2, rad: 150 + r() * 90, sp: .01 + r() * .015 });
+  }
+  const droneMat = new THREE.MeshBasicMaterial({ color: 0xff5cc8, toneMapped: false });
+  const drones = Array.from({ length: 10 }, () => {
+    const m = new THREE.Mesh(new THREE.OctahedronGeometry(.6, 0), droneMat); city.add(m);
+    return { m, a: r() * Math.PI * 2, rad: 35 + r() * 50, h: 25 + r() * 40, sp: .05 + r() * .08, bob: r() * 6 };
+  });
+  const walkerGeo = new THREE.CapsuleGeometry(.28, .6, 3, 6), walkerMat = new THREE.MeshStandardMaterial({ color: 0xf5e9eb, emissive: 0x401018 });
+  const walkers = Array.from({ length: 30 }, () => {
+    const m = new THREE.Mesh(walkerGeo, walkerMat); m.position.y = .6; city.add(m);
+    return { m, a: r() * Math.PI * 2, rad: 15 + r() * 9, sp: (r() < .5 ? -1 : 1) * (.03 + r() * .04) };
+  });
+  // trade effects
+  const bursts = [];
+  const sparkGeo = new THREE.SphereGeometry(.8, 6, 4);
+  function towerTop(bot) {
+    const tw = towers.get(bot); if (!tw) return null;
+    const p = new THREE.Vector3(0, tw.top + 2, 0); tw.group.localToWorld(p); return p;
+  }
+  function fireworks(bot, good) {
+    const at = towerTop(bot); if (!at) return;
+    const cols = good ? [0x38e08c, 0xffe29a, 0xffffff, 0xff5cc8] : [0xff2a3a, 0x7a1020];
+    const n = good ? 70 : 26;
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color: cols[i % cols.length], toneMapped: false, transparent: true }));
+      m.position.copy(at); if (good) m.position.y += 8; city.add(m);
+      const v = good ? new THREE.Vector3(r() - .5, r() - .3, r() - .5).normalize().multiplyScalar(10 + r() * 8)
+        : new THREE.Vector3((r() - .5) * 2, 2 + r() * 3, (r() - .5) * 2);
+      bursts.push({ m, v, t: 0, life: good ? 2.2 : 3, grav: good ? 9 : -0.5, shrink: !good });
+    }
+  }
+  function pulse(bot) {
+    const at = towerTop(bot); if (!at) return;
+    const m = new THREE.Mesh(new THREE.TorusGeometry(3, .25, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffe6ea, toneMapped: false, transparent: true }));
+    m.rotation.x = Math.PI / 2; m.position.copy(at); city.add(m);
+    bursts.push({ m, v: new THREE.Vector3(0, 6, 0), t: 0, life: 1.6, grav: 0, ring: true });
+  }
+  let last = 0;
+  function tick(t) {
+    const dt = Math.min(.1, t - last); last = t;
+    for (const c of cars) { c.a += c.dir * c.sp * dt; c.g.position.x = Math.cos(c.a) * c.rad; c.g.position.z = Math.sin(c.a) * c.rad; c.g.rotation.y = -c.a + (c.dir > 0 ? -Math.PI / 2 : Math.PI / 2); }
+    for (const b of boats) { b.a += b.sp * dt; b.g.position.x = Math.cos(b.a) * b.rad; b.g.position.z = Math.sin(b.a) * b.rad; b.g.rotation.y = -b.a - Math.PI / 2; b.g.position.y = -6.4 + Math.sin(t * 1.3 + b.rad) * .15; }
+    for (const d of drones) { d.a += d.sp * dt; d.m.position.set(Math.cos(d.a) * d.rad, d.h + Math.sin(t + d.bob) * 2, Math.sin(d.a) * d.rad); d.m.rotation.y = t * 2; }
+    for (const w of walkers) { w.a += w.sp * dt; w.m.position.x = Math.cos(w.a) * w.rad; w.m.position.z = Math.sin(w.a) * w.rad; w.m.position.y = .6 + Math.abs(Math.sin(t * 8 + w.rad)) * .08; }
+    for (let i = bursts.length - 1; i >= 0; i--) {
+      const b = bursts[i]; b.t += dt;
+      b.v.y -= b.grav * dt; b.m.position.addScaledVector(b.v, dt);
+      const k = 1 - b.t / b.life; b.m.material.opacity = Math.max(0, k);
+      if (b.ring) b.m.scale.setScalar(1 + b.t * 2.5);
+      if (b.shrink) b.m.scale.setScalar(1 + b.t * 1.5);
+      if (b.t >= b.life) { city.remove(b.m); b.m.material.dispose(); bursts.splice(i, 1); }
+    }
+    return bursts.length > 0;
+  }
+  return { tick, fireworks, pulse };
+})();
+
 // --- render loop: runs only while the City tab is on screen -------------------------------------
 const clock = new THREE.Clock();
 let raf = 0, size = [0, 0];
@@ -1155,6 +1237,7 @@ function frame() {
     cityCtl.update();
     for (const tw of towers.values()) { tw.blink.visible = (t + tw.top) % 1.6 < .25; tw.halo.rotation.z = t * .8; tw.halo.position.y = tw.top + 1 + Math.sin(t * 2) * .4; tw.beam.material.opacity = (.16 + Math.sin(t * 3 + tw.top) * .06) * (tw.beam.userData.boost || 1); }
     plaza.rotation.z = t * .1;
+    life.tick(t);
     surf.material.opacity = .14 + Math.sin(t * .9) * .1; surf.scale.setScalar(1 + Math.sin(t * .9) * .012);
     if (vault.userData.blocked) vaultGlow.emissiveIntensity = 1.2 + Math.sin(t * 6) * .6; else vaultGlow.emissiveIntensity = 1.6;
     renderPass.scene = city; renderPass.camera = cityCam;
@@ -1193,10 +1276,10 @@ const City = {
     addEvent(e);
     if (e.kind === "exit" && e.bot) {
       const m = /([+-]?\d+(?:\.\d+)?)\s*$/.exec(e.text || "");
-      if (m && Number(m[1]) > 0) S3.celebrate[e.bot] = performance.now() + 5000;
-      else if (m && Number(m[1]) < 0) anim.sadUntil[e.bot] = performance.now() + 4000;
+      if (m && Number(m[1]) > 0) { S3.celebrate[e.bot] = performance.now() + 5000; life.fireworks(e.bot, true); }
+      else if (m && Number(m[1]) < 0) { anim.sadUntil[e.bot] = performance.now() + 4000; life.fireworks(e.bot, false); }
     }
-    if (e.kind === "entry" && e.bot) anim.pointUntil[e.bot] = performance.now() + 2600;
+    if (e.kind === "entry" && e.bot) { anim.pointUntil[e.bot] = performance.now() + 2600; life.pulse(e.bot); }
     if (view === "desk" && e.bot === S3.selected) drawScanner(S3.state?.bots.find(x => x.id === S3.selected));
   },
   redraw() { kick(); },

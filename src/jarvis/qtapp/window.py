@@ -35,6 +35,7 @@ from jarvis.qtapp.theme import W_ICON, W_TEXT2, W, q, rgb
 from jarvis.qtapp.widgets import GLOW_PAD, HoloView, paint_hud
 
 NAV_ICONS = {"home": "home", "chat": "chat", "approvals": "shield", "agents": "people",
+             "stocks": "chart",
              "tasks": "tasks", "research": "search", "discord": "discord",
              "automations": "bolt", "system": "monitor", "files": "folder", "memory": "books",
              "activity": "history", "settings": "gear", "updates": "sync", "setup": "info"}

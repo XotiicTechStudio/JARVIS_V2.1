@@ -7,6 +7,7 @@
   const out = (html, bad) => { $("labOut").innerHTML = bad ? `<span class="neg">${html}</span>` : html; };
 
   async function load() {
+    exam();
     try { info = await api("/api/lab"); } catch (e) { $("labList").textContent = e.message; return; }
     $("labFolder").textContent = info.folder;
     $("labInd").textContent = "c." + info.indicators;
@@ -71,6 +72,29 @@
     } catch (e) { out(esc(e.message), true); }
   });
 
+
+  // --- the exam -------------------------------------------------------------------------------
+  const yes = ok => ok ? `<span class="pos">✔</span>` : `<span class="neg">✘</span>`;
+  async function exam() {
+    let r; try { r = await api("/api/lab/exam"); } catch { return; }
+    if (r.running) { $("examMsg").textContent = "The exam is running: downloading real history and testing every bot (a few minutes)…"; setTimeout(exam, 3000); }
+    else if (r.at) $("examMsg").innerHTML = `Last exam: ${new Date(r.at * 1000).toLocaleString()} · <b>${r.results.filter(x => x.passed).length}</b> of ${r.results.length} bots passed.`;
+    else $("examMsg").textContent = "No exam yet.";
+    $("examBoard").innerHTML = r.results.length ? "<tr><th>Bot</th><th>Trained on</th><th>Exam days</th><th>Exam P/L</th><th>Holding</th><th>Coin flip</th><th>Made money</th><th>Beat holding</th><th>Beat coin</th><th>Result</th></tr>" + r.results.slice().sort((a, b) => (b.passed - a.passed) || ((b.exam?.net_pnl ?? -1e9) - (a.exam?.net_pnl ?? -1e9))).map(x => x.exam ?
+      `<tr class="${x.passed ? "passrow" : ""}"><td><b>${esc(x.name)}</b> <small>${esc(x.symbol)}</small></td><td><small>${esc(x.train_days.join(" → "))}</small></td><td><small>${esc(x.exam_days.join(" → "))}</small></td><td class="num ${cls(x.exam.net_pnl)}">${signed(x.exam.net_pnl)} <small>(${x.exam.trades} trades)</small></td><td class="num">${signed(x.buy_and_hold)}</td><td class="num">${signed(x.coin_flip)}</td><td>${yes(x.checks.made_money && x.checks.enough_trades)}</td><td>${yes(x.checks.beat_holding)}</td><td>${yes(x.checks.beat_coin)}</td><td>${x.passed ? `<span class="pill paper">PASSED</span>` : `<small>${esc(x.verdict)}</small>`}</td></tr>`
+      : `<tr><td><b>${esc(x.name)}</b></td><td colspan="9"><small>${esc(x.verdict)}</small></td></tr>`).join("") : "";
+  }
+  $("examRun").addEventListener("click", async () => {
+    try { await api("/api/lab/exam", { method: "POST" }); exam(); } catch (e) { $("examMsg").innerHTML = `<span class="neg">${esc(e.message)}</span>`; }
+  });
+  $("examStarter").addEventListener("click", async () => {
+    try {
+      const r = await api("/api/lab/starter", { method: "POST" });
+      $("examMsg").innerHTML = r.added.length ? `<span class="pos">Added ${r.added.length} bots that passed. They trade on paper by themselves: watch them in the City and the Brain Lab.</span>`
+        : r.passed ? "Every bot that passed is already on your team." : "No bot passed the last exam, so none were added. That's the honest answer: no proven edge right now.";
+      refresh();
+    } catch (e) { $("examMsg").innerHTML = `<span class="neg">${esc(e.message)}</span>`; }
+  });
   $("labReload").addEventListener("click", async () => { await api("/api/lab/reload", { method: "POST" }); await window.reloadStrategies?.(); load(); });
   window.Lab = { load };
 })();

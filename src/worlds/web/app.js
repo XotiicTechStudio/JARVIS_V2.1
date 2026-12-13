@@ -46,6 +46,7 @@ $("tabs").addEventListener("click", e => {
   if (tab === "city") City.redraw();
   if (tab === "broker" && window.Broker) Broker.load();
   if (tab === "lab" && window.Lab) Lab.load();
+  if (tab === "brain" && window.Brain) Brain.load();
 });
 function go(name) { document.querySelector(`#tabs button[data-tab="${name}"]`).click(); }
 
@@ -178,7 +179,7 @@ async function startStream() {
   const es = new EventSource("/api/stream");
   let pending = false;
   es.onmessage = m => {
-    const e = JSON.parse(m.data); addLog(e); City.event(e);
+    const e = JSON.parse(m.data); addLog(e); City.event(e); window.Brain?.event(e);
     if (!pending) { pending = true; setTimeout(() => { pending = false; refresh(); if (tab === "charts") loadChart(); }, 400); }
   };
 }

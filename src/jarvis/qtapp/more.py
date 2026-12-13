@@ -899,10 +899,12 @@ class SettingsPage(Page):
 from jarvis.qtapp.chat import ChatPage  # noqa: E402
 from jarvis.qtapp.home import HomePage  # noqa: E402 (home imports pages)
 from jarvis.qtapp.memory import MemoryPage  # noqa: E402
+from jarvis.qtapp.worlds_pages import AgentWorldPage, StockLabPage  # noqa: E402
 
 PAGES: list[tuple[str, str, type[Page]]] = [
     ("home", "Home", HomePage), ("chat", "Chat", ChatPage),
-    ("approvals", "Approvals", ApprovalsPage), ("agents", "Agent HQ", AgentsPage),
+    ("approvals", "Approvals", ApprovalsPage), ("agents", "Agent HQ", AgentWorldPage),
+    ("stocks", "Stock Lab", StockLabPage),
     ("tasks", "Tasks", TasksPage), ("research", "Research", ResearchPage),
     ("discord", "Discord", DiscordPage), ("automations", "Automations", AutomationsPage),
     ("system", "System Monitor", MonitorPage), ("files", "File Manager", FilesPage),

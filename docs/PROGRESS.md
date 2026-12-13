@@ -620,3 +620,12 @@
 - Click anything: building panel (who's there, hire from a template), robot (agent details, thoughts and actions, remove), fountain = job board (start a job with a team, starter team, job list, job log, stop), Brain feed (every agent's thoughts and actions, live, plus the last jobs' real events). Day/night toggle (auto by clock).
 - Agents' tool events now carry their "thought". Windows Agent HQ page: "Open Agent World".
 - Tested: browser pane on a demo server (temp DB, fake model): no console errors; hire, agent panel, brain feed, job board error message, warehouse in/out. Worlds tests 24 passed, ruff clean, dotnet build OK.
+
+## 2026-12-12 night: Stock World asks + Mac pages
+- **The exam** (from the user's trading video): real recorded 1-minute bars (~29 days, free), backtest with fees and slippage, settings tuned on the older days only, one exam on the newest ~35% of days the bot never saw; to pass it must make money, have 3+ trades, beat buy-and-hold and beat an average of 12 coin-flip bots. `botlab.prove`, GET/POST /api/lab/exam (runs in the background), POST /api/lab/starter.
+- **Starter pack** for beginners: adds only bots that passed, trading on paper by themselves; if none pass it says so. Real money stays locked.
+- Real run on live data tonight: 1 of 16 passed (QQQ SQUEEZE, +$0.49 on 3 trades: barely), the rest lost money or didn't beat a coin flip. Honest result.
+- **Brain Lab** tab: a card per bot with its latest real thought (idea, held back, blocked by risk rules, entry, exit, stop move), a colour strip of recent thoughts, and a filterable thought log, live.
+- **City life**: cars on the ring road, boats round the island, drones, people on the plaza; fireworks over a bot's tower on a winning exit, red smoke on a loss, a pulse on entry.
+- **Mac**: Agent HQ (Agent World) and Stock Lab pages in the Qt app (start the Worlds server, real stats, open in browser); mac_main.py `--worlds`; "worlds" packed in jarvis-web.spec.
+- Tests: exam (botlab), exam+starter endpoints (server), Qt pages; ruff and mypy clean.

@@ -13,7 +13,7 @@ MAC = sys.platform == "darwin"
 datas, binaries, hidden = [], [], []
 pkgs = ["faster_whisper", "ctranslate2", "piper", "piper_tts", "openwakeword", "soundcard",
         "sounddevice", "onnxruntime", "tokenizers", "alembic", "jarvis", "discord", "davey",
-        "nacl", "aiohttp"]
+        "nacl", "aiohttp", "worlds"]
 for pkg in pkgs:
     try:
         d, b, h = collect_all(pkg)

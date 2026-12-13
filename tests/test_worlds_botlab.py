@@ -149,3 +149,21 @@ async def test_tryout_ranks_the_team_and_test_code():
     assert len(rows) == len(TEAM) and rows == sorted(rows, key=lambda r: r["net_pnl"], reverse=True)
     r = await lab.test_code(EXAMPLE, bars, "QQQ")
     assert r["trades"] > 0 and PREFIX + "draft-test" not in RULES
+
+
+def test_exam_tunes_on_old_days_and_grades_on_unseen_days():
+    """The video's four steps: fees and slippage in, settings picked on old days only, one exam on
+    the newest days, and it must beat holding the stock and a coin-flip bot."""
+    from worlds.botlab import COIN, prove
+
+    bars = synth(10, drift=0.0002)
+    t = TEAM["qqq-bands"]
+    r = prove(bars, botcfg.strategy_from_dict(t["strategy"]), "QQQ", "qqq-bands")
+    assert r["train_days"][1] < r["exam_days"][0]     # exam days were never trained on
+    assert set(r["checks"]) == {"made_money", "enough_trades", "beat_holding", "beat_coin"}
+    assert r["passed"] == all(r["checks"].values())
+    assert r["verdict"].startswith("Passed" if r["passed"] else "Not proven")
+    assert isinstance(r["buy_and_hold"], float) and isinstance(r["coin_flip"], float)
+    assert COIN not in RULES                                     # the coin bot is cleaned up
+    with pytest.raises(ValueError):
+        prove(synth(3), botcfg.strategy_from_dict(t["strategy"]), "QQQ", "x")

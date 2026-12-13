@@ -5,16 +5,20 @@ they show what the rules WOULD have done, which says nothing certain about tomor
 from __future__ import annotations
 
 import asyncio
+import itertools
 import os
+import random
 import re
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import replace
 from typing import Any
 
 from worlds import bots as botcfg
 from worlds.custom import AI_PROMPT, PREFIX, CustomBot, check
 from worlds.trading import strategies
+from worlds.trading.backtest import _apply, walk_forward
 from worlds.trading.backtest import run as run_backtest
-from worlds.trading.backtest import walk_forward
+from worlds.trading.clock import session_date
 from worlds.trading.models import Bar
 from worlds.trading.risk import PROFILES
 
@@ -219,6 +223,94 @@ def tune(
             if (oos.get("net_pnl") or 0) > 0 and (oos.get("trades") or 0) >= 3
             else "Tuned settings did NOT make money on unseen days: no proven edge here."
         ),
+    }
+
+
+# --- the exam: tune on old days, test on days the bot never saw ----------------------------------
+COIN = "__coin_flip"
+EXAM_SHARE = 0.35          # the newest 35% of the days are the exam; the bot never trains on them
+COIN_SEEDS = 12            # how many coin-flip bots the exam averages
+
+
+def _coin(c: Any, i: int, cfg: Any) -> tuple[int, str]:
+    """The coin-flip bot: enters at random, long or short. A real strategy has to beat it."""
+    seed = int(cfg.params.get("seed", 0))
+    r = random.Random(seed * 1_000_003 + i).random()  # noqa: S311 - a simulated coin, not security
+    if r < 0.006:
+        return 1, "coin says up"
+    if r < 0.012:
+        return -1, "coin says down"
+    return 0, ""
+
+
+def prove(
+    bars: list[Bar], strategy: Any, symbol: str, bot: str, profile: str = "low"
+) -> dict[str, Any]:
+    """The four steps: (1) real recorded bars, (2) a backtest that charges fees and slippage,
+    (3) settings picked on the OLD days only, (4) one exam on the newest days, which the choice
+    never saw. To pass, the bot must make money on the exam AND beat simply holding the stock
+    AND beat an average coin-flip bot run through the same fees. Passing is evidence, not a
+    promise about tomorrow."""
+    days = sorted({session_date(b.ts) for b in bars})
+    if len(days) < 6:
+        raise ValueError("need at least 6 trading days of bars")
+    cut = days[max(2, int(len(days) * (1 - EXAM_SHARE)))]
+    split = next(b.ts for b in bars if session_date(b.ts) == cut)
+    kw: dict[str, Any] = {"symbol": symbol, "bot": bot, "profile": PROFILES[profile],
+                          "start_cash": 10_000.0}
+    grid: dict[str, Sequence[Any]] = {**BASE_GRID, **KIND_GRID.get(strategy.kind, {})}
+    keys = list(grid)
+    best: dict[str, Any] = {}
+    best_pnl = float("-inf")
+    for vals in itertools.product(*(grid[k] for k in keys)):
+        c = dict(zip(keys, vals, strict=True))
+        m = run_backtest(bars, _apply(strategy, c), trade_until=split,
+                         allow_short=strategy.allow_short, **kw).metrics
+        if m["trades"] >= 2 and m["net_pnl"] > best_pnl:
+            best, best_pnl = c, m["net_pnl"]
+    chosen = _apply(strategy, best) if best else strategy
+    exam = run_backtest(bars, chosen, trade_from=split, allow_short=strategy.allow_short,
+                        **kw).metrics
+    first = next(b for b in bars if b.ts >= split)
+    hold = round(10_000.0 * (bars[-1].close / first.open - 1), 2)
+    strategies.RULES[COIN] = (_coin, "coin flip")
+    try:
+        coin_cfg = replace(strategy, kind=COIN, trend_filter=False, chop_filter=False,
+                           params={})
+        coins = [
+            run_backtest(bars, coin_cfg.with_params(seed=k), trade_from=split, allow_short=True,
+                         **kw).metrics["net_pnl"]
+            for k in range(COIN_SEEDS)
+        ]
+    finally:
+        strategies.RULES.pop(COIN, None)
+    coin = round(sum(coins) / len(coins), 2)
+    net = float(exam["net_pnl"])
+    checks = {
+        "made_money": net > 0,
+        "enough_trades": exam["trades"] >= 3,
+        "beat_holding": net > hold,
+        "beat_coin": net > coin,
+    }
+    passed = all(checks.values())
+    why = [t for k, t in (("made_money", "lost money on the exam days"),
+                          ("enough_trades", "too few trades to tell"),
+                          ("beat_holding", "simply holding the stock did better"),
+                          ("beat_coin", "a coin-flip bot did as well")) if not checks[k]]
+    return {
+        "bot": bot,
+        "symbol": symbol,
+        "train_days": [str(days[0]), str(days[days.index(cut) - 1])],
+        "exam_days": [str(cut), str(days[-1])],
+        "settings": best,
+        "train_pnl": round(best_pnl, 2) if best else None,
+        "exam": {k: exam.get(k) for k in ("trades", "win_rate", "net_pnl", "max_drawdown")},
+        "buy_and_hold": hold,
+        "coin_flip": coin,
+        "checks": checks,
+        "passed": passed,
+        "verdict": "Passed the exam on days it never saw." if passed
+        else "Not proven: " + "; ".join(why) + ".",
     }
 
 

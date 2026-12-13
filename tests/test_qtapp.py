@@ -170,3 +170,43 @@ def test_mac_live_stream_plays_a_search_like_windows(qtbot) -> None:
         live.grab().save(os.path.join(out, "mac_live_results.png"))
     live.on_event("chat.done", {})
     assert live.now.text() == "Done"
+
+
+def test_agent_world_and_stock_lab_pages_show_the_server_honestly(qtbot, monkeypatch) -> None:
+    """With the Worlds server off, both pages say so and show dashes, never made-up numbers;
+    with it on they show its real answers."""
+    from jarvis.qtapp import worlds_pages as wp
+    from jarvis.qtapp.more import PAGES
+
+    keys = [k for k, _, _ in PAGES]
+    assert "agents" in keys and "stocks" in keys
+
+    monkeypatch.setattr(wp, "up", lambda: False)
+    calls: list[str] = []
+
+    def fake_get(path: str):
+        calls.append(path)
+        return {
+            "/api/agents": [{"name": "Planner", "role": "planner",
+                             "live": {"status": "thinking"}}],
+            "/api/factory": {"rows": [{"cards": [{"state": "needs_you"},
+                                                 {"state": "working"}]}]},
+            "/api/state": {"account": {"equity": 10_250.5}, "live_trading": False, "bots": [
+                {"config": {"name": "QQQ", "symbol": "QQQ"}, "status": "running",
+                 "today": {"pnl": 12.5}}]},
+        }[path]
+
+    monkeypatch.setattr(wp, "get", fake_get)
+    for cls in (wp.AgentWorldPage, wp.StockLabPage):
+        page = cls(EngineBridge())
+        qtbot.addWidget(page)
+        page.show()
+        page.reload()
+        assert all(t.value.text() == "—" for t in page.tiles.values())
+        assert "off" in page.status.text()
+        monkeypatch.setattr(wp, "up", lambda: True)
+        page.reload()
+        assert all(t.value.text() not in ("—", "…") for t in page.tiles.values())
+        page.close()
+        monkeypatch.setattr(wp, "up", lambda: False)
+    assert calls == ["/api/agents", "/api/factory", "/api/state"]
