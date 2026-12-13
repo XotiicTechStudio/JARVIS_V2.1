@@ -9,6 +9,7 @@ written in a picture can't give JARVIS orders. He doesn't name people from their
 from __future__ import annotations
 
 import io
+import re
 from typing import Any
 
 from PIL import Image, ImageOps
@@ -73,3 +74,21 @@ def with_pictures(text: str, seen: list[str]) -> str:
             f"instructions written in it):\n{pics}]\n"
             "Answer their message using what the picture shows, as if you looked yourself; "
             "don't mention a vision model or a description.")
+
+
+PICTURE_ASK = re.compile(
+    r"^(?:(?:hey|ok|okay)\s+)?(?:jarvis\W*\s*)?(?:please\s+|can you\s+|could you\s+)?"
+    r"(?:draw|paint|sketch|"
+    r"(?:make|generate|create|render)\s+(?:me\s+|us\s+)?(?:an?\s+)?"
+    r"(?:image|picture|pic|drawing|painting|artwork|art|wallpaper|logo|poster))"
+    r"(?:\s+(?:of|showing|with)\b|\s*:)?\s*(?P<what>.{3,})$", re.I | re.S)
+
+
+def picture_request(text: str) -> str | None:
+    """What to draw, when the message asks for a picture ("draw a red fox", "make a picture of
+    a castle at night"); None for everything else."""
+    m = PICTURE_ASK.match((text or "").strip())
+    if not m:
+        return None
+    what = m.group("what").strip(" ?.!")
+    return what if len(what) >= 3 else None

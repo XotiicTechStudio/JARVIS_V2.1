@@ -70,6 +70,7 @@ class Services:
     describe: Callable[[bytes, str], Awaitable[str]] | None = None
     commitments: Any = None   # core.commitments.Commitments: saved reminders
     ringer: Any = None        # the task that rings them
+    pictures: Any = None      # tools.images.Images: free pictures (make_image, Discord)
 
 
 Progress = Callable[[str, str, bool], None]
@@ -309,6 +310,11 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
                        people=people)
     chat.gates.append(music_gate)
     chat.gates.append((visual_tools.PREFIX, visual_tools.TOPIC))
+    from jarvis.tools import images as image_tools
+
+    pictures = image_tools.Images(settings.files_dir / "Images")
+    image_tools.install(toolbox, pictures, bus.publish)
+    chat.gates.append((image_tools.PREFIX, image_tools.TOPIC))
     chat.gates.append((agent_tools.PREFIX, agent_tools.TOPIC))
     chat.gates.extend(chat_gates)
     discord_db = Database(settings.data_dir / "discord.db")
@@ -322,7 +328,7 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
          else f"Health checks: {problems} warning{'s' if problems > 1 else ''}", not problems)
     return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor,
                     notifications, prefs, models, chat, memory, people, toolbox, timers,
-                    projects, discord_chat, discord_db, describe, commitments, ringer)
+                    projects, discord_chat, discord_db, describe, commitments, ringer, pictures)
 
 
 async def stop_services(services: Services) -> None:

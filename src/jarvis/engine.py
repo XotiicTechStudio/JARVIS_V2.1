@@ -1623,6 +1623,13 @@ class Engine:
                              ask_text=self._bot_text, forget_all=self._forget_text_chats)
         self.bot.ask_friend = self._bot_friend
         self.bot.see = self.s.describe  # pictures people post: his eyes look at them
+        if self.s.pictures is not None:   # "draw a fox": strict check, never waits in line
+            pics = self.s.pictures
+
+            async def make_picture(prompt: str) -> Path:
+                path, _, _ = await pics.make(prompt, strict=True, wait=False)
+                return path
+            self.bot.make_picture = make_picture
         self.bot.on_ignored = self._save_ignored
         self.bot.stats, self.bot.set_mode = self.bot_stats, self.bot_set_mode
         self.bot.set_model = self.bot_set_model

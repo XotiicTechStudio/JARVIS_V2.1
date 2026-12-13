@@ -18,6 +18,7 @@ import logging
 import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 import discord
@@ -26,7 +27,14 @@ import numpy as np
 from jarvis.discord_bot import dave
 from jarvis.discord_bot.ear import CallEar
 from jarvis.discord_bot.guard import IGNORED, MUTED, OVERLOAD, RESTING, SPAM, CallGuard
-from jarvis.discord_bot.images import ASK_ABOUT, LOOK, pick_images, shrink, with_pictures
+from jarvis.discord_bot.images import (
+    ASK_ABOUT,
+    LOOK,
+    pick_images,
+    picture_request,
+    shrink,
+    with_pictures,
+)
 from jarvis.discord_bot.live import (
     WEB_TOOLS,
     LiveCard,
@@ -95,6 +103,8 @@ class JarvisBot:
         # answer server messages that just say "jarvis" (not only @mentions). Needs the
         # privileged Message Content intent, switched on in the Discord Developer Portal.
         self.name_trigger = False
+        # (prompt) -> saved picture file; raises ValueError with a reason (set by the engine)
+        self.make_picture: Callable[[str], Awaitable[Path]] | None = None
         self.card: LiveCard | None = None  # the live status card in the call's text chat
         # call audio counters (for the log every 20 s in a call; no audio or words kept)
         self.audio = {"frames": 0, "no_user": 0, "owner": 0, "fed": 0}
@@ -296,6 +306,10 @@ class JarvisBot:
                 with contextlib.suppress(discord.HTTPException):
                     await msg.add_reaction("⏳")  # hourglass: slow down
                 return
+            want = picture_request(text) if not pictures else None
+            if want and self.make_picture is not None:
+                await self._send_picture(msg, want)
+                return
             async with msg.channel.typing():
                 if pictures:
                     text = await self._look(pictures, text, _where(msg.channel))
@@ -364,6 +378,23 @@ class JarvisBot:
         self.emit("discord.activity", {"kind": kind, "step": step, "who": who,
                                        "text": text[:600], "where": where,
                                        "ts": time.time()})
+
+    async def _send_picture(self, msg: Any, want: str) -> None:
+        """Someone asked for a picture: make it (free service, strict prompt check) and post
+        it as a reply. A refusal or a busy service is said plainly."""
+        import discord
+
+        none = discord.AllowedMentions.none()
+        assert self.make_picture is not None
+        try:
+            async with msg.channel.typing():
+                path = await self.make_picture(want)
+        except ValueError as e:
+            await msg.reply(f"Can't make that picture: {e}.", mention_author=False,
+                            allowed_mentions=none)
+            return
+        await msg.reply(file=discord.File(str(path), filename="jarvis-picture" + path.suffix),
+                        mention_author=False, allowed_mentions=none)
 
     async def _look(self, pictures: list[Any], text: str, where: str) -> str:
         """Their message with what his eyes saw in the pictures (nothing is saved)."""
