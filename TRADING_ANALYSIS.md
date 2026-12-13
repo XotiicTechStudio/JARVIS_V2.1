@@ -6,7 +6,8 @@ from Yahoo (SPY and QQQ, 2026-11-16 to 2026-12-11, 19 trading days).
 
 ## 1. What your bots actually did (paper log, 129 trades, 2026-12-07 to 12-11)
 
-Total: -$45.16 on $10,000 simulated per bot. Fees recorded: $0 (slippage not charged live).
+Total: -$45.16 on $10,000 simulated per bot. Fees recorded: $0 (commission-free, like Alpaca);
+slippage of 2 bps per fill is already in the fill prices.
 
 | Bot | Trades | Win % | P&L |
 |---|---|---|---|
@@ -32,8 +33,8 @@ No trades: QQQ SQUEEZE, SPY GAP, SPY NOISE, QQQ NOISE, QQQ ORB5.
 - **Too many trades** for the edge they have; each one pays the spread.
 - **Long only in a falling market**: over the exam days simply holding SPY lost ~$378 and QQQ
   ~$349 per $10,000. Bots that can't short only sit out or get stopped.
-- **The live paper log charges no fees and no slippage**, so it looks a little better than reality.
-  The backtests below do charge slippage (2 bps per fill).
+- Costs are modelled the same way live and in the backtests: 2 bps slippage per fill, no
+  commission. (An earlier draft of this note said live fills had no slippage; that was wrong.)
 
 ## 2. The honest exam (Stock World > Lab, the same test as the "Run the exam" button)
 
@@ -87,5 +88,4 @@ The settings that passed all use wider stops (2-3 ATR) and trails (4 ATR) than t
 
 ## 5. Next steps
 - Re-run Research weekly; promote a change only if it passes again on new days (walk-forward).
-- Charge the same 2 bps slippage in live paper fills so the log matches the backtests.
 - Trade caps per day for bots that overtrade.
