@@ -308,3 +308,10 @@ dialog::backdrop { background: #000a; }
 .c3-bedpanel h4 { margin: 0 0 6px; display: flex; justify-content: space-between; } .c3-bedpanel p { color: #cbb; margin: 4px 0 8px; }
 .c3-bedpanel button { background: #2a0b14; color: #fff; border: 1px solid #ff2a4f55; border-radius: 8px; padding: 4px 8px; cursor: pointer; }
 .bedtime .bt-times[hidden] { display: none; }
+
+/* market open / closed badge */
+.c3-market { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font: 600 12px/1.2 "Segoe UI", sans-serif; color: #e8dade; margin-bottom: 6px; }
+.c3-market b { font-weight: 800; letter-spacing: .06em; padding: 3px 8px; border-radius: 4px; }
+.c3-market.open b { background: #19c37d; color: #04140c; }
+.c3-market.closed b { background: #3a2a30; color: #f1d9df; border: 1px solid #6a4a54; }
+.c3-market span { color: #c9b3ba; }

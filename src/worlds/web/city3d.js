@@ -33,6 +33,19 @@ function marketOpen(d = new Date()) {
   const m = (Number(p.hour) % 24) * 60 + Number(p.minute);
   return !["Sat", "Sun"].includes(p.weekday) && m >= 570 && m < 960;
 }
+// market status for the badge: open or closed, today's hours on Pacific time, and how long until it
+// closes or next opens (US market 9:30 AM to 4 PM New York = 6:30 AM to 1:00 PM Pacific, Mon-Fri)
+function marketStatus(d = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: ET, weekday: "short", hour: "numeric", minute: "numeric", hour12: false }).formatToParts(d).map(x => [x.type, x.value]));
+  const m = (Number(p.hour) % 24) * 60 + Number(p.minute), days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const wd = days.indexOf(p.weekday), weekday = i => i % 7 > 0 && i % 7 < 6;
+  const span = mins => mins >= 1440 ? `${Math.floor(mins / 1440)}d ${Math.floor(mins % 1440 / 60)}h` : `${Math.floor(mins / 60)}h ${mins % 60}m`;
+  if (weekday(wd) && m >= 570 && m < 960) return { open: true, text: `closes 1:00 PM PT · in ${span(960 - m)}` };
+  let ahead = weekday(wd) && m < 570 ? 0 : 1;
+  while (!weekday(wd + ahead)) ahead++;
+  const when = ahead === 0 ? "today" : ahead === 1 ? "tomorrow" : days[(wd + ahead) % 7];
+  return { open: false, text: `opens ${when} 6:30 AM PT · in ${span(ahead * 1440 - m + 570)}` };
+}
 const dayName = iso => new Date(iso).toLocaleDateString([], { weekday: "short", month: "numeric", day: "numeric", timeZone: ET });
 const dayKey = d => { const [y, m, dd] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1, dd, 17)); };
 const arrow = dir => dir === "long" ? "▲" : "▼";
@@ -1020,7 +1033,7 @@ function drawDesk() {
 
 // --- HTML overlays: clock, chips, day strip, ticker, speed ---------------------------------------
 wrap.insertAdjacentHTML("beforeend", `
-  <div class="c3-top"><div class="c3-clock" id="c3Clock"></div>
+  <div class="c3-top"><div class="c3-market" id="c3Market"></div><div class="c3-clock" id="c3Clock"></div>
     <div class="c3-row"><button class="c3-back" id="c3Back" hidden>◀ City</button><button class="c3-team" id="c3Team">▶ Start team</button><button class="c3-team c3-botsbtn" id="c3BotsBtn" title="Show or hide the list of bots" aria-expanded="false" aria-controls="c3Drawer">🤖 Bots</button></div></div>
   <aside class="c3-drawer" id="c3Drawer" hidden aria-label="Bots"><div class="c3-drawer-head"><b>BOTS</b><span>pick one to see its desk</span><button class="c3-drawer-x" id="c3DrawerX" title="Hide the list" aria-label="Hide the list">✕</button></div><div class="c3-chips" id="c3Chips"></div></aside>
   <div class="c3-speed" id="c3Speed" hidden></div>
@@ -1038,6 +1051,9 @@ function updateOverlays() {
   const S = S3.state; if (!S) return;
   const lastBars = S.bots.map(b => b.last_bar?.ts).filter(Boolean).sort();
   const lb = lastBars[lastBars.length - 1];
+  const ms = marketStatus();
+  $("c3Market").className = "c3-market " + (ms.open ? "open" : "closed");
+  $("c3Market").innerHTML = `<b>${ms.open ? "MARKET OPEN" : "MARKET CLOSED"}</b> <span>Hours 6:30 AM to 1:00 PM PT, Mon to Fri</span> <span>${esc(ms.text)}</span>`;
   $("c3Clock").innerHTML = lb ? `<span>MARKET TIME</span> ${esc(dayName(lb))} · ${esc(hhmm(lb))} PT <em>${esc(S.feed?.mode || "")}${S.feed && !S.feed.realtime ? " · not live" : ""}</em>`
     : `<span>MARKET TIME</span> no bars yet <em>${esc(S.feed ? S.feed.mode : "no data feed")}</em>`;
   $("c3Chips").innerHTML = S.bots.map(b => {
