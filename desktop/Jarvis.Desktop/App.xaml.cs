@@ -166,6 +166,11 @@ public partial class App : Application
             root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             Snapshot.Save(root, root.DesiredSize.Width, root.DesiredSize.Height, name);
         });
+        await Views.AskBar.SnapshotScene((root, name) =>
+        {
+            root.Measure(new Size(420, double.PositiveInfinity));
+            Snapshot.Save(root, 420, root.DesiredSize.Height, name);
+        });
         await Views.ScreenMarks.SnapshotScene((root, name) =>
         {
             root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -206,10 +211,26 @@ public partial class App : Application
         Shutdown();
     }
 
+    private Hotkeys? _keys;
+
     private void ShowMain()
     {
         _started = true;
         Shell.Start();
+        // Ctrl+Alt+Space: talk (or stop him mid-reply); Ctrl+Alt+J: a type box at the mouse
+        try { _keys = new Hotkeys(OnHotkey); } catch (Exception) { _keys = null; }
+    }
+
+    private async void OnHotkey(int which)
+    {
+        if (which == Hotkeys.Type) { Views.AskBar.Open(); return; }
+        try
+        {
+            var st = await Engine.Call("voice.status");
+            var state = st?["state"]?.ToString() ?? "";
+            await Engine.Call(state is "speaking" or "thinking" ? "voice.stop" : "voice.listen");
+        }
+        catch (EngineException) { }
     }
 
     private static Mutex? _single;
