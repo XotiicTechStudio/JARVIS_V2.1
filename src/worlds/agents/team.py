@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from worlds.agents.llm import Model, ModelError
-from worlds.agents.models import AgentConfig, ConfigError, Task, validate_task
+from worlds.agents.models import ROLES, AgentConfig, ConfigError, Task, validate_task
 from worlds.agents.runtime import AgentRunner, Emit, _nothing, parse_reply
 from worlds.agents.tools import Workspace
 
@@ -38,8 +38,36 @@ class TeamResult:
                 "tasks": [t.to_dict() for t in self.tasks]}
 
 
-def plan_from_reply(text: str, run_id: str) -> list[Task]:
-    """Tasks from the manager's JSON plan; depends_on may use task numbers (1-based)."""
+# local models invent role names ("video editor", "coder", "QA"): map them to the real roles
+# instead of throwing the whole plan away
+_ROLE_WORDS = (
+    ("researcher", ("research", "analys", "investigat", "fact", "search", "study", "data")),
+    ("writer", ("writ", "script", "author", "copy", "content", "blog", "story", "editor", "lyric")),
+    ("planner", ("plan", "design", "architect", "outline", "strateg", "organi", "schedul")),
+    ("reviewer", ("review", "test", "qa", "check", "verif", "audit")),
+    ("specialist", ("develop", "code", "coder", "program", "engineer", "build", "video", "edit",
+                    "artist", "music", "model", "special", "creat", "produc", "animat")),
+)
+
+
+def fit_role(raw: Any, have: list[str] | None = None) -> str:
+    """The real role closest to what the model wrote; "" (any worker) when nothing fits.
+    With `have`, only roles someone on the team has count (a reviewer role becomes "")."""
+    word = str(raw or "").strip().lower()[:60]
+    if not word:
+        return ""
+    pick = word if word in ROLES else next(
+        (role for role, keys in _ROLE_WORDS if any(k in word for k in keys)), "")
+    if pick in ("manager", "reviewer"):
+        pick = ""   # those don't take worker tasks
+    if have is not None and pick not in have:
+        pick = ""
+    return pick
+
+
+def plan_from_reply(text: str, run_id: str, have: list[str] | None = None) -> list[Task]:
+    """Tasks from the manager's JSON plan; depends_on may use task numbers (1-based).
+    Forgiving about small mistakes (role names, a missing title) so a plan isn't lost to them."""
     obj = parse_reply(text)
     raw = obj.get("tasks") if obj else None
     if not isinstance(raw, list) or not raw:
@@ -49,7 +77,10 @@ def plan_from_reply(text: str, run_id: str) -> list[Task]:
         if not isinstance(d, dict):
             raise ConfigError(f"task {i + 1} isn't an object")
         deps = d.get("depends_on", [])
-        d = {**d, "depends_on": [], "goal": run_id}
+        title = str(d.get("title") or d.get("name") or d.get("task") or d.get("detail")
+                    or "").strip()
+        d = {**d, "title": title[:200], "role": fit_role(d.get("role"), have), "depends_on": [],
+             "goal": run_id}
         t = validate_task(d)
         if isinstance(deps, list):
             for n in deps:
@@ -63,16 +94,14 @@ class Team:
     def __init__(self, agents: list[AgentConfig], model_for: Callable[[AgentConfig], Model],
                  workspace_root: Path, emit: Emit = _nothing) -> None:
         self.agents, self.model_for, self.root, self.emit = agents, model_for, workspace_root, emit
-        managers = [a for a in agents if a.role == "manager"]
-        if not managers:
-            raise ConfigError("a team needs a manager")
-        self.manager = managers[0]
-        self.reviewer = next((a for a in agents if a.role == "reviewer"), None)
-        if self.reviewer is None:
-            raise ConfigError("a team needs a reviewer: nothing is marked done unchecked")
-        self.workers = [a for a in agents if a.role not in ("manager", "reviewer")]
-        if not self.workers:
-            raise ConfigError("a team needs at least one worker besides the manager")
+        if not agents:
+            raise ConfigError("pick at least one agent")
+        # any team works: missing roles are covered by whoever is there (the first agent acts
+        # as manager, the manager reviews if there's no reviewer, and works if nobody else can)
+        self.manager = next((a for a in agents if a.role == "manager"), agents[0])
+        self.reviewer = next((a for a in agents if a.role == "reviewer"), None) or self.manager
+        self.workers = [a for a in agents if a is not self.manager and a is not self.reviewer] \
+            or [a for a in agents if a is not self.reviewer] or [self.manager]
         self._load: dict[str, int] = {}
         self.result: TeamResult | None = None
         self._started = time.time()
@@ -112,18 +141,35 @@ class Team:
         roles = sorted({a.role for a in self.workers})
         self.emit("agent.status", {"agent": self.manager.id, "name": self.manager.name,
                                    "status": "planning", "task": ""})
-        try:
-            plan = await self._ask(self.manager, (
-                f"Goal: {goal}\n\nSplit it into as few tasks as the goal really needs (1-3 for "
-                f"a small goal, never more than {MAX_TASKS}) for your team "
-                f"(roles: {', '.join(roles)}). Reply with ONE JSON object: "
-                '{"tasks": [{"title": "...", "detail": "what done looks like", '
-                '"role": "<role>", "depends_on": [<earlier task numbers>]}]}'))
-            result.tasks = plan_from_reply(plan, result.id)
-        except (ModelError, ConfigError) as e:
-            result.report = f"The manager couldn't plan this: {e}"
-            self.emit("team.finished", {"run": result.id, "ok": False})
-            return result
+        ask = (f"Goal: {goal}\n\nSplit it into as few tasks as the goal really needs (1-3 for "
+               f"a small goal, never more than {MAX_TASKS}) for your team "
+               f"(roles: {', '.join(roles)}). Use only those role words. Reply with ONE JSON "
+               'object: {"tasks": [{"title": "...", "detail": "what done looks like", '
+               '"role": "<role>", "depends_on": [<earlier task numbers>]}]}')
+        problem = ""
+        for attempt in range(3):   # a bad plan is retried with what was wrong, not given up on
+            try:
+                plan = await self._ask(self.manager, ask + (
+                    f"\n\nYour last plan couldn't be used: {problem}. Fix that."
+                    if problem else ""))
+                result.tasks = plan_from_reply(plan, result.id, roles)
+                break
+            except ConfigError as e:
+                problem = str(e)
+                self.emit("agent.status", {"agent": self.manager.id, "name": self.manager.name,
+                                           "status": "planning",
+                                           "task": f"replanning: {problem}"[:120]})
+            except ModelError as e:
+                problem = str(e)
+                if attempt:   # the model itself is down (twice): nothing to plan with
+                    result.report = f"The manager couldn't plan this: {e}"
+                    self.emit("team.finished", {"run": result.id, "ok": False})
+                    return result
+                await asyncio.sleep(2)
+        if not result.tasks:
+            # three unusable plans: do the goal as one task rather than give up
+            result.tasks = [validate_task({"title": goal[:200], "detail": goal,
+                                           "role": roles[0] if roles else "", "goal": result.id})]
         for t in result.tasks:
             t.agent = self.assign(t).id
             self._task(t, "todo")

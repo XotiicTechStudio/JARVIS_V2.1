@@ -155,6 +155,17 @@ class AgentWorld:
         taken = [a.name for a in agents if a.id in self.busy]
         if taken:
             raise ConfigError(f"already working on another run: {', '.join(taken)}")
+        # a team missing a manager or reviewer borrows a free one instead of refusing the job
+        have = {a.role for a in agents}
+        for need in ("manager", "reviewer"):
+            if need in have:
+                continue
+            extra = next((a for a in self.store.agents() if a.role == need
+                          and a.id not in self.busy and a.id not in agent_ids), None)
+            if extra is not None:
+                agents.append(extra)
+                agent_ids.append(extra.id)
+                have.add(need)
         names = await self._model_names(agent_ids)
         run_id = uuid.uuid4().hex[:10]
         team = Team(agents, lambda a: self.model_factory(names[a.id]), self.root,

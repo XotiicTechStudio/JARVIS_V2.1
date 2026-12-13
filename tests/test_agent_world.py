@@ -4,6 +4,7 @@ when there is no model, cancelling, and runs cut off by a restart marked as inte
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from pathlib import Path
 
@@ -135,8 +136,11 @@ async def test_run_without_a_model_is_refused_plainly(tmp_path: Path):
     assert (await w.models())["default"] == "llama3:8b"
     with pytest.raises(ValueError):
         w.set_default_model("bad name; rm")
-    with pytest.raises(ValueError, match="needs a manager"):
-        await w.start_run("goal", [a["id"]])
+    rid = await w.start_run("goal", [a["id"]])   # no manager picked: the free one joins
+    assert m["id"] in w.run_info[rid][0]
+    w.tasks[rid].cancel()
+    with contextlib.suppress(asyncio.CancelledError, Exception):
+        await w.tasks[rid]
     with pytest.raises(KeyError):
         await w.start_run("goal", ["nosuchagent"])
 

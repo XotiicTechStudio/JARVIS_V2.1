@@ -8,7 +8,7 @@ import pytest
 from worlds.agents.llm import ModelError
 from worlds.agents.models import ConfigError, Task, validate_agent
 from worlds.agents.runtime import AgentRunner, parse_reply
-from worlds.agents.team import Team, plan_from_reply
+from worlds.agents.team import Team, fit_role, plan_from_reply
 from worlds.agents.tools import ToolError, Workspace, calc
 
 
@@ -212,20 +212,43 @@ def test_reviewer_fail_or_no_model_is_reported_honestly(tmp_path):
     })
     assert not run(team.run("g")).ok
 
-    team, _ = team_of(tmp_path, {"mgr1": [ModelError("Ollama isn't reachable")],
+    team, _ = team_of(tmp_path, {"mgr1": [ModelError("Ollama isn't reachable")] * 2,
                                  "res1": [], "wri1": [], "rev1": []})
     res = run(team.run("g"))
     assert not res.ok and "couldn't plan" in res.report and res.tasks == []
 
 
-def test_team_needs_a_manager_a_worker_and_a_reviewer(tmp_path):
+def test_any_team_works_missing_roles_are_covered(tmp_path):
     with pytest.raises(ConfigError):
-        Team([validate_agent({"name": "A"})], lambda a: Scripted([]), tmp_path)
-    with pytest.raises(ConfigError):
-        Team([validate_agent({"name": "M", "role": "manager"})], lambda a: Scripted([]), tmp_path)
-    with pytest.raises(ConfigError, match="reviewer"):
-        Team([validate_agent({"name": "M", "role": "manager"}), validate_agent({"name": "W"})],
-             lambda a: Scripted([]), tmp_path)
+        Team([], lambda a: Scripted([]), tmp_path)
+    solo = Team([validate_agent({"name": "A"})], lambda a: Scripted([]), tmp_path)
+    assert solo.manager is solo.reviewer and solo.workers == [solo.manager]
+    pair = Team([validate_agent({"name": "M", "role": "manager"}), validate_agent({"name": "W"})],
+                lambda a: Scripted([]), tmp_path)
+    assert pair.reviewer is pair.manager and [w.name for w in pair.workers] == ["W"]
+
+
+def test_role_words_the_model_invents_are_mapped():
+    assert fit_role("Video Editor") == "writer" or fit_role("Video Editor") == "specialist"
+    assert fit_role("coder") == "specialist" and fit_role("Data analyst") == "researcher"
+    assert fit_role("QA tester") == "" and fit_role("manager") == "" and fit_role("???") == ""
+    assert fit_role("researcher", ["writer"]) == ""   # nobody on the team has it: any worker
+
+
+def test_a_bad_plan_is_retried_then_done_as_one_task(tmp_path):
+    team, events = team_of(tmp_path, {
+        "mgr1": ["no json here", j(tasks=[{"title": "Find", "role": "video guru"}]), "Report"],
+        "res1": [j(answer="Fact found.")], "wri1": [], "rev1": ["PASS: fine"],
+    })
+    res = run(team.run("Find a fact"))
+    assert res.ok and [t.title for t in res.tasks] == ["Find"]
+    assert any(k == "agent.status" and "replanning" in d.get("task", "") for k, d in events)
+    team, _ = team_of(tmp_path, {
+        "mgr1": ["junk", "junk", "junk", "Report"],
+        "res1": [j(answer="Did the whole goal.")], "wri1": [j(answer="Did it.")],
+        "rev1": ["PASS: ok"]})
+    res = run(team.run("Do the thing"))
+    assert [t.title for t in res.tasks] == ["Do the thing"] and res.ok
 
 
 def test_copying_the_example_answer_is_not_a_result(tmp_path):
