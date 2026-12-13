@@ -339,6 +339,8 @@ function buildTower(id, k, n) {
     ob(4.6, .22, 1.8, wallM, 0, .8 + 3.5, OD / 2 + .8);                                      // canopy
     ob(OW + .4, .16, OD + .4, neonM, 0, APT_Y - .08, 0);                                     // neon band under the apartment
     ob(OW + .4, .3, OD + .4, wallM, 0, .8 + OFF_H + .15, 0);                                 // roof slab of the apartment
+    // stand-in for the apartment floor when its room isn't drawn (far away): warm lit windows
+    var aptShell = ob(OW, 3.3 * HS - .1, OD, winMat(hash(id) + 77, 6, 2, .85), 0, APT_Y + (3.3 * HS) / 2, 0);
   }
   const main = new THREE.Group(); main.position.y = .8 + OFF_H + .3; g.add(main);
   const style = STYLES[k % STYLES.length];
@@ -428,7 +430,7 @@ function buildTower(id, k, n) {
   const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xff4d6d, transparent: true, opacity: .35, toneMapped: false }));
   g.add(line);
   city.add(g);
-  const tw = { group: g, main, mats, label, beam, halo, hit, line, blink, sign, signT, color, cross, baseTop: y + .8 + OFF_H + .3, top: y + .8 + OFF_H + .3, aptY: APT_Y, HS, scale: 1 };
+  const tw = { group: g, main, mats, label, beam, halo, hit, line, blink, sign, signT, color, cross, baseTop: y + .8 + OFF_H + .3, top: y + .8 + OFF_H + .3, aptY: APT_Y, HS, aptShell, scale: 1 };
   placeTop(tw, 1);
   return tw;
 }
@@ -535,7 +537,7 @@ function updateTowers() {
     t.line.material.opacity = working ? .45 : .1;
     const earned = S3.perf?.by_bot?.[b.id] ?? 0;
     drawLabel(t.label, [
-      { text: (goal ? "★ " : "") + b.config.name, color: "#ffffff", size: 40, bold: true },
+      { text: (goal ? "GOAL · " : "") + b.config.name, color: "#ffffff", size: 40, bold: true },
       { text: goal ? "goal hit · off duty · " + usd(b.today.pnl) : st.text, color: goal ? "#ffe27a" : look.css, size: 28 },
       { text: `earned ${usd(earned)} · ${b.config.symbol}`, color: earned > 0 ? "#3dff9a" : earned < 0 ? "#ff5d7a" : "#e0c4ca", size: 28, bold: true },
     ], goal ? "#ffe27a" : look.css);
@@ -1044,7 +1046,7 @@ function drawDesk() {
 // --- HTML overlays: clock, chips, day strip, ticker, speed ---------------------------------------
 wrap.insertAdjacentHTML("beforeend", `
   <div class="c3-top"><div class="c3-market" id="c3Market"></div><div class="c3-clock" id="c3Clock"></div>
-    <div class="c3-row"><button class="c3-back" id="c3Back" hidden>◀ City</button><button class="c3-team" id="c3Team">▶ Start team</button><button class="c3-team c3-botsbtn" id="c3BotsBtn" title="Show or hide the list of bots" aria-expanded="false" aria-controls="c3Drawer">🤖 Bots</button></div></div>
+    <div class="c3-row"><button class="c3-back" id="c3Back" hidden>Back to city</button><button class="c3-team" id="c3Team">Start team</button><button class="c3-team c3-botsbtn" id="c3BotsBtn" title="Show or hide the list of bots" aria-expanded="false" aria-controls="c3Drawer">Bots</button></div></div>
   <aside class="c3-drawer" id="c3Drawer" hidden aria-label="Bots"><div class="c3-drawer-head"><b>BOTS</b><span>pick one to see its desk</span><button class="c3-drawer-x" id="c3DrawerX" title="Hide the list" aria-label="Hide the list">✕</button></div><div class="c3-chips" id="c3Chips"></div></aside>
   <div class="c3-speed" id="c3Speed" hidden></div>
   <div class="c3-payroll" id="c3Payroll" hidden></div>
@@ -1055,7 +1057,7 @@ const PHRASES = { "trailing stop": "rode the trail", "quick target": "hit the ta
   "stop loss": "stopped out", "end of day": "closed for the day", "time exit": "timed out" };
 function phrase(t) {
   const p = PHRASES[t.exit_reason] || t.exit_reason;
-  return (t.pnl > 0 ? "💰 " : "") + p;
+  return p;
 }
 function updateOverlays() {
   const S = S3.state; if (!S) return;
@@ -1070,11 +1072,11 @@ function updateOverlays() {
     const st = statusLine(b);
     return `<button class="c3-chip${b.id === S3.selected && view === "desk" ? " on" : ""}" data-id="${esc(b.id)}" style="--c:${st.look.css}"><b>${esc(b.config.name)}</b> ${esc(st.text)}</button>`;
   }).join("");
-  $("c3BotsBtn").textContent = `🤖 Bots (${S.bots.length}) ${drawerOpen() ? "◂" : "▸"}`;
+  $("c3BotsBtn").textContent = `Bots (${S.bots.length}) ${drawerOpen() ? "◂" : "▸"}`;
   hint.textContent = S.bots.length ? "" : "No bots yet. Press Start team, or make one on the Setup Card.";
   const running = S.bots.filter(b => !["stopped", "error"].includes(b.status));
   const tb = $("c3Team");
-  tb.textContent = running.length ? `■ Stop team (${running.length})` : "▶ Start team";
+  tb.textContent = running.length ? `Stop team (${running.length})` : "Start team";
   tb.classList.toggle("on", running.length > 0);
   // replay speed (only for a replay feed)
   const sp = $("c3Speed");
@@ -1122,7 +1124,7 @@ function setDrawer(open) {
   $("c3Drawer").hidden = !open;
   $("c3BotsBtn").setAttribute("aria-expanded", String(open));
   $("c3BotsBtn").classList.toggle("on", open);
-  $("c3BotsBtn").textContent = `🤖 Bots (${S3.state?.bots.length ?? 0}) ${open ? "◂" : "▸"}`;
+  $("c3BotsBtn").textContent = `Bots (${S3.state?.bots.length ?? 0}) ${open ? "◂" : "▸"}`;
   try { localStorage.setItem(DRAWER_KEY, open ? "1" : "0"); } catch { /* private mode */ }
 }
 setDrawer((() => { try { return localStorage.getItem(DRAWER_KEY) === "1"; } catch { return false; } })());
@@ -1351,7 +1353,7 @@ const life = (() => {
 // bubble over its head. Beams light up only when a bot just did something. The demo show plays
 // pretend events (clearly labelled) so you can see every animation when the market is closed.
 loadRobot().catch(() => null);
-const KINDS = { signal: "💡", skipped: "✋", rejected: "⛔", entry: "🟢", exit: "🏁", stop_moved: "🛡", info: "ℹ", error: "⚠" };
+const KINDS = { signal: "Signal", skipped: "Held back", rejected: "Blocked", entry: "Bought", exit: "Closed", stop_moved: "Stop moved", info: "Note", error: "Error" };
 // asleep by the user's bedtime setting; "automatic" = the market is closed or the bot is off (never mid-trade)
 // automatic bedtime: asleep at night, 10 PM to 6 AM Pacific (never in the middle of a trade)
 const ptHour = () => Number(new Intl.DateTimeFormat("en-US", { timeZone: PT, hour: "numeric", hour12: false }).format(new Date())) % 24;
@@ -1394,6 +1396,7 @@ const crew = (() => {
     const e = (S3.events[id] || [])[0];
     return e ? { kind: e.kind, text: e.text, at: Date.parse(e.ts) || 0 } : null;
   }
+  const _pm = new THREE.Matrix4(), _fr = new THREE.Frustum(), _sph = new THREE.Sphere(new THREE.Vector3(), 9);
   function hide() { layer.hidden = true; }
   function tick(t) {
     layer.hidden = false;
@@ -1402,9 +1405,17 @@ const crew = (() => {
     // only the five newest thoughts get a full bubble; the rest show a small icon
     const newest = new Set([...towers.keys()].map(id => [id, thought(id)]).filter(([, th]) => th && th.kind !== "info")
       .sort((a, b) => b[1].at - a[1].at).slice(0, 5).map(([id]) => id));
+    // only rooms in view and close enough are drawn and animated (robots are skinned: costly)
+    cityCam.updateMatrixWorld(); _pm.multiplyMatrices(cityCam.projectionMatrix, cityCam.matrixWorldInverse); _fr.setFromProjectionMatrix(_pm);
     for (const [id, tw] of towers) {
       seen.add(id);
       const th = thought(id);
+      if (tw.home) {
+        _sph.center.set(0, tw.aptY + 3, 0); tw.group.localToWorld(_sph.center);
+        const near = _fr.intersectsSphere(_sph) && _sph.center.distanceTo(cityCam.position) < 170;
+        tw.home.group.visible = near; tw.aptShell.visible = !near;
+        tw.near = near;
+      }
       // the beam: dark until the bot does something, then a bright pulse that fades
       const p = pulses[id], age = p ? (now - p.at) / 1000 : 99;
       const k = age < 4 ? (1 - age / 4) : 0;
@@ -1421,7 +1432,7 @@ const crew = (() => {
         else if ((anim.sadUntil[id] || 0) > now) over = "sad";
         else if ((anim.pointUntil[id] || 0) > now) over = "wave";
         else if (b?.position || (fresh && th.kind === "signal")) tw.speed = 1.8;   // busy hands
-        const did = tw.roam.update(t, want, over);
+        const did = tw.near === false ? tw.doing || { mode: "idle" } : tw.roam.update(t, want, over);
         tw.doing = did;
         const glowK = age < 4 ? 1 - age / 4 : 0;
         tw.home.screenMat.opacity = (want === "work" ? .7 : .25) + glowK * .3 + (did.mode === "sittype" ? Math.sin(t * 9) * .04 : 0);
@@ -1436,7 +1447,7 @@ const crew = (() => {
       el.hidden = !vis; if (!vis) continue;
       el.style.transform = `translate(${(v.x * .5 + .5) * rect.width}px, ${(-v.y * .5 + .5) * rect.height}px) translate(-50%, -100%)`;
       el.classList.toggle("fresh", !!fresh);
-      const html = r.userData.robot.cur === "Sleep" && !fresh ? "💤" : fresh ? `<b>${esc(b?.config.name || id)}</b> ${KINDS[th.kind] || "💭"} ${esc(String(th.text || "").slice(0, 120))}` : `${KINDS[th.kind] || "💭"}`;
+      const html = r.userData.robot.cur === "Sleep" && !fresh ? `<i class="k-sleep">Zz</i>` : fresh ? `<b>${esc(b?.config.name || id)}</b> <i class="k-${esc(th.kind)}">${KINDS[th.kind] || "Note"}</i> ${esc(String(th.text || "").slice(0, 120))}` : `<i class="dot k-${esc(th.kind)}"></i>`;
       if (el._h !== html) { el.innerHTML = html; el._h = html; }
     }
     for (const [id, el] of bubbles) if (!seen.has(id)) { el.remove(); bubbles.delete(id); }
@@ -1475,16 +1486,16 @@ const crew = (() => {
   function setDemo(on) {
     demo.on = on; demo.thoughts = {};
     document.getElementById("c3Demo").classList.toggle("on", on);
-    document.getElementById("c3Demo").textContent = on ? "■ Stop demo" : "✨ Demo show";
+    document.getElementById("c3Demo").textContent = on ? "Stop demo" : "Demo show";
     document.getElementById("c3DemoBanner").hidden = !on;
   }
   return { tick, hide, effect, setDemo, demo };
 })();
 wrap.insertAdjacentHTML("beforeend", `<div class="c3-demo-banner" id="c3DemoBanner" hidden>DEMO SHOW: pretend events to show the animations. No trades, nothing saved, not real data.</div>`);
-document.getElementById("c3Team").insertAdjacentHTML("afterend", `<button class="c3-team" id="c3Demo" title="Plays pretend events so you can see the animations (nothing is traded)">✨ Demo show</button>`);
+document.getElementById("c3Team").insertAdjacentHTML("afterend", `<button class="c3-team" id="c3Demo" title="Plays pretend events so you can see the animations (nothing is traded)">Demo show</button>`);
 document.getElementById("c3Demo").addEventListener("click", () => crew.setDemo(!crew.demo.on));
 // bedtime: automatic (asleep when the market is closed or the bot is off), the user's own times, or never
-document.getElementById("c3Demo").insertAdjacentHTML("afterend", `<button class="c3-team" id="c3Bed" title="When the robots sleep, and waking them up">🌙 Bedtime</button>`);
+document.getElementById("c3Demo").insertAdjacentHTML("afterend", `<button class="c3-team" id="c3Bed" title="When the robots sleep, and waking them up">Bedtime</button>`);
 wrap.insertAdjacentHTML("beforeend", `<div class="c3-bedpanel" id="c3BedPanel" hidden></div>`);
 function drawBedtime() {
   const el = document.getElementById("c3BedPanel");

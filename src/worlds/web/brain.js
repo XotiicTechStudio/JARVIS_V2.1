@@ -4,7 +4,7 @@
 "use strict";
 (() => {
   const $ = id => document.getElementById(id);
-  const KIND = { signal: "💡 idea", skipped: "✋ held back", rejected: "⛔ blocked by risk rules", entry: "🟢 bought / entered", exit: "🔴 closed", stop_moved: "🛡 moved its stop", info: "ℹ note", error: "⚠ error", halt: "⛔ halted", kill: "⛔ kill switch" };
+  const KIND = { signal: "idea", skipped: "held back", rejected: "blocked by risk rules", entry: "bought / entered", exit: "closed", stop_moved: "moved its stop", info: "note", error: "error", halt: "halted", kill: "kill switch" };
   const log = [];              // newest last
   let filterBot = "", filterKind = "";
   const t = ts => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });

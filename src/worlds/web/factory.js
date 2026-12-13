@@ -29,7 +29,7 @@ function cardHTML(c) {
   if (c.state === "needs_you") btn.push(`<button data-a="approve" class="primary">I did it: next</button>`);
   if (c.state === "working") btn.push(`<button data-a="stop">Stop</button>`);
   if (c.state !== "done") btn.push(`<button data-a="auto">${c.auto ? "Auto: on" : "Auto: off"}</button>`);
-  if (c.station > 0 && c.state !== "working") btn.push(`<button data-a="back">◀ Back</button>`);
+  if (c.station > 0 && c.state !== "working") btn.push(`<button data-a="back">Back</button>`);
   if (c.state !== "working") btn.push(`<button data-a="archive">Archive</button>`);
   return `<div class="fcard s-${c.state}${sel === c.id ? " sel" : ""}" data-id="${c.id}">
     <div class="fc-top"><b>${esc(c.title)}</b><span class="fc-st">${esc(c.station_label)}</span></div>

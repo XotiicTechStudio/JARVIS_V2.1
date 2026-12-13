@@ -722,3 +722,16 @@
 - User asked next: remodel the buildings to look less blocky / more realistic with no lag (leave
   the XTECH robot alone); warehouse XTECH robots; real working agents + research bots; JARVIS
   starts agent jobs; bots resume after restart.
+- Apartments (src/worlds/web/apartment.js): each stock bot lives one floor up in its tower (lobby
+  below, tower above): framed multi-pane windows, bed, nightstand, desk, couch + coffee table,
+  kitchen with fridge, bookshelf, plants, lamp, rug; merged per material. makeRoamer walks the
+  robot between spots: desk when its bot runs in market hours (or in a trade), bed 10 PM-6 AM PT,
+  free time otherwise (couch, kitchen, window, shelf, plants). Rooms out of view / far away aren't
+  drawn or animated (a lit-window block stands in). 1080p: 75-105 FPS city, 143 close up.
+- Office view (click a tower): same furniture around the desk, the robot roams it, camera follows
+  (bed / desk / room); monitors re-spaced in an arc and clickable (big live view + link to tab).
+- Market badge: MARKET OPEN/CLOSED, hours 6:30 AM-1:00 PM PT, time until it closes/opens.
+- Emojis removed from the Worlds UI (buttons, panels, thought bubbles use plain words and colour
+  tags); arrows, close and tick marks kept.
+- Next (user asked): redo the UI so it doesn't look AI-made; warehouse XTECH robots; real agents +
+  research bots; JARVIS starts agent jobs; bots resume after restart.

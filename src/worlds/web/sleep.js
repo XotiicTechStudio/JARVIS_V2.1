@@ -71,13 +71,13 @@ export function bedtimeHtml(w, rows, autoText) {
       <label>Sleep at <input type="time" data-bt="sleep" value="${b.sleep}"></label>
       <label>Wake at <input type="time" data-bt="wake" value="${b.wake}"></label>
       <small>Pacific time</small></div>
-    <p class="bt-all"><button data-bt-all="wake">☀ Wake everyone (${OVERRIDE_H} h)</button>
-      <button data-bt-all="bed">🌙 Everyone to bed (${OVERRIDE_H} h)</button>
-      <button data-bt-all="clear">↺ Back to the schedule</button></p>
+    <p class="bt-all"><button data-bt-all="wake">Wake everyone (${OVERRIDE_H} h)</button>
+      <button data-bt-all="bed">Everyone to bed (${OVERRIDE_H} h)</button>
+      <button data-bt-all="clear">Back to the schedule</button></p>
     <div class="bt-list">${rows.map(r => {
       const o = overrideOf(w, r.id);
-      return `<div class="bt-row"><b>${esc(r.name)}</b> <small>${r.asleep ? "asleep 💤" : "awake"}${o ? ` · for ${o.mins} min` : ""}</small>
-        <button data-bt-one="${esc(r.id)}" data-awake="${r.asleep ? 1 : 0}">${r.asleep ? "☀ Wake up" : "🌙 To bed"}</button></div>`;
+      return `<div class="bt-row"><b>${esc(r.name)}</b> <small>${r.asleep ? "asleep" : "awake"}${o ? ` · for ${o.mins} min` : ""}</small>
+        <button data-bt-one="${esc(r.id)}" data-awake="${r.asleep ? 1 : 0}">${r.asleep ? "Wake up" : "Send to bed"}</button></div>`;
     }).join("")}</div></div>`;
 }
 // hook the form up; `redraw` repaints the panel after a change

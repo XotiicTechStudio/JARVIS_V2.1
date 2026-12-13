@@ -189,7 +189,7 @@ function ideaCard(text, color) {
   const x = c.getContext("2d");
   x.fillStyle = "rgba(14,18,40,.88)"; x.beginPath(); x.roundRect(4, 4, 504, 120, 18); x.fill();
   x.strokeStyle = color; x.lineWidth = 4; x.stroke();
-  x.fillStyle = color; x.font = "600 26px Segoe UI, sans-serif"; x.fillText("💡", 18, 50);
+  x.fillStyle = color; x.font = "800 17px Segoe UI, sans-serif"; x.fillText("IDEA", 16, 46);
   x.fillStyle = "#eef2ff"; x.font = "500 26px Segoe UI, sans-serif";
   const words = String(text).split(/\s+/); let line = "", y = 46, lines = 0;
   for (const w of words) { if (x.measureText(line + w).width > 420) { x.fillText(line, 64, y); y += 34; line = ""; if (++lines === 2) break; } line += w + " "; }
@@ -486,7 +486,7 @@ function isNightNow() { const h = ptNow().hour; return h >= 19 || h < 6; }
 let manualUntil = 0;             // the button switches day/night by hand for an hour, then real time again
 function clockTick() {
   if (Date.now() > manualUntil && night !== isNightNow()) setNight(isNightNow());
-  else $("pNight").textContent = `${night ? "☾" : "☀"} ${ptNow().label}`;
+  else $("pNight").textContent = `${night ? "Night" : "Day"} · ${ptNow().label}`;
 }
 function setNight(on) {
   night = on;
@@ -495,7 +495,7 @@ function setNight(on) {
   hemi.intensity = on ? 1.1 : 1.9; hemi.color.set(on ? 0xb9a8ff : 0xffffff); sun.intensity = on ? .7 : 2.2; sun.color.set(on ? 0xc8c0ff : 0xfff2dc);
   M.stars.opacity = on ? .8 : 0; M.clouds.color.set(on ? 0x3c3360 : 0xffffff);
   M.lamp.color.set(on ? 0xffe2a8 : 0xbfb9ad);
-  $("pNight").textContent = `${on ? "☾" : "☀"} ${ptNow().label}`;
+  $("pNight").textContent = `${on ? "Night" : "Day"} · ${ptNow().label}`;
   $("pNight").title = "Day and night follow Pacific time. Click to switch by hand for an hour.";
 }
 function resize() {
@@ -584,7 +584,7 @@ function tick() {
       b.tip.hidden = !vis;
       if (vis) {
         b.tip.style.transform = `translate(${(v3.x * .5 + .5) * rect.width}px, ${(-v3.y * .5 + .5) * rect.height}px) translate(-50%, -100%)`;
-        const st = b.asleep ? "asleep 💤" : b.agent.live?.status || "idle", tool = b.agent.live?.tool;
+        const st = b.asleep ? "asleep" : b.agent.live?.status || "idle", tool = b.agent.live?.tool;
         b.tip.innerHTML = `<b>${esc(b.agent.name)}</b><small>${esc(st)}${tool ? " · " + esc(tool) : ""}</small>`;
       }
     } else b.tip.hidden = true;
@@ -599,7 +599,7 @@ function sendLetter() {
 
 // --- panels ---------------------------------------------------------------------------------------
 function agentRow(a) {
-  const st = robots.get(a.id)?.asleep ? "asleep 💤" : a.live?.status || "idle";
+  const st = robots.get(a.id)?.asleep ? "asleep" : a.live?.status || "idle";
   return `<div class="pagent ${BUSY.has(st) ? "busy" : ""}" data-agent="${a.id}"><i style="background:#${colorOf(a.id).getHexString()}"></i>
     <b>${esc(a.name)}</b><small>${esc(a.role)} · ${esc(st)}</small></div>`;
 }
@@ -608,7 +608,7 @@ function showPlace(key) {
   const p = PLACES[key], here = AG.filter(a => placeOf(a) === key);
   const tpl = Object.entries(TEMPLATES).map(([k, t]) => `<option value="${k}">${esc(t.name)} (${esc(t.role)})</option>`).join("");
   $("pPanel").innerHTML = `<h3 style="color:${p.color}">${p.name}</h3><p class="small">${esc(p.about)}</p>
-    ${key === "builders" ? `<button class="primary" id="pEnter">Go inside the warehouse ▶</button>` : ""}
+    ${key === "builders" ? `<button class="primary" id="pEnter">Go inside the warehouse</button>` : ""}
     <h4>${here.length} here</h4>${here.map(agentRow).join("") || `<p class="small">Nobody works here yet.</p>`}
     <form id="pHire" class="phire"><h4>Hire an agent here</h4>
       <select id="pTpl">${tpl}</select><input id="pName" maxlength="40" placeholder="Name (optional)">
@@ -633,7 +633,7 @@ async function showAgent(id) {
     <p><span class="pill">${esc(a.live?.status || "idle")}</span> ${a.live?.run ? `<button id="pRun">See the job</button>` : ""}</p>
     <h4>Thoughts and actions <small>this session, real events</small></h4>
     <div class="pfeed">${mine.map(feedRow).join("") || `<p class="small">Nothing yet. Thoughts show here while it works.</p>`}</div>
-    <p><button id="pSleep">${robots.get(id) && wantsBed(robots.get(id)) ? "☀ Wake up" : "🌙 Go to bed"}</button> <button id="pEdit">✎ Change how it works</button> <button class="danger" id="pFire">Remove this agent</button></p><p class="small" id="pAgentMsg"></p>`;
+    <p><button id="pSleep">${robots.get(id) && wantsBed(robots.get(id)) ? "Wake up" : "Send to bed"}</button> <button id="pEdit">Change how it works</button> <button class="danger" id="pFire">Remove this agent</button></p><p class="small" id="pAgentMsg"></p>`;
   $("pEdit").addEventListener("click", () => editAgent(a));
   $("pSleep").addEventListener("click", () => { bedOverride("agents", id, !!robots.get(id) && wantsBed(robots.get(id))); setTimeout(() => showAgent(id), 50); });
   $("pRun")?.addEventListener("click", () => showRun(a.live.run));
@@ -751,7 +751,7 @@ async function showRun(id) {
   let r, ev;
   try { [r, ev] = await Promise.all([api(`/api/runs/${id}`), api(`/api/runs/${id}/events`)]); } catch (err) { $("pPanel").innerHTML = `<p class="small">${esc(err.message)}</p>`; return; }
   $("pPanel").innerHTML = `<h3>Job</h3><p>${esc(r.goal)}</p><p><span class="pill">${esc(r.state)}</span>${r.ok ? ` <span class="pill paper">passed review</span>` : ""}
-    ${r.state === "running" ? ` <button id="pCancel" class="danger">Stop</button>` : ""} <button id="pBack">◀ Job board</button></p>
+    ${r.state === "running" ? ` <button id="pCancel" class="danger">Stop</button>` : ""} <button id="pBack">Back to the job board</button></p>
     <h4>Tasks</h4>${(r.tasks || []).map(t => `<div class="fe"><b>${esc(t.title)}</b> <small>${esc(t.state)}</small></div>`).join("") || `<p class="small">Planning…</p>`}
     ${r.review ? `<h4>Review</h4><pre class="pre">${esc(r.review)}</pre>` : ""}${r.report ? `<details><summary>Report</summary><pre class="pre">${esc(r.report)}</pre></details>` : ""}
     <h4>Log</h4><div class="pfeed">${ev.slice(-60).reverse().map(feedRow).join("")}</div>`;

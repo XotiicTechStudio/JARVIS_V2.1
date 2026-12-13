@@ -322,3 +322,10 @@ dialog::backdrop { background: #000a; }
 .c3-screen-head button { margin-left: 6px; background: #22090f; color: #fff; border: 1px solid #6a2434; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
 .c3-screen img { width: 100%; display: block; border-radius: 6px; }
 .c3-screen { max-height: calc(100% - 60px); overflow: auto; }
+
+/* thought bubble kind tags and dots (no emojis) */
+.c3-thought i { font-style: normal; font-weight: 800; font-size: 10px; letter-spacing: .05em; text-transform: uppercase; padding: 1px 5px; border-radius: 3px; background: #3a2a30; color: #f1d9df; }
+.c3-thought i.dot { display: inline-block; width: 8px; height: 8px; padding: 0; border-radius: 50%; }
+.c3-thought i.k-signal { background: #ffd23d; color: #241a00; } .c3-thought i.k-entry { background: #19c37d; color: #04140c; }
+.c3-thought i.k-exit { background: #8fb3ff; color: #061230; } .c3-thought i.k-rejected, .c3-thought i.k-error { background: #ff4d6d; color: #2a0008; }
+.c3-thought i.k-stop_moved { background: #c08bff; color: #1a0630; } .c3-thought i.k-sleep { background: none; color: #c9b3ba; font-size: 12px; }
