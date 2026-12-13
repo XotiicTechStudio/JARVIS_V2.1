@@ -173,6 +173,39 @@ async def test_chat_calls_a_tool_then_answers(tmp_path, services, monkeypatch) -
     db.close()
 
 
+async def test_an_empty_reply_is_asked_again_then_answered_without_tools(tmp_path,
+                                                                         services) -> None:
+    """A small model's tool call in broken JSON reaches JARVIS as nothing at all (Ollama drops
+    it): he asks once more, then answers in words without tools instead of saying nothing."""
+    bodies: list[dict] = []
+
+    def lines(body):
+        bodies.append(body)
+        if len(bodies) < 3:
+            return [{"message": {"content": ""}, "done": True, "done_reason": "stop"}]
+        return [{"message": {"content": "Here it is in words, sir."}, "done": True,
+                 "done_reason": "stop", "eval_count": 5, "eval_duration": 1_000_000}]
+
+    db = Database(tmp_path / "t.db")
+    db.migrate()
+    bus = EventBus()
+    audit = AuditLog(db, bus)
+    transport, _ = fake_ollama(lines)
+    router = ModelRouter(OllamaClient("http://x", transport=transport), bus, Prefs(db), audit,
+                         "qwen2.5:7b")
+    await router.load()
+    b = ToolBox(services.permissions)
+    pc.install(b, None, pc.Timers(lambda label: asyncio.sleep(0)), FakeOS())
+    chat = ChatService(db, router, audit, num_ctx=4096, tools=b)
+    cid = await chat.new_conversation()
+    text = "".join([c.content async for c in chat.send(cid, "what time is it")])
+    assert text == "Here it is in words, sir."
+    assert [bool(x.get("tools")) for x in bodies] == [True, True, False]
+    assert (await chat.messages(cid))[-1].content == "Here it is in words, sir."
+    await router.stop()
+    db.close()
+
+
 def test_power_only_when_the_user_says_it() -> None:
     ask = pc.asked_for_power
     for words in ("kill yourself", "shut up", "turn off the lights", "go to sleep jarvis",

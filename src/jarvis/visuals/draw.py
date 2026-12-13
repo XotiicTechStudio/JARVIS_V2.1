@@ -140,6 +140,28 @@ def _num(v: Any) -> float | None:
     return None
 
 
+ID_KEYS = ("id", "from", "to")
+
+
+def shorten(text: str, most: int) -> str:
+    """text cut to at most `most` characters, at a word if one is near, ending in an ellipsis."""
+    if len(text) <= most:
+        return text
+    cut = text[: most - 1]
+    space = cut.rfind(" ")
+    if space >= most * 0.6:
+        cut = cut[:space]
+    return cut.rstrip(" ,;:-–(") + "…"
+
+
+def _blank(x: Any) -> bool:
+    if x is None:
+        return True
+    if isinstance(x, dict):
+        return not any(v not in (None, "", [], {}) for v in x.values())
+    return False
+
+
 def _check(spec: Any, v: Any, path: str, out: list[str]) -> Any:
     """v checked against spec; problems go to out.
 
@@ -156,7 +178,10 @@ def _check(spec: Any, v: Any, path: str, out: list[str]) -> Any:
         if len(v) < spec[1]:
             out.append(f"{where}: must not be empty.")
         elif len(v) > spec[2]:
-            out.append(f"{where}: at most {spec[2]} characters (it has {len(v)}).")
+            if path.rsplit(".", 1)[-1] in ID_KEYS:  # links point at ids: never cut one
+                out.append(f"{where}: at most {spec[2]} characters (it has {len(v)}).")
+            else:  # a small model's long line: shortened, not refused (a retry invents facts)
+                v = shorten(v, spec[2])
         return v
     if t == "num":
         n = _num(v)
@@ -181,6 +206,7 @@ def _check(spec: Any, v: Any, path: str, out: list[str]) -> Any:
         if not isinstance(v, list):
             out.append(f"{where}: must be a list.")
             return v
+        v = [x for x in v if not _blank(x)]  # placeholders like {} or {"text": ""}
         if len(v) < spec[2]:
             out.append(f"{where}: needs at least {spec[2]} items.")
         if len(v) > spec[3]:
@@ -405,10 +431,13 @@ def _tidy_beat(b: Json) -> Json:
         ):
             marks = [{**extra, **marks[0]}]
     say = b.get("say") if isinstance(b.get("say"), str) else ""
-    return {
-        "say": say,
-        "marks": [_tidy_mark(x) for x in marks] if isinstance(marks, list) else marks,
-    }
+    if not isinstance(marks, list):
+        return {"say": say, "marks": marks}
+    marks = [_tidy_mark(x) for x in marks]
+    for m in marks:  # a card without a title takes it from what he says with it
+        if isinstance(m, dict) and not str(m.get("title") or "").strip() and say.strip():
+            m["title"] = shorten(say.strip().rstrip(".!:"), 60)
+    return {"say": say, "marks": marks}
 
 
 def tidy_draw(a: Json) -> Json:

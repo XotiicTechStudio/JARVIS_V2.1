@@ -669,6 +669,7 @@ class ChatService:
         # False must be sent, not left out: qwen3 and other thinking models otherwise
         # reason silently first (about 10x slower for a one-line answer)
         think: bool | None = wants_thinking(text, voice) and await self.thinking_on()
+        empty = 0  # rounds that came back with nothing at all
         try:
             for _ in range(MAX_TOOL_ROUNDS + 1):
                 calls: list[ToolCall] = []
@@ -700,6 +701,13 @@ class ChatService:
                         schemas = None  # this model can't use tools: answer without them
                         continue
                     raise
+                if not calls and schemas and not "".join(said).strip() and empty < 2:
+                    # nothing at all: a small model's tool call in broken JSON, which Ollama
+                    # drops. Ask again once, then let him answer in words without tools.
+                    empty += 1
+                    if empty == 2:
+                        schemas = None
+                    continue
                 if not calls or self.tools is None:
                     break
                 status = "stopped"

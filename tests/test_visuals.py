@@ -157,20 +157,27 @@ def test_long_words_wrap_and_never_spill() -> None:
     assert ink.wrap_rows("one two three four five six", 40, ink.BODY(), 2)[-1].endswith("…")
 
 
-async def test_the_tool_draws_and_publishes_each_card() -> None:
+async def test_the_tool_draws_a_card_from_plain_lines() -> None:
     got: list[VisualDrawn] = []
 
     async def publish(e: VisualDrawn) -> None:
         got.append(e)
 
+    # what qwen2.5 7B really sent: the lines as Python-style text, not a JSON list
     out = await T.draw(
-        {"beats": [{"say": "Here's the history.", "marks": [TIMELINE, SAMPLES[2]]}], "keep": "yes"},
+        {
+            "kind": "timeline",
+            "title": "Key Moments in AI History",
+            "lines": "['1956 | Dartmouth workshop names the field', "
+            "'1997 | Deep Blue beats Kasparov', '2011 | IBM Watson wins Jeopardy!']",
+            "say": "Here's the history.",
+        },
         publish,
     )
-    assert out.startswith("Shown to the user") and "timeline 'AI'" in out
-    assert [e.kind for e in got] == ["timeline", "note"] and got[0].count == 2
-    assert got[0].say == "Here's the history." and got[0].keep and got[0].secs >= 3
-    assert got[1].image.startswith("data:image/png;base64,")
+    assert out.startswith("Shown to the user") and "timeline 'Key Moments in AI History'" in out
+    assert len(got) == 1 and got[0].kind == "timeline" and got[0].count == 1
+    assert got[0].say == "Here's the history." and not got[0].keep and got[0].secs >= 3
+    assert got[0].image.startswith("data:image/png;base64,")
 
 
 async def test_the_tool_sends_problems_back_and_draws_nothing() -> None:
@@ -179,10 +186,101 @@ async def test_the_tool_sends_problems_back_and_draws_nothing() -> None:
     async def publish(e: VisualDrawn) -> None:
         got.append(e)
 
-    out = await T.draw({"beats": [{"say": "x", "marks": [{"kind": "timeline"}]}]}, publish)
-    assert out.startswith("Not drawn") and "events" in out and got == []
-    out = await T.draw({"beats": "[{'say': 'only words'}]"}, publish)
-    assert out.startswith("Nothing drawn") and got == []
+    out = await T.draw({"kind": "timeline", "title": "x", "lines": ["1956 | Dartmouth"]}, publish)
+    assert out.startswith("Not drawn") and "events" in out and "'1956 | Dartmouth" in out
+    assert "beats.0" not in out and "don't mention it" in out
+    out = await T.draw({"kind": "bars", "title": "x", "lines": ["a | lots", "b | 3"]}, publish)
+    assert "must be a number" in out
+    assert (await T.draw({"kind": "photo", "lines": ["x"]}, publish)).startswith("Not drawn: kind")
+    assert "give lines" in await T.draw({"kind": "list", "title": "x", "lines": []}, publish)
+    assert got == []
+
+
+def test_lines_become_the_right_cards() -> None:
+    mk = T.mark_from
+    tl = mk("timeline", "AI", T._lines("1956: Dartmouth workshop\n1997 Deep Blue beats Kasparov"))
+    assert tl["events"] == [
+        {"when": "1956", "text": "Dartmouth workshop"},
+        {"when": "1997", "text": "Deep Blue beats Kasparov"},
+    ]
+    bars = mk("bars", "Planets", ["Mercury | 4,879 km", "Earth - 12756"], "km")
+    assert (
+        bars["bars"]
+        == [{"label": "Mercury", "value": 4879.0}, {"label": "Earth", "value": 12756.0}]
+        and bars["unit"] == "km"
+    )
+    table = mk("table", "", ["| Planet | Size |", "|---|---|", "| Earth | 12756 | big |", "Mars"])
+    assert table["columns"] == ["Planet", "Size"]
+    assert table["rows"] == [["Earth", "12756 big"], ["Mars", ""]]  # extras folded, gaps padded
+    flow = mk("flow", "", ["Idea -> Research -> OK?", "OK? -> Order | yes", "OK? -> Idea | no"])
+    assert [n["text"] for n in flow["nodes"]] == ["Idea", "Research", "OK?", "Order"]
+    assert [n["shape"] for n in flow["nodes"]] == ["round", "box", "diamond", "round"]
+    assert {(ln["from"], ln["to"], ln.get("label")) for ln in flow["links"]} == {
+        ("n1", "n2", None),
+        ("n2", "n3", None),
+        ("n3", "n4", "yes"),
+        ("n3", "n1", "no"),
+    }
+    went_on = mk("flow", "", ["Start | Idea generation", "-> Research | Gather data and news"])
+    assert [n["text"] for n in went_on["nodes"]] == ["Start", "Research"]
+    assert [(ln["from"], ln["to"]) for ln in went_on["links"]] == [("n1", "n2")]
+    steps = mk("flow", "", T._lines(["1. Idea", "2. Order | place it", "3. Filled"]))
+    assert [n["text"] for n in steps["nodes"]] == ["Idea", "Order", "Filled"]
+    mind = mk("mindmap", "Python", ["Basics | syntax, loops", "Practice"])
+    assert mind["branches"] == [
+        {"text": "Basics", "items": ["syntax", "loops"]},
+        {"text": "Practice", "items": []},
+    ]
+    src = mk("sources", "", ["NYSE | https://www.nyse.com", "https://en.wikipedia.org/wiki/AI"])
+    assert src["sources"] == [
+        {"name": "NYSE", "url": "https://www.nyse.com"},
+        {"name": "en.wikipedia.org", "url": "https://en.wikipedia.org/wiki/AI"},
+    ]
+    assert mk("list", "", T._lines(["- one", "2) two\n* three"]))["items"] == [
+        "one",
+        "two",
+        "three",
+    ]
+    assert mk("graph", "SPY", ["1 | 600", "2 | 603"])["plots"][0]["points"] == [[1, 600], [2, 603]]
+    for kind in T.KINDS:  # every kind's own example in the description draws
+        assert kind in T.FORMAT
+
+
+def test_small_model_slips_are_forgiven() -> None:
+    long = "Dartmouth workshop names the field and starts the research program for decades"
+    d, problems = D.validate(
+        {
+            "beats": [
+                {
+                    "say": "AI milestones.",
+                    "marks": [
+                        {
+                            "kind": "timeline",
+                            "events": [
+                                {},
+                                {"when": "1956", "text": long},
+                                {"when": "1997", "text": "Deep Blue"},
+                            ],
+                        }
+                    ],
+                }
+            ]
+        }
+    )
+    assert problems == [] and d is not None
+    m = d.marks()[0]
+    assert len(m["events"]) == 2  # the empty placeholder is dropped
+    assert len(m["events"][0]["text"]) <= 60 and m["events"][0]["text"].endswith("…")
+    assert m["title"] == "AI milestones"  # no title: it takes the line he says with it
+    assert (
+        D.shorten("short", 10) == "short" and D.shorten("one two three four", 12) == "one two thr…"
+    )
+    flow = {
+        "kind": "flow",
+        "nodes": [{"id": "a" * 20, "text": "A"}, {"id": "b", "text": "B"}],
+        "links": [{"from": "a" * 20, "to": "b"}],
+    }
+    assert "at most 16 characters" in " ".join(D.validate({"beats": [{"marks": [flow]}]})[1])
 
 
 def test_the_draw_tool_is_offered_only_when_a_picture_helps() -> None:

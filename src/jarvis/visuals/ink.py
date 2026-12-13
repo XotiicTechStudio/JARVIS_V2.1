@@ -109,7 +109,7 @@ def text_w(s: str, f: Any) -> float:
 
 
 def wrap_rows(s: Any, w: float, f: Any, mx: float = math.inf) -> list[str]:
-    """Lines of at most w points (a word wider than a line is broken).
+    """Lines of at most w points (a word wider than a line is broken, with a hyphen).
 
     Past mx rows the last one ends in …"""
 
@@ -127,11 +127,12 @@ def wrap_rows(s: Any, w: float, f: Any, mx: float = math.inf) -> list[str]:
             if row:
                 rows.append(row)
                 row = ""
-            while not fits(wd) and len(wd) > 1:
+            while not fits(wd) and len(wd) > 1:  # broken with a hyphen, never 1 letter on
                 k = len(wd) - 1
-                while k > 1 and not fits(wd[:k]):
+                while k > 1 and not fits(wd[:k] + "-"):
                     k -= 1
-                rows.append(wd[:k])
+                k = min(k, len(wd) - 3) if len(wd) > 5 else k  # 3+ letters go on
+                rows.append(wd[:k] + ("-" if k > 1 and wd[k - 1].isalpha() else ""))
                 wd = wd[k:]
             row = wd
         rows.append(row)
@@ -833,10 +834,19 @@ def card_mindmap(m: dict[str, Any]) -> Card:
     """The topic on the left, its branches beside it, each branch's points beside that."""
     root_f, body, small = font(700, 16), font(400, 13), SMALL()
     rw, bw, lw, gap, px_ = 150, 160, 180, 36, 16
+    qs = (m.get("branches") or [])[:8]
+
+    def widest(texts: list[str], f: Any) -> float:  # its longest word, so none is split
+        return max([text_w(w, f) for t in texts for w in t.split()] or [0])
+
+    rw = int(min(240, max(rw, widest([m.get("title") or "topic"], root_f) + 24)))
+    bw = int(min(240, max(bw, widest([q["text"] for q in qs], body) + 44)))
+    points = [i for q in qs for i in (q.get("items") or [])[:6]]
+    lw = int(min(260, max(lw, widest(points, small) + 24)))
     root_rows = wrap_rows(m.get("title") or "topic", rw - 20, root_f)
     root_h = len(root_rows) * 20 + 18
     branches = []
-    for q in (m.get("branches") or [])[:8]:
+    for q in qs:
         rows = wrap_rows(q["text"], bw - 40, body)
         leaves = [wrap_rows(it, lw - 20, small) for it in (q.get("items") or [])[:6]]
         branches.append(

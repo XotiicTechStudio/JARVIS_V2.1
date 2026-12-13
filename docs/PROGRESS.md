@@ -673,3 +673,23 @@
 - Checked: 22 new tests + a Mac card-window test, Windows snapshot of the card window, web page in the browser pane
   (timed card fades, kept card stays), all 12 card kinds rendered and looked at.
 - Not done yet: trying it end to end with a real Ollama model in a chat.
+
+## 2026-12-13: the draw tool tried in real chats with the local model (qwen2.5 7B), and fixed
+- **What went wrong at first**: the 7B model wrote Roamies' nested card JSON with unquoted keys
+  (`text: "..."`); Ollama silently drops a tool call it can't parse, so 2 of 4 chats came back
+  **completely empty**. Others were refused for lines over 60 characters, and the retries made the
+  model invent facts ("Turing Test passes, Jabberwacky 1974").
+- **Fixes**:
+  - The draw tool now takes kind, title and plain lines (`1956 | Dartmouth workshop`,
+    `Earth | 12756`, `Idea -> Research`, `Basics | syntax, loops`, markdown tables). They're turned
+    into the same Roamies card and checked by the same rules.
+  - Long lines are shortened at a word instead of refused, empty placeholders are dropped, and a card
+    with no title takes it from the line said with it. Words broken across lines get a hyphen; mind
+    map boxes widen so no word is split.
+  - Chat: a reply that comes back with nothing at all is asked again once, then answered in words
+    without tools, so the user never gets an empty reply.
+- **Result** (4 real prompts: AI timeline, planet sizes, paper-trade flow, ways to learn Python): **4 of
+  4 drawn on the first try**, 4–8 s each. Tests 514 passed, ruff and mypy (Windows and Mac) clean.
+- Seen on the way, for "make JARVIS smarter": qwen2.5 7B sometimes gets facts wrong in its words
+  even when the card is right (it called Venus bigger than Earth). JARVIS asks it to "think" on
+  "show me"/"explain" questions, which qwen2.5 can't do; Ollama says 400 and JARVIS asks again.
