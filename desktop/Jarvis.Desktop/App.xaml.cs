@@ -77,6 +77,7 @@ public partial class App : Application
     {
         if (_started) Views.LivePopup.OnEvent(name, data);  // the little "JARVIS Live" pop-up
         if (_started) Views.CardsPopup.OnEvent(name, data); // cards he draws beside his reply
+        if (_started) Views.ScreenMarks.OnEvent(name, data); // pointing on the real screen
         switch (name)
         {
             case "boot":
@@ -161,6 +162,11 @@ public partial class App : Application
             Snapshot.Save(root, root.ActualWidth, root.DesiredSize.Height, name);
         });
         await Views.CardsPopup.SnapshotScene((root, name) =>
+        {
+            root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Snapshot.Save(root, root.DesiredSize.Width, root.DesiredSize.Height, name);
+        });
+        await Views.ScreenMarks.SnapshotScene((root, name) =>
         {
             root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             Snapshot.Save(root, root.DesiredSize.Width, root.DesiredSize.Height, name);
