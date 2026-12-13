@@ -740,3 +740,13 @@
   money, monospaced numbers, no gradients/glows/pulsing. City overlay sits on a solid toolbar
   strip; bot chips are neutral with a colour dot; Demo/Bedtime/Bots are plain buttons (only
   Start team is red); bot cards' Start buttons are neutral.
+- Agent World planet restyled after the user's "my AI planet after dark" reference: gradient night
+  sky with clouds, bloom, gold ribbed-dome monument with a white spire and a glowing star + halo
+  (the job board; idea cards orbit the star), white bollards and a glowing trim ring, round trees,
+  tiered round Brain (agent orbs float over the dome) and Exam Hall, Idea Lab hologram cloud on a
+  pad, Film Studio screens. Life: cars on the ring and avenues, delivery drones, chimney smoke, the
+  port crane moving a container, and a data link from each building to the monument that lights up
+  and carries packets only while an agent there is really busy. 144 FPS at 1440x900.
+- Every agent has its own house on Agents' Street (south avenue): name sign, porch bench, garden,
+  bed, armchair, lamp. Off duty it goes home (porch, garden, armchair) or walks to the plaza; at
+  bedtime it sleeps in its bed. Robots walk in and out through the door. Street beds removed.
