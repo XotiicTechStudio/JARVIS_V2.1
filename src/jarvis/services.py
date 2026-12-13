@@ -182,6 +182,11 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
         await notifications.notify(Level.INFO, title, item.text, source=REMINDER_SOURCE)
 
     reminder_tools.install(toolbox, commitments)
+    from jarvis.core.skills import Skills
+    from jarvis.tools import skills as skill_tools
+
+    skill_tools.install(toolbox, Skills(settings.data_dir / "skills"))
+    chat_gates.append((skill_tools.PREFIX, skill_tools.TOPIC))
     chat_gates.append((reminder_tools.PREFIX, reminder_tools.TOPIC))
     ringer = asyncio.ensure_future(commitments.run(ring))
     pc.install(toolbox, monitor, timers)

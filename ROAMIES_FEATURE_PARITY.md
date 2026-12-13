@@ -23,7 +23,7 @@ BLOCKED. VERIFIED = working code, wired into the app, tested, and checked visual
 | 14 | Opens apps, sites, files; clicks/types in other apps (opt-in) | act_in_app, open, window_control | open_app, open_any_app, mouse_click, type_text, focus_window (behind PC control) | IMPLEMENTED (existing) | existing tests |
 | 15 | Scheduled background jobs ("every weekday at 8 sum up the news") | jobs.mjs, schedule_job | reminder_save kind=job -> agent_job at its time, repeats | TESTED | test_a_scheduled_job_starts_the_agent_team_at_its_time |
 | 16 | Background agents you can message, stop, get reports from | agents.mjs, send/tell/stop_agent, agent_report | Agent World (team runs, retries, resume) | IMPLEMENTED (different shape) | tests/test_agents.py, test_agent_world.py |
-| 17 | Skills: install, save "how to do this", use | skills.mjs | none | NOT STARTED | saved skill used next time |
+| 17 | Skills: install, save "how to do this", use | skills.mjs | core/skills.py + tools/skills.py: howto_list/howto_read, skill_save, skill_forget (approval); keys blanked. Install-from-link not taken (installs from the internet) | TESTED | tests/test_skills.py |
 | 18 | Connections (MCP servers, ask first) | mcp.mjs | none | NOT STARTED (needs care: installs + keys) | - |
 | 19 | Focus mode (start/stop focus) | focus.mjs | none | NOT STARTED | - |
 | 20 | Several AI providers / sign-ins (Claude, ChatGPT, Gemini, Grok, local) | providers.mjs, models.mjs, local.mjs | Ollama + cloud brains (existing) | PARTIAL | - |
