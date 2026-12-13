@@ -129,6 +129,11 @@ project at `docs/HANDOFF.md`.
 - XTECH robot for every agent and stock bot (robot.js paints and joints the user's GLB in code), stock thought bubbles, beams pulse only on activity, labelled Demo show, idea globe, building detail, agent guide + templates + edit form. See PROGRESS.
 - Still open: making the stock world "its own world" beyond the tower city (a trading floor district) can go further; the live-trading unlock question is unanswered (it stays locked).
 
+## Release 0.3.9 (built 2026-12-12)
+- D:\JARVIS Build\release: JARVIS-Setup-0.3.9.exe (SHA-256 818c310dde87e43a9ebf665ebff4c5445a0591ac6922e2e77e67026deb341a11), JARVIS-0.3.9-Windows.zip (installer, SHA256SUMS, notes, HOW-TO-INSTALL, hologram face files), RELEASE_NOTES.md.
+- To publish (user, GitHub Desktop + github.com): push main (starts the Mac .dmg build in Actions); make release v0.3.9 on XotiicTechStudio/JARVIS-Releases with the .exe, SHA256SUMS.txt, the zip, the .dmg and SHA256SUMS-macOS.txt as assets (the in-app updater needs the bare .exe/.dmg and a SHA256SUMS asset), RELEASE_NOTES.md as the text. Discord post: docs/release/DISCORD_ANNOUNCEMENT_v0.3.9.md.
+- Robot rig source: packaging/blender/rig_xtech.py (run in Blender's console), .blend in D:\JARVIS Build\blender.
+
 ## TODO, in the user's order
 1. **"forget" tool:** JARVIS finds the memory; deleting waits for the user's approval (Risk.ASK),
    because only the user deletes memory.
