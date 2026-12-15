@@ -344,9 +344,13 @@ _PC_JOB = re.compile(
     r"(?:type|write|click|search|press|go to|find|paste)\b", re.I)
 # a reply that says something was done on the PC
 _CLAIM = re.compile(
-    r"\b(i(?:'ve| have)?\s+(?:just\s+|now\s+)?(?:opened|typed|clicked|launched|"
-    r"closed|saved|pressed|cleared|deleted|moved)|"
-    r"\w+ is (?:now )?(?:open|opened|running|closed|saved)\b)", re.I)
+    r"\b(i(?:'ve| have)?\s+(?:just\s+|now\s+|already\s+)?(?:opened|typed|clicked|launched|"
+    r"closed|saved|pressed|cleared|deleted|moved|drawn|drew|painted|sketched|"
+    r"completed|finished|sent|taken control)|"
+    r"i(?:'m| am) now (?:drawing|painting|typing|opening|clicking|writing)|"
+    r"(?:has|have) been (?:created|saved|drawn|painted|sent|typed|done|completed)|"
+    r"^\s*done\b|\bnow says\b|"
+    r"\w+ is (?:now )?(?:open|opened|running|closed|saved)\b)", re.I | re.M)
 NOTHING_RAN = ("\n\n(Correction: no tool ran for that, so nothing was actually done on the PC. "
                "Check that Full PC control is on in Settings > PC control and ask again.)")
 
@@ -359,7 +363,8 @@ def pc_job(text: str) -> bool:
     return bool(_PC_JOB.search(text))
 
 
-_ASKS_PC = re.compile(r"\b(open|type|click|close|save|delete|clear|launch|press|move)\b", re.I)
+_ASKS_PC = re.compile(r"\b(open|type|click|close|save|delete|clear|launch|press|move|draw|"
+                      r"paint|sketch|send)\b", re.I)
 
 
 def claims_action(reply: str, asked: str = "open it") -> bool:
@@ -466,6 +471,7 @@ class ChatService:
         # Rough budget: ~3 characters per token, keeping room for the system prompt and reply.
         self.history_chars = max(2000, (num_ctx - 1500) * 3)
         self._learning: set[asyncio.Task[list[str]]] = set()
+        self._paint_subject: dict[int, str] = {}   # what "paint it" means, per conversation
 
     async def conversations(self, limit: int = 200) -> list[ConversationView]:
         return await self.db.read(lambda s: [
@@ -718,6 +724,16 @@ class ChatService:
 
             if painter.paint_job(text):   # "draw a cat in paint": draw it, don't make a picture
                 subject = painter.subject_of(text)
+                if subject.lower() in ("it", "that", "this", "one", "that one", "it again"):
+                    subject = self._paint_subject.get(conversation_id, "")   # "paint it"
+                if not subject:
+                    reply = "What should I draw in Paint?"
+                    yield ChatChunk(content=reply)
+                    yield ChatChunk(done=True, done_reason="stop")
+                    await self._add(conversation_id, "assistant", reply, model="",
+                                    status="ok")
+                    return
+                self._paint_subject[conversation_id] = subject
                 yield ChatChunk(extra={"tool": "paint_draw", "state": "running",
                                        "args": {"subject": subject}})
                 result = await self.tools.call("paint_draw", {"subject": subject})
