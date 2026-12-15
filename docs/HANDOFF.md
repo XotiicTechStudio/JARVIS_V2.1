@@ -138,6 +138,9 @@ project at `docs/HANDOFF.md`.
 - To publish (user, GitHub Desktop + github.com): push main (starts the Mac .dmg build in Actions); make release v0.3.9 on XotiicTechStudio/JARVIS-Releases with the .exe, SHA256SUMS.txt, the zip, the .dmg and SHA256SUMS-macOS.txt as assets (the in-app updater needs the bare .exe/.dmg and a SHA256SUMS asset), RELEASE_NOTES.md as the text. Discord post: docs/release/DISCORD_ANNOUNCEMENT_v0.3.9.md.
 - Robot rig source: packaging/blender/rig_xtech.py (run in Blender's console), .blend in D:\JARVIS Build\blender.
 
+## On hold (user, 2026-12-15)
+Agents doing real work + J-COINS, Bot Lab, Stock Lab: don't start these until the user says so.
+
 ## TODO, in the user's order
 1. **"forget" tool:** JARVIS finds the memory; deleting waits for the user's approval (Risk.ASK),
    because only the user deletes memory.

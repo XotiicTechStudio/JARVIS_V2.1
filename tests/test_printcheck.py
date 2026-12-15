@@ -118,3 +118,15 @@ def test_slice_reply_says_what_was_chosen_and_every_warning():
     text = slice_words("pillar", r, Path("x.gcode"))
     assert "Fits the bed (6 x 6 x 60 mm)" in text and "Supports off, brim on" in text
     assert "come off by hand" in text and "warned: - Stability issue" in text
+
+
+def test_settings_screen_groups():
+    from jarvis.engine import _setting_group
+
+    assert _setting_group("support_material_contact_distance") == "Supports"
+    assert _setting_group("raft_layers") == "Supports"
+    assert _setting_group("draft_shield") == "Brim & skirt"       # not "raft"
+    assert _setting_group("brim_separation") == "Brim & skirt"
+    assert _setting_group("bridge_angle") == "Layers & walls"
+    assert _setting_group("fill_density") == "Infill"
+    assert _setting_group("temperature") == "Temperature & cooling"

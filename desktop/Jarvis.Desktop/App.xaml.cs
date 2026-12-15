@@ -120,6 +120,12 @@ public partial class App : Application
             main.Navigate(key);
             await Task.Delay(key is "system" or "printer" ? 6000 : 1200);
             Snapshot.Save((FrameworkElement)main.Content, main.Width, main.Height, key);
+            if (key == "printer" && FindButton((DependencyObject)main.Content, "Slicer settings") is { } open)
+            {   // the printer page's second view: every slicer setting
+                open.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                await Task.Delay(5000);
+                Snapshot.Save((FrameworkElement)main.Content, main.Width, main.Height, "printer-settings");
+            }
         }
         var ov = new SystemOverviewWidget { Left = -30000, Top = -30000 };
         ov.Show();
@@ -270,5 +276,16 @@ public partial class App : Application
             File.AppendAllText(Path.Combine(dir, "desktop.log"), $"{DateTime.Now:s} {text}{Environment.NewLine}");
         }
         catch (IOException) { }
+    }
+
+    private static System.Windows.Controls.Button? FindButton(DependencyObject root, string text)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var c = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (c is System.Windows.Controls.Button b && b.Content?.ToString() == text) return b;
+            if (FindButton(c, text) is { } f) return f;
+        }
+        return null;
     }
 }

@@ -282,6 +282,8 @@ class Engine:
             "updates.check": self.updates_check,
             "printer.screen": self.printer_screen, "printer.connect": self.printer_connect,
             "printer.slice": self.printer_slice, "printer.print": self.printer_print,
+            "printer.settings": self.printer_settings,
+            "printer.settings_set": self.printer_settings_set,
             "discord.status": self.discord_status,
             "discord.configure": self.discord_configure,
             "discord.forget": self.discord_forget,
@@ -2352,7 +2354,64 @@ class Engine:
             v = _str(p, k, 120, required=False).strip()
             if v:
                 args[k] = v
+        for k in ("supports", "brim"):   # "auto" (decided from the model), "on" or "off"
+            v = _str(p, k, 8, required=False).strip().lower()
+            if v in ("on", "off"):
+                args[k] = "true" if v == "on" else "false"
         return await self._tool("model_slice", args)
+
+    async def _slicer_cfg(self, p: dict[str, Any]) -> dict[str, str]:
+        from jarvis.making import slicer
+
+        engine = slicer.find_engine()
+        if engine is None:
+            raise BadRequest("no slicer found: install eufyMake Studio")
+        prof = await asyncio.to_thread(slicer.Profiles.load, engine)
+        cfg, _ = slicer.config(prof, printer=_str(p, "printer", 120, required=False) or None,
+                               print_=_str(p, "print", 120, required=False) or None,
+                               filament=_str(p, "filament", 120, required=False) or None)
+        return cfg
+
+    async def printer_settings(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Every slicer setting of the chosen presets, grouped, with the user's own saved
+        values (Printer page > Slicer settings). G-code, hosts and keys aren't listed."""
+        from jarvis.making import printcheck, slicer
+        from jarvis.tools.modeling import saved_path
+
+        cfg = await self._slicer_cfg(p)
+        saved = await asyncio.to_thread(slicer.load_saved, saved_path(self._models_dir()))
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for k in sorted(cfg):
+            if slicer.LOCKED.search(k) or len(cfg[k]) > 120 or "\n" in cfg[k]:
+                continue
+            g = _setting_group(k)
+            groups.setdefault(g, []).append({
+                "key": k, "label": k.replace("_", " "), "preset": cfg[k],
+                "mine": saved.get(k, ""), "auto": printcheck.EASY_REMOVAL.get(k, ""),
+                "tip": _SETTING_TIPS.get(k, "")})
+        order = [g for g in _GROUP_ORDER if g in groups]
+        return {"groups": [{"name": g, "items": groups[g]} for g in order],
+                "saved": len(saved), "file": str(saved_path(self._models_dir()))}
+
+    async def printer_settings_set(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Saves the user's own slicer values: {"values": {key: value}}; "" removes one."""
+        from jarvis.making import slicer
+        from jarvis.tools.modeling import saved_path
+
+        values = p.get("values")
+        if not isinstance(values, dict) or len(values) > 400:
+            raise BadRequest("values must be an object of settings")
+        cfg = await self._slicer_cfg(p)
+        path = saved_path(self._models_dir())
+        merged = {**await asyncio.to_thread(slicer.load_saved, path),
+                  **{str(k): str(v) for k, v in values.items()}}
+        try:
+            await asyncio.to_thread(slicer.save_saved, path, merged, cfg)
+        except slicer.SliceFailed as e:
+            raise BadRequest(str(e)) from e
+        await self.s.audit.record(USER, "printer.settings_set", "ok",
+                                  {"keys": sorted(str(k) for k in values)[:40]})
+        return await self.printer_settings(p)
 
     async def printer_print(self, p: dict[str, Any]) -> dict[str, Any]:
         # The user pressed Print on the page and confirmed it there: the user's own act.
@@ -2544,6 +2603,40 @@ def main() -> int:
     with contextlib.suppress(KeyboardInterrupt):
         return asyncio.run(serve(proto_in, proto_out))
     return 0
+
+
+_GROUP_ORDER = ("Supports", "Brim & skirt", "Layers & walls", "Infill", "Top & bottom",
+                "Speed", "Temperature & cooling", "Retraction", "Printer", "Other")
+_GROUPS = (("Brim & skirt", r"brim|skirt|draft_shield"), ("Supports", r"support|^raft|_raft"),
+           ("Infill", r"infill|fill_"), ("Top & bottom", r"top_|bottom_|ironing"),
+           ("Temperature & cooling", r"temperature|fan|cool|slowdown"),
+           ("Retraction", r"retract|wipe|travel|z_hop|lift"),
+           ("Speed", r"speed|accel|jerk"),
+           ("Layers & walls", r"layer|perimeter|wall|extrusion_width|seam|overhang|thin_|bridge"),
+           ("Printer", r"bed|nozzle|printer|max_print|machine|extruder|filament_"))
+_SETTING_TIPS = {
+    "support_material": "1 = supports on. JARVIS turns them on only when the model needs them.",
+    "support_material_contact_distance": "Gap between supports and the part above (mm). "
+                                         "Bigger = easier to remove, rougher underside.",
+    "support_material_bottom_contact_distance": "Gap where supports stand on the part (mm).",
+    "support_material_xy_spacing": "Gap between supports and the part's sides.",
+    "support_material_interface_layers": "Solid roof layers on supports: a smoother "
+                                         "underside that peels off in one piece.",
+    "support_material_threshold": "Overhang angle that gets supports (degrees).",
+    "brim_width": "Brim size (mm). 0 = no brim. JARVIS adds one only for small or tall bases.",
+    "brim_separation": "Gap between the brim and the part (mm). Bigger = brim snaps off "
+                       "easier, but holds a little less.",
+    "fill_density": "How solid the inside is (%).",
+    "layer_height": "Layer thickness (mm). Smaller = finer and slower.",
+    "perimeters": "Number of walls. More = stronger.",
+}
+
+
+def _setting_group(key: str) -> str:
+    for name, pat in _GROUPS:
+        if re.search(pat, key):
+            return name
+    return "Other"
 
 
 def _flags() -> list[dict[str, Any]]:

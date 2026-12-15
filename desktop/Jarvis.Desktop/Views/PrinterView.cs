@@ -19,11 +19,28 @@ public sealed class PrinterView : UserControl
     private readonly Image _preview = new() { Height = 260, Stretch = System.Windows.Media.Stretch.Uniform };
     private readonly TextBlock _info = Ui.Text("", "Small", 12.5, wrap: true);
     private readonly ComboBox _printer = Combo(), _print = Combo(), _filament = Combo();
+    private readonly ComboBox _supports = Choice(), _brim = Choice();
     private readonly TextBlock _result = Ui.Text("", "Small", 12.5, wrap: true);
     private readonly Button _slice, _send, _connect;
     private JsonArray _data = new();
 
     private static ComboBox Combo() => new() { Height = 32, Margin = new Thickness(0, 2, 0, 8) };
+
+    private static ComboBox Choice()
+    {
+        var c = new ComboBox { Height = 32, Width = 190, Margin = new Thickness(0, 2, 12, 8) };
+        foreach (var (label, tag) in new[] { ("Auto (from the model)", "auto"), ("On", "on"), ("Off", "off") })
+            c.Items.Add(new ComboBoxItem { Content = label, Tag = tag });
+        c.SelectedIndex = 0;
+        return c;
+    }
+
+    private JsonObject PresetsBody() => new()
+    {
+        ["printer"] = _printer.SelectedItem as string ?? "",
+        ["print"] = _print.SelectedItem as string ?? "",
+        ["filament"] = _filament.SelectedItem as string ?? "",
+    };
 
     public PrinterView()
     {
@@ -52,11 +69,32 @@ public sealed class PrinterView : UserControl
             right.Children.Add(t);
             right.Children.Add(box);
         }
+        var sb = new WrapPanel();
+        foreach (var (label, box) in new[] { ("Supports", _supports), ("Brim", _brim) })
+            sb.Children.Add(new StackPanel { Children = { Ui.Text(label, "Small", 12, "Muted"), box } });
+        right.Children.Add(sb);
+        right.Children.Add(Ui.Text("Auto: supports only for real overhangs, a brim only for small or tall bases; both set to come off by hand. Too-big models aren't sliced.", "Small", 11, "Muted", wrap: true));
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 8) };
         foreach (var b in new[] { _slice, _send }) { b.Margin = new Thickness(0, 0, 8, 0); actions.Children.Add(b); }
         right.Children.Add(actions);
         right.Children.Add(_result);
-        var job = Ui.Section("Model", Ui.Scroll(right), glyph: "");
+        var settings = new SlicerSettingsPanel(PresetsBody);
+        var modelView = Ui.Scroll(right);
+        var settingsView = Ui.Scroll(settings);
+        var holder = new Grid();
+        holder.Children.Add(modelView);
+        holder.Children.Add(settingsView);
+        settingsView.Visibility = Visibility.Collapsed;
+        Button? toggle = null;
+        toggle = Ui.Button("Slicer settings", click: (_, _) =>
+        {
+            var show = settingsView.Visibility != Visibility.Visible;
+            settingsView.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            modelView.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+            toggle!.Content = show ? "Back to model" : "Slicer settings";
+            if (show) _ = settings.Load();
+        }, tip: "Every setting of your eufyMake presets; your own values are used for every slice");
+        var job = Ui.Section("Model", holder, toggle, glyph: "");
         job.Margin = new Thickness(12, 0, 0, 0);
 
         var cols = new Grid();
@@ -146,6 +184,8 @@ public sealed class PrinterView : UserControl
             printer = _printer.SelectedItem as string ?? "",
             print = _print.SelectedItem as string ?? "",
             filament = _filament.SelectedItem as string ?? "",
+            supports = (_supports.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "auto",
+            brim = (_brim.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "auto",
         });
     }
 
