@@ -18,7 +18,7 @@ from typing import Any
 
 log = logging.getLogger("jarvis.discord.live")
 
-EDIT_EVERY_S = 1.5      # Discord limits edits; a calmer card is easier to read anyway
+EDIT_EVERY_S = 1.1      # Discord allows 5 edits per 5 s: fast but never rate-limited
 WEB_TOOLS = ("web_search", "read_webpage", "open_website", "browser_search")
 _PLAN_ASK = re.compile(r"\b(plan|steps?|list|schedule|recipe|guide|how (do|to|can) i|"
                        r"search|look (it |that )?up|find|links?|sources?)\b", re.I)
@@ -64,19 +64,23 @@ def post_text(uid: int, name: str, request: str, answer: str, links: list[str]) 
 
 
 class LiveCard:
-    """One status message in the call's text chat, edited at most every EDIT_EVERY_S."""
+    """One status message in the call's text chat, edited at most every EDIT_EVERY_S. The
+    payload is whatever send/edit take (text, or text plus an embed); only the latest is
+    written."""
 
-    def __init__(self, send: Callable[[str], Awaitable[Any]]) -> None:
-        self._send = send            # posts a new message and returns it (has .edit)
+    def __init__(self, send: Callable[[Any], Awaitable[Any]],
+                 edit: Callable[[Any, Any], Awaitable[Any]] | None = None) -> None:
+        self._send = send            # posts a new message and returns it
+        self._edit = edit or (lambda msg, p: msg.edit(content=p))
         self.msg: Any = None
-        self.text = ""
-        self._want = ""
+        self.text: Any = ""
+        self._want: Any = ""
         self._last = 0.0
         self._task: asyncio.Task[None] | None = None
 
-    def show(self, text: str) -> None:
-        """Ask for the card to say this (coalesced: only the latest text is written)."""
-        self._want = text
+    def show(self, payload: Any) -> None:
+        """Ask for the card to show this (coalesced: only the latest is written)."""
+        self._want = payload
         if self._task is None or self._task.done():
             self._task = asyncio.get_running_loop().create_task(self._flush())
 
@@ -85,33 +89,100 @@ class LiveCard:
             wait = EDIT_EVERY_S - (time.monotonic() - self._last)
             if wait > 0:
                 await asyncio.sleep(wait)
-            text = self._want
+            payload = self._want
             try:
                 if self.msg is None:
-                    self.msg = await self._send(text)
+                    self.msg = await self._send(payload)
                 else:
-                    await self.msg.edit(content=text)
+                    await self._edit(self.msg, payload)
             except Exception:  # a card that can't be written must never stop the call
                 log.info("status card couldn't be updated", exc_info=True)
                 return
-            self.text, self._last = text, time.monotonic()
+            self.text, self._last = payload, time.monotonic()
 
-    async def close(self, text: str = "📴 JARVIS left the call.") -> None:
+    async def close(self, payload: Any = "📴 JARVIS left the call.") -> None:
         if self._task is not None:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await self._task
         if self.msg is not None:
             with contextlib.suppress(Exception):
-                await self.msg.edit(content=text)
+                await self._edit(self.msg, payload)
         self.msg, self.text, self._want = None, "", ""
 
 
 def card(state: str, who: str = "", what: str = "") -> str:
     head = "🔴 **JARVIS · live**"
-    line = {"listening": "👂 Listening. Say “Jarvis” to talk to me.",
+    return f"{head}\n{state_line(state, who, what)}"
+
+
+def state_line(state: str, who: str = "", what: str = "") -> str:
+    return {"listening": "👂 Listening. Say “Jarvis” to talk to me.",
+            "hearing": f"👂 Heard **{who}**: listening…",
             "thinking": f"🤔 Thinking about **{who}**'s question: “{what[:120]}”",
             "tool": f"🔎 {what} (for **{who}**)",
             "answering": f"🗣️ Answering **{who}**",
             "speaking": f"🗣️ Talking to **{who}**" if who else "🗣️ Talking"}.get(state, state)
-    return f"{head}\n{line}"
+
+
+COLORS = {"listening": 0x38B6FF, "hearing": 0xFFC83D, "thinking": 0xA66BFF, "tool": 0xFF8A3D,
+          "answering": 0x2EE08A, "speaking": 0x2EE08A}
+ICONS = {"hearing": "👂", "thinking": "🤔", "tool": "🔎", "answering": "🗣️", "speaking": "🗣️",
+         "posted": "📌", "cut": "✋", "listening": "👂"}
+SPIN = "◐◓◑◒"
+
+
+class LivePanel:
+    """The live panel's state: what he is doing, who he heard and what they said, who he is
+    talking to, who is in the call and a short timeline. render() gives the Discord message."""
+
+    def __init__(self, members: Callable[[], list[str]] = list,
+                 clock: Callable[[], float] = time.time) -> None:
+        self.members, self.clock = members, clock
+        self.state, self.who, self.what = "listening", "", ""
+        self.heard_name, self.heard_text, self.heard_at = "", "", 0.0
+        self.timeline: list[tuple[float, str]] = []
+        self.frame = 0
+
+    def set(self, state: str, who: str = "", what: str = "") -> None:
+        changed = (state, who, what) != (self.state, self.who, self.what)
+        self.state, self.who, self.what = state, who, what
+        if changed and state != "listening":
+            self.log(ICONS.get(state, "•") + " " + state_line(state, who, what).split(" ", 1)[-1])
+
+    def heard(self, name: str, text: str) -> None:
+        self.heard_name, self.heard_text, self.heard_at = name, text, self.clock()
+
+    def log(self, line: str) -> None:
+        self.timeline.append((self.clock(), line[:140]))
+        del self.timeline[:-6]
+
+    def active(self) -> bool:
+        return self.state != "listening"
+
+    def render(self) -> tuple[str, dict[str, Any]]:
+        """(plain text above, embed as a dict)."""
+        self.frame += 1
+        spin = SPIN[self.frame % len(SPIN)] + " " if self.active() else ""
+        now = self.clock()
+        line = state_line(self.state, self.who, self.what)
+        fields: list[dict[str, Any]] = []
+        if self.heard_name:
+            ago = int(now - self.heard_at)
+            when = "just now" if ago < 3 else f"{ago} s ago" if ago < 60 else f"{ago // 60} min ago"
+            fields.append({"name": "🎧 Last heard", "inline": True,
+                           "value": f"**{self.heard_name}** · {when}\n> {self.heard_text[:180]}"})
+        if self.who and self.active():
+            fields.append({"name": "💬 Talking to", "inline": True, "value": f"**{self.who}**"})
+        people = self.members()
+        if people:
+            fields.append({"name": f"👥 In the call ({len(people)})", "inline": False,
+                           "value": ", ".join(people[:20])[:1000]})
+        if self.timeline:
+            fields.append({"name": "🕒 Timeline", "inline": False, "value": "\n".join(
+                f"`{time.strftime('%H:%M:%S', time.localtime(t))}` {x}"
+                for t, x in self.timeline[-6:])[:1000]})
+        embed = {"title": "🔴  J.A.R.V.I.S. · LIVE", "description": f"## {spin}{line}",
+                 "color": COLORS.get(self.state, 0x38B6FF), "fields": fields,
+                 "footer": {"text": "Live from JARVIS · updates every second · by XotiicTech"}}
+        return f"🔴 **JARVIS · live** · {line}", embed

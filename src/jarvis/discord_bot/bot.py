@@ -38,7 +38,7 @@ from jarvis.discord_bot.images import (
 from jarvis.discord_bot.live import (
     WEB_TOOLS,
     LiveCard,
-    card,
+    LivePanel,
     post_text,
     should_post,
     sources,
@@ -106,6 +106,8 @@ class JarvisBot:
         # (prompt) -> saved picture file; raises ValueError with a reason (set by the engine)
         self.make_picture: Callable[[str], Awaitable[Path]] | None = None
         self.card: LiveCard | None = None  # the live status card in the call's text chat
+        self.panel = LivePanel(self._members)
+        self._ticker: asyncio.Task[None] | None = None
         # call audio counters (for the log every 20 s in a call; no audio or words kept)
         self.audio = {"frames": 0, "no_user": 0, "owner": 0, "fed": 0}
         self.ear = CallEar(transcribe, self._request_from_thread, self._called_from_thread)
@@ -621,23 +623,57 @@ class JarvisBot:
             log.exception("voice join failed")
 
     def _start_card(self, channel: Any) -> None:
+        """The live panel: one message in the call's text chat, edited about every second,
+        showing what he is doing, who he heard and what they said, and who is in the call."""
         import discord
 
         none = discord.AllowedMentions.none()
 
-        async def send(text: str) -> Any:
-            return await channel.send(text, allowed_mentions=none)
+        def parts(payload: Any) -> tuple[str, Any]:
+            if isinstance(payload, tuple):
+                return payload[0], discord.Embed.from_dict(payload[1])
+            return str(payload), None
 
-        self.card = LiveCard(send)
+        async def send(payload: Any) -> Any:
+            text, embed = parts(payload)
+            return await channel.send(text, embed=embed, allowed_mentions=none)
+
+        async def edit(msg: Any, payload: Any) -> Any:
+            text, embed = parts(payload)
+            return await msg.edit(content=text, embed=embed)
+
+        self.panel = LivePanel(self._members)
+        self.card = LiveCard(send, edit)
         self._show("listening")
+        self._ticker = asyncio.get_running_loop().create_task(self._tick())
+
+    def _members(self) -> list[str]:
+        try:
+            ch = self.vc.channel if self.vc is not None else None
+            me = self.client.user.id if self.client is not None and self.client.user else None
+            return [str(getattr(m, "display_name", m)) for m in getattr(ch, "members", [])
+                    if getattr(m, "id", None) != me]
+        except Exception:
+            return []
+
+    async def _tick(self) -> None:
+        # keeps the panel moving while he works (spinner, "heard 5 s ago")
+        while self.card is not None:
+            await asyncio.sleep(2.0)
+            if self.card is not None and (self.panel.active() or self.panel.heard_name):
+                self.card.show(self.panel.render())
 
     def _show(self, state: str, who: str = "", what: str = "") -> None:
+        self.panel.set(state, who, what)
         if self.card is not None:
             with contextlib.suppress(RuntimeError):  # no running loop (tests)
-                self.card.show(card(state, who, what))
+                self.card.show(self.panel.render())
 
     async def leave(self) -> None:
         self.stop_talking()
+        if self._ticker is not None:
+            self._ticker.cancel()
+            self._ticker = None
         if self.card is not None:
             c, self.card = self.card, None
             await c.close()
@@ -666,8 +702,11 @@ class JarvisBot:
 
     def _called_from_thread(self, uid: int, name: str) -> None:
         # someone said his name: he stops to listen, unless they are ignored or spamming
-        if self.loop is not None and self._speaking and not self.guard.quiet(uid):
+        if self.loop is None or self.guard.quiet(uid):
+            return
+        if self._speaking:
             self.loop.call_soon_threadsafe(self.stop_talking)
+        self.loop.call_soon_threadsafe(self._show, "hearing", name)
 
     async def set_ignored(self, user_id: int, name: str, on: bool) -> None:
         """The owner's ignore list: ignored people are never heard or answered."""
@@ -724,6 +763,7 @@ class JarvisBot:
             await self._warn("overload", "That's too much at once. Give me a few seconds.")
             return
         self.emit("discord.heard", {"name": name})
+        self.panel.heard(name, text)
         self.act("call", "in", name, text, self.status()["channel"])
         self.stop_talking()
         self._answer = asyncio.current_task()  # type: ignore[assignment]

@@ -14,19 +14,21 @@ class Msg:
     def __init__(self, ch: Chan, content: str) -> None:
         self.ch, self.content = ch, content
 
-    async def edit(self, content: str) -> None:
-        self.content = content
+    async def edit(self, content: str, embed: Any = None) -> None:
+        self.content, self.embed = content, embed
         self.ch.edits.append(content)
 
 
 class Chan:
     def __init__(self, name: str = "general-vc") -> None:
         self.name, self.sent, self.edits, self.mentions = name, [], [], []
+        self.embeds: list[Any] = []
         self.guild = type("G", (), {"name": "My Server"})()
         self.members: list[Any] = []
 
-    async def send(self, text: str, allowed_mentions: Any = None) -> Msg:
+    async def send(self, text: str, embed: Any = None, allowed_mentions: Any = None) -> Msg:
         self.sent.append(text)
+        self.embeds.append(embed)
         self.mentions.append(allowed_mentions)
         return Msg(self, text)
 
@@ -118,3 +120,26 @@ async def test_owner_tools_say_in_call_and_friend_channel():
     bot.vc = None
     assert "not in a Discord call" in await bot.say_to_call("hi")
     assert "No AI friend" in await bot.friend_chat_in(111111111111111111, "games")
+
+
+def test_live_panel_shows_who_was_heard_who_he_talks_to_and_the_call():
+    t = [1000.0]
+    p = live.LivePanel(lambda: ["Bob", "Mochi"], clock=lambda: t[0])
+    text, embed = p.render()
+    assert "Listening" in text and embed["color"] == live.COLORS["listening"]
+    p.heard("Bob", "what's the weather")
+    p.set("thinking", "Bob", "what's the weather")
+    t[0] += 12
+    p.set("tool", "Bob", "Searching the web: weather")
+    text, embed = p.render()
+    fields = {f["name"]: f["value"] for f in embed["fields"]}
+    assert "Searching the web: weather" in text and embed["color"] == live.COLORS["tool"]
+    assert "**Bob** · 12 s ago" in fields["🎧 Last heard"]
+    assert "what's the weather" in fields["🎧 Last heard"]
+    assert fields["💬 Talking to"] == "**Bob**" and fields["👥 In the call (2)"] == "Bob, Mochi"
+    assert fields["🕒 Timeline"].count("\n") == 1   # thinking, then the search
+    for i in range(10):
+        p.set("tool", "Bob", f"step {i}")
+    assert len(p.timeline) == 6                       # only the last few
+    p.set("listening")
+    assert "💬 Talking to" not in {f["name"] for f in p.render()[1]["fields"]}
