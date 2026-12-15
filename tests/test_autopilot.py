@@ -142,7 +142,7 @@ async def test_doesnt_reopen_the_app_in_front_and_types_next():
                            {"action": "type", "text": "hello", "target": 2},
                            {"action": "done", "summary": "typed hello"})
     p = pilot(think, apps=apps)
-    out = await p.run("open Notepad and type hello")
+    out = await p.run("write hello in Notepad")
     assert opened == [] and "already open" in prompts[1]      # Notepad is in front already
     assert p.desk.did[-1] == ("type", "hello") and "Done" in out
 
@@ -159,3 +159,25 @@ def test_pc_jobs_and_false_claims_are_recognised():
     assert claims_action("I've cleared the content of the note.")
     assert not claims_action("Notepad is a text editor. Want me to open it?")
     assert not claims_action("I've saved you a seat.", "tell me a story")
+
+
+def test_simple_jobs_are_read_without_the_ai():
+    assert A.simple_job("Open notepad and type hello") == ("notepad", "hello")
+    assert A.simple_job("jarvis, open notepad type: \"buy milk\"") == ("notepad", "buy milk")
+    assert A.simple_job("can you open word then write Dear Sam.") == ("word", "Dear Sam")
+    assert A.simple_job("open chrome and search cats") is None
+
+
+async def test_simple_job_opens_waits_and_types_without_thinking():
+    class FocusDesk(Desk):
+        def focus(self, t):
+            return "Untitled - Notepad"
+
+    async def think(system, prompt):
+        raise AssertionError("the AI isn't needed for this")
+
+    async def apps(name):
+        return "Opened Notepad."
+    p = A.Autopilot(FocusDesk(), think, reader, lambda s, d: None, apps=apps, pause=0)
+    out = await p.run("open notepad and type hello")
+    assert "Done: opened notepad" in out and p.desk.did == [("type", "hello")]

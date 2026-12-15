@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import sys
 from collections.abc import Awaitable, Callable
@@ -283,7 +284,18 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
         async def _mark(rect: Any, label: str) -> None:
             await _ptr.mark(rect, label, "ring", 2)
 
-        autopilot.install(toolbox, full_control, control.make_desktop(), think, read_window,
+        async def pc_think(system: str, prompt: str) -> str:
+            """The brain already loaded for chat (no second model on the graphics card)."""
+            out = []
+            async for c in models.chat([{"role": "system", "content": system},
+                                        {"role": "user", "content": prompt}],
+                                       model=await chat.brain(), source="pc",
+                                       options={"num_ctx": settings.num_ctx,
+                                                "temperature": 0.2}):
+                out.append(c.content)
+            return "".join(out)
+
+        autopilot.install(toolbox, full_control, control.make_desktop(), pc_think, read_window,
                           _mark, describe)
         chat_gates.append((autopilot.PREFIX, autopilot.TOPIC))
 
@@ -342,6 +354,14 @@ async def stop_services(services: Services) -> None:
         if services.ringer is not None:
             services.ringer.cancel()
         await services.monitor.stop()
+        # free the graphics card when JARVIS closes: his brains otherwise stay loaded in
+        # Ollama for KEEP_ALIVE (30 min) and slow the PC down after he's gone
+        r = services.models
+        own = {m for m in (r.model, r.fun_model,
+                           str(await services.prefs.get(VISION_PREF, VISION_MODEL) or ""),
+                           str(await services.prefs.get(CODER_PREF, code.CODER_MODEL) or "")) if m}
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(r.unload(own), 5)
         await services.models.stop()
         await services.audit.record(SYSTEM, "app.stop", "info")
     finally:

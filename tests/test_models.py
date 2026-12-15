@@ -155,3 +155,24 @@ async def test_live_ollama_answers(services):
         pytest.skip("Ollama or the default model is not available here")
     result = await services.models.test()
     assert result.reply and result.total_s > 0
+
+
+async def test_unload_frees_only_jarvis_own_models(router_parts):
+    import httpx
+
+    db, bus, prefs, audit = router_parts
+    freed = []
+
+    def handler(req):
+        if req.url.path == "/api/ps":
+            return httpx.Response(200, json={"models": [{"name": "qwen3:8b"},
+                                                        {"name": "someone-elses:7b"}]})
+        if req.url.path == "/api/generate":
+            body = __import__("json").loads(req.content)
+            freed.append((body["model"], body["keep_alive"]))
+            return httpx.Response(200, json={"done": True})
+        return httpx.Response(404)
+    router = ModelRouter(OllamaClient("http://x", transport=httpx.MockTransport(handler)), bus,
+                         prefs, audit, "qwen3:8b")
+    await router.unload({"qwen3:8b", "gemma4:e4b"})
+    assert freed == [("qwen3:8b", "0")]          # another app's model stays loaded

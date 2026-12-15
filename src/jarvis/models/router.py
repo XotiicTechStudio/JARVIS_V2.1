@@ -240,11 +240,13 @@ class ModelRouter:
             log.warning("could not preload %s: %s", use, e)
             return False
 
-    async def unload(self) -> None:
-        """Frees the GPU now (game mode): every loaded model gets keep_alive 0."""
+    async def unload(self, only: set[str] | None = None) -> None:
+        """Frees the GPU now (game mode, closing): loaded models get keep_alive 0. only: just
+        these models (JARVIS's own), so other apps' models in Ollama stay loaded."""
         try:
             for m in await self.client.loaded():
-                await self.client.load(m.name, "0")
+                if only is None or m.name in only:
+                    await self.client.load(m.name, "0")
         except OllamaError as e:
             log.info("unload skipped: %s", e)
 

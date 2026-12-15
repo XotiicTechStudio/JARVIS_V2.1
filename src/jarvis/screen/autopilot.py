@@ -144,6 +144,11 @@ class Autopilot:
 
     async def run(self, goal: str, max_steps: int = DEFAULT_STEPS) -> str:
         self.history = []
+        quick = simple_job(goal)
+        if quick is not None:            # "open notepad and type hello": no AI needed
+            done = await self.quick(*quick)
+            if done:
+                return self.report(goal, done)
         fails = 0
         last, same = "", 0
         for n in range(1, max(1, min(MAX_STEPS, max_steps)) + 1):
@@ -196,6 +201,35 @@ class Autopilot:
             self.history.append(f"{n}. {self.say(step, pick)} -> {result}")
             await asyncio.sleep(self.pause)    # let the window react before looking again
         return self.report(goal, f"Stopped after {max_steps} steps without finishing.")
+
+    async def quick(self, app: str, text: str) -> str | None:
+        """Opens the app, waits until its window is in front, types. None = use the loop."""
+        from jarvis.tools.desk_unix import Aborted
+
+        if self.apps is None:
+            return None
+        try:
+            got = await self.apps(app)
+            self.history.append(f"1. open_app {app} -> {got}")
+            if got.lower().startswith(("not done", "no installed")):
+                return None
+            front = None
+            for _ in range(16):                  # up to 8 s for the window to appear
+                await asyncio.sleep(0.5)
+                if self.stop_pressed():
+                    return "Stopped: you pressed Esc."
+                front = await asyncio.to_thread(self.desk.focus, app)
+                if front:
+                    break
+            if not front:
+                self.history.append(f"2. waited for the {app} window -> it didn't appear")
+                return None
+            await asyncio.sleep(0.6)             # let it take the keyboard
+            await asyncio.to_thread(self.desk.type_text, text)
+            self.history.append(f"2. type {len(text)} chars in '{front}' -> typed")
+            return f"Done: opened {app} and typed it."
+        except Aborted as e:
+            return f"Stopped: {e}."
 
     def say(self, step: dict[str, Any], pick: dict[int, Control]) -> str:
         act = step["action"]
@@ -282,6 +316,22 @@ class Autopilot:
 
 class Stopped(Exception):
     pass
+
+
+_SIMPLE = re.compile(
+    r"^\s*(?:hey\s+)?(?:jarvis[,\s]+)?(?:please\s+|can you\s+|could you\s+)?"
+    r"(?:open|launch|start)\s+(?:up\s+)?(?:the\s+)?(?P<app>[\w .+-]{2,30}?)(?:\s+app)?"
+    r"\s*(?:,|and|then|and then)?\s+(?:type|write)(?:\s+(?:in|out))?\s*:?\s+"
+    r"(?P<text>.+?)\s*[.!]?\s*$", re.I | re.S)
+
+
+def simple_job(goal: str) -> tuple[str, str] | None:
+    """(app, text) for "open notepad and type hello" style jobs, else None."""
+    m = _SIMPLE.match(goal)
+    if not m:
+        return None
+    text = m.group("text").strip().strip("\"'“”")
+    return (m.group("app").strip(), text) if text else None
 
 
 def _already_open(name: str, title: str) -> bool:
