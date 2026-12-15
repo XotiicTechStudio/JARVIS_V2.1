@@ -813,12 +813,34 @@ class Engine:
     async def new_chat(self, p: dict[str, Any]) -> int:
         return await self.s.chat.new_conversation()
 
+    async def _picture_note(self, jpeg: bytes) -> str:
+        """What the vision model sees in the user's picture, as a note on their message (the
+        picture is kept in JARVIS Files/Images/Chat)."""
+        folder = self.s.settings.files_dir / "Images" / "Chat"
+        await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
+        saved = folder / f"{datetime.now():%Y-%m-%d %H-%M-%S}.jpg"
+        await asyncio.to_thread(saved.write_bytes, jpeg)
+        if self.s.describe is None:
+            return ("\n\n[The user added a picture, but no vision model is set up, so you "
+                    "can't see it. Say so and ask them to describe it.]")
+        seen = (await self.s.describe(jpeg, PICTURE_LOOK)).strip()
+        if not seen or seen.startswith("(no vision model"):
+            return (f"\n\n[The user added a picture, but you couldn't look at it: "
+                    f"{seen or 'the vision model gave no answer'}. Say so honestly.]")
+        return (f"\n\n[The user added a picture (saved as {saved.name}). Your vision model "
+                f"sees: {seen[:3000]}\nUse this; if they want it as a 3D model, build it "
+                "with model_make from these shapes and sizes, and say which sizes are "
+                "guesses.]")
+
     async def send(self, p: dict[str, Any]) -> dict[str, Any]:
         """Starts the reply and returns at once; the text arrives as `chat.chunk` events tagged
         with this request's id, then one `chat.done` (or `chat.error`)."""
         cid = _int(p, "conversation_id")
         text = _str(p, "text", 8000).strip()
         rid = p.get("_id")
+        picture = _picture(p.get("image"))   # a photo the user added to the message
+        if picture is not None and not text:
+            text = "What is this?"
 
         if FORGET_DISCORD.search(text):  # "delete Discord data": done in code, not by the AI
             async def forget() -> None:
@@ -834,8 +856,13 @@ class Engine:
             if self.voice.prefs().speak_chat and self.voice.prefs().voice_enabled:
                 speak = asyncio.Queue()
                 self.spawn(self._speak_queue(speak))
+            ask = text
             try:
-                async for chunk in self.s.chat.send(cid, text):
+                if picture is not None:
+                    self.event("chat.tool", {"request": rid, "tool": "look",
+                                             "summary": "Looking at your picture"})
+                    ask = text + await self._picture_note(picture)
+                async for chunk in self.s.chat.send(cid, ask):
                     if chunk.extra.get("tool"):
                         self.event("chat.tool", {"request": rid, **chunk.extra})
                         self._live_shot(chunk.extra)
@@ -2637,6 +2664,34 @@ def _setting_group(key: str) -> str:
         if re.search(pat, key):
             return name
     return "Other"
+
+
+PICTURE_LOOK = (
+    "Describe what this picture shows so it can be rebuilt as a simple 3D-printable model. "
+    "Name the object, then its main parts as basic shapes (box, cylinder, sphere, cone, "
+    "rounded box, ring), how they sit together, and rough sizes in millimetres (say how you "
+    "judged the scale, e.g. from a hand or a known object). Mention holes, slots, text and "
+    "thin parts. Plain words, no more than 12 lines.")
+MAX_PICTURE_B64 = 14_000_000
+
+
+def _picture(raw: Any) -> bytes | None:
+    """The user's picture (base64) as a small JPEG; None when there isn't one. Bad input
+    raises ValueError."""
+    if not raw:
+        return None
+    if not isinstance(raw, str) or len(raw) > MAX_PICTURE_B64:
+        raise ValueError("picture too big (keep it under about 10 MB)")
+    import base64
+    import binascii
+
+    from jarvis.discord_bot.images import shrink
+
+    try:
+        data = base64.b64decode(raw.split(",", 1)[-1], validate=True)
+    except (binascii.Error, ValueError) as e:
+        raise ValueError("that picture couldn't be read") from e
+    return shrink(data)
 
 
 def _flags() -> list[dict[str, Any]]:
