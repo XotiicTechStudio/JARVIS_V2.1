@@ -16,7 +16,7 @@ public partial class MainWindow : Window
         ("tasks", "Tasks", ""),
         ("research", "Research", ""), ("discord", "Discord", ""),
         ("automations", "Automations", ""), ("system", "System Monitor", ""),
-        ("files", "File Manager", ""), ("memory", "Memory", ""),
+        ("files", "File Manager", ""), ("printer", "Printer", ""), ("memory", "Memory", ""),
         ("activity", "Activity Log", ""), ("settings", "Settings", ""), ("updates", "Updates", ""),
     };
 

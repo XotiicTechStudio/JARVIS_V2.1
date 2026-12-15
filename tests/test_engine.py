@@ -708,3 +708,21 @@ async def test_mode_switch_by_voice_or_chat_updates_every_window(services):
                for m in lines(out))
     await e.close()
     await services.chat.set_style(USER, "unfiltered", False)  # closed engine: no crash
+
+
+async def test_printer_page_lists_models_and_presets(services, monkeypatch):
+    from jarvis.making import printer, slicer
+
+    monkeypatch.setattr(printer, "installed", lambda: False)
+    monkeypatch.setattr(slicer, "find_engine", lambda: None)
+    d = services.settings.files_dir / "3D Models" / "2026-12-15-clip"
+    d.mkdir(parents=True)
+    (d / "model.stl").write_text("solid x\nendsolid x\n")
+    e, out = make(services)
+    r = (await call(e, out, "printer.screen"))["result"]
+    assert "isn't installed" in r["status"] and r["engine"] == ""
+    assert r["models"] == [{"name": "2026-12-15-clip", "preview": "", "sliced": False,
+                            "time": "", "grams": None}]
+    r = await call(e, out, "printer.slice", {"model": ""}, rid=2)
+    assert "error" in r      # a model name is required
+    await e.close()

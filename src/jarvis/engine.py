@@ -239,6 +239,8 @@ class Engine:
             "link.recall": self.link_recall,
             "avatar.import": self.avatar_import,
             "updates.check": self.updates_check,
+            "printer.screen": self.printer_screen, "printer.connect": self.printer_connect,
+            "printer.slice": self.printer_slice, "printer.print": self.printer_print,
             "discord.status": self.discord_status,
             "discord.configure": self.discord_configure,
             "discord.forget": self.discord_forget,
@@ -1978,6 +1980,66 @@ class Engine:
             for c in await self._dchat.conversations(limit=10_000):
                 with contextlib.suppress(Exception):
                     await self._dchat.delete(c.id)
+
+    # ---- Printer page: a companion screen on the PC. It never touches the printer's
+    # firmware or the eufyMake app's files, so Anker's updates and the printer's own AI
+    # features keep working. Slice and print go through the same tools (and checks) as chat.
+
+    def _models_dir(self) -> Path:
+        return self.s.settings.files_dir / "3D Models"
+
+    async def printer_screen(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.making import printer, slicer
+        try:
+            state = await printer.status() if printer.installed() else (
+                "ankerctl isn't installed, so JARVIS can't reach the printer yet.")
+        except printer.PrinterError as e:
+            state = f"Can't read the printer: {e}."
+        models: list[dict[str, Any]] = []
+        d = self._models_dir()
+        if d.is_dir():
+            for m in sorted((x for x in d.iterdir() if (x / "model.stl").is_file()),
+                            reverse=True)[:40]:
+                g = m / "model.gcode"
+                info = await asyncio.to_thread(slicer.gcode_summary, g) if g.is_file() else None
+                pv = m / "preview.png"
+                models.append({"name": m.name, "preview": str(pv) if pv.is_file() else "",
+                               "sliced": info is not None,
+                               "time": (info or {}).get("time") or "",
+                               "grams": (info or {}).get("grams")})
+        presets: dict[str, list[str]] = {k: [] for k in slicer.KINDS}
+        selected: dict[str, str] = {}
+        engine = slicer.find_engine()
+        if engine is not None:
+            try:
+                prof = await asyncio.to_thread(slicer.Profiles.load, engine)
+                for k in slicer.KINDS:
+                    presets[k] = prof.names(k)[:200]
+                    selected[k] = prof.default(k)
+            except (OSError, slicer.SliceFailed) as e:
+                state += f" Slicer presets couldn't be read: {e}."
+        return {"status": state, "models": models, "presets": presets, "selected": selected,
+                "engine": engine.name if engine else "", "folder": str(d)}
+
+    async def _tool(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        if self.s.tools is None:
+            return {"text": "Tools aren't running."}
+        return {"text": await self.s.tools.call(name, args, actor=USER)}
+
+    async def printer_connect(self, p: dict[str, Any]) -> dict[str, Any]:
+        return await self._tool("model_printer", {"connect": "true"})
+
+    async def printer_slice(self, p: dict[str, Any]) -> dict[str, Any]:
+        args = {"model": _str(p, "model", 80)}
+        for k in ("printer", "print", "filament"):
+            v = _str(p, k, 120, required=False).strip()
+            if v:
+                args[k] = v
+        return await self._tool("model_slice", args)
+
+    async def printer_print(self, p: dict[str, Any]) -> dict[str, Any]:
+        # The user pressed Print on the page and confirmed it there: the user's own act.
+        return await self._tool("model_print", {"model": _str(p, "model", 80)})
 
     async def discord_status(self, p: dict[str, Any]) -> dict[str, Any]:
         owner = str(self.s.settings.discord_owner_id or "")  # not secret; the token never leaves

@@ -175,10 +175,10 @@ def install(box: ToolBox, folder: Path, publish: Publish) -> None:
         "own eufyMake Studio presets (their selected ones unless they name others, e.g. "
         "print 'reliable', filament 'petg'). settings: any other slicer setting by its "
         "PrusaSlicer key, e.g. {\"perimeters\": \"3\"}.", Risk.SAFE, slice_model,
-        {"model": Param("string", "Saved model name or part of it ('' = newest)", max_len=80),
-         "printer": Param("string", "Printer preset name or words in it", max_len=80),
-         "print": Param("string", "Print preset name or words in it", max_len=80),
-         "filament": Param("string", "Filament preset name or words in it", max_len=80),
+        {"model": Param("string", "Saved model name or part of it ('' = newest)", max_len=120),
+         "printer": Param("string", "Printer preset name or words in it", max_len=120),
+         "print": Param("string", "Print preset name or words in it", max_len=120),
+         "filament": Param("string", "Filament preset name or words in it", max_len=120),
          "supports": Param("string", "true/false (default: the preset)",
                            enum=("true", "false")),
          "infill": Param("integer", "Infill percent", minimum=0, maximum=100),
@@ -189,7 +189,7 @@ def install(box: ToolBox, folder: Path, publish: Publish) -> None:
         "model_print", "Send a sliced model to the AnkerMake M5 and start printing. Only when "
         "the user asks to print it; they approve it. The printer keeps one file: this "
         "replaces the last upload.", Risk.ASK, print_model,
-        {"model": Param("string", "Saved model name or part of it ('' = newest)", max_len=80),
+        {"model": Param("string", "Saved model name or part of it ('' = newest)", max_len=120),
          "start": Param("string", "false = upload only", enum=("true", "false"))},
         (), summary=lambda a: f"PRINT on the M5: {a.get('model') or 'newest model'}"))
     box.add(Tool(

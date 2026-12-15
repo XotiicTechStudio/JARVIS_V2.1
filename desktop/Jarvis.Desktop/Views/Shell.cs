@@ -56,6 +56,7 @@ public static class Shell
         "system" => new SystemView(),
         "settings" => new SettingsView(),
         "updates" => new UpdatesView(),
+        "printer" => new PrinterView(),
         "discord" => new DiscordView(),
         "economy" => FuturePages.Economy(),
         "tasks" => FuturePages.Tasks(),

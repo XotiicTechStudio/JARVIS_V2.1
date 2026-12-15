@@ -824,3 +824,4 @@
   then "connect the printer".
 - Slicing now uses the user's eufyMake Studio 3D 1.5.27 engine + their own presets (printer M5 0.4 mm - Bed First, HS PLA presets; app selection is the default); PrusaSlicer is the fallback. eufyMake console leaves a finished .tmp: JARVIS renames it only when it ends with "_config = end".
 - HS PLA always slices at 200 C nozzle / 65 C bed (all layers), checked in the G-code (M190 S65, M109 S200).
+- Printer page (WPF): models with preview, your eufyMake presets (selection preselected), Slice, Print (confirm dialog), Connect. Companion screen on the PC only: no firmware, no changes to eufyMake files. Engine: printer.screen/connect/slice/print go through the same tools and checks as chat. 448 passed.

@@ -118,7 +118,7 @@ public partial class App : Application
         {
             if (key == "home") continue;
             main.Navigate(key);
-            await Task.Delay(key == "system" ? 5000 : 1200);
+            await Task.Delay(key is "system" or "printer" ? 6000 : 1200);
             Snapshot.Save((FrameworkElement)main.Content, main.Width, main.Height, key);
         }
         var ov = new SystemOverviewWidget { Left = -30000, Top = -30000 };
