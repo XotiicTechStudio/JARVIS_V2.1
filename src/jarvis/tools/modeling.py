@@ -18,7 +18,7 @@ from typing import Any
 
 from jarvis.core.events import VisualDrawn
 from jarvis.core.permissions import Risk
-from jarvis.making import blender, printer, slicer
+from jarvis.making import blender, eufyapp, printer, slicer
 from jarvis.making.spec import SCHEMA_HELP, BadModel, check, fits_bed
 from jarvis.tools.base import Param, Tool, ToolBox
 
@@ -79,7 +79,16 @@ def slice_words(name: str, r: dict[str, Any], gcode: Path) -> str:
     return out + f" G-code: {gcode}. Ask before printing."
 
 
-def install(box: ToolBox, folder: Path, publish: Publish) -> None:
+async def _ankerctl_ready() -> bool:
+    if not printer.installed():
+        return False
+    try:
+        return (await printer.status()).startswith("Printer set up")
+    except (TimeoutError, OSError, printer.PrinterError):
+        return False
+
+
+def install(box: ToolBox, folder: Path, publish: Publish, desk: Any = None) -> None:
     async def make(a: dict[str, Any]) -> str:
         a = dict(a)
         if isinstance(a.get("parts"), str):   # some models send the list as JSON text
@@ -152,6 +161,11 @@ def install(box: ToolBox, folder: Path, publish: Publish) -> None:
         g = m / "model.gcode" if m else None
         if g is None or not g.is_file():
             return "Slice the model first (model_slice)."
+        if desk is not None and eufyapp.gui_exe() is not None and not await _ankerctl_ready():
+            try:   # the user's own eufyMake app, signed in there: JARVIS presses its Print
+                return await eufyapp.print_gcode(desk, g, press=a.get("start") != "false")
+            except eufyapp.AppError as e:
+                return f"Not sent: {e}."
         try:
             return await printer.send(g, start=a.get("start") != "false")
         except printer.PrinterError as e:

@@ -367,7 +367,8 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     chat.gates.append((image_tools.PREFIX, image_tools.TOPIC))
     from jarvis.tools import modeling as model_tools
 
-    model_tools.install(toolbox, settings.files_dir / "3D Models", bus.publish)
+    model_tools.install(toolbox, settings.files_dir / "3D Models", bus.publish,
+                        desk=control.make_desktop() if sys.platform == "win32" else None)
     chat.gates.append((model_tools.PREFIX, model_tools.TOPIC))
     chat.gates.extend(chat_gates)
     discord_db = Database(settings.data_dir / "discord.db")
