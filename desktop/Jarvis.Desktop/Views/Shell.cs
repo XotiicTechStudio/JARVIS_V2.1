@@ -57,6 +57,8 @@ public static class Shell
         "settings" => new SettingsView(),
         "updates" => new UpdatesView(),
         "printer" => new PrinterView(),
+        "stockworld" => new WorldsView(WorldsView.Stock),
+        "agentworld" => new WorldsView(WorldsView.Agents),
         "logs" => new LogsView(),
         "learn" => new LearnView(),
         "discord" => new DiscordView(),
