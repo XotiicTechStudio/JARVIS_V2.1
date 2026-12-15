@@ -327,6 +327,17 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
 
     pictures = image_tools.Images(settings.files_dir / "Images")
     image_tools.install(toolbox, pictures, bus.publish)
+    if sys.platform == "win32":   # drawing in Paint with the mouse
+        from jarvis.screen import autopilot as _ap
+        from jarvis.screen import painter
+        from jarvis.screen.pointing import read_window as _read
+
+        async def line_art(prompt: str) -> bytes:
+            return (await pictures.make(prompt, "square", enhance=False))[1]
+
+        painter.install(toolbox, full_control,
+                        painter.Painter(control.make_desktop(), line_art, _read, _ap.esc_down))
+        chat_gates.append((painter.PREFIX, painter.TOPIC))
     chat.gates.append((image_tools.PREFIX, image_tools.TOPIC))
     from jarvis.tools import modeling as model_tools
 

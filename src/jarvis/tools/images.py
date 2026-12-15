@@ -27,7 +27,7 @@ from jarvis.tools.base import Param, Tool, ToolBox
 ENDPOINT = "https://image.pollinations.ai/prompt/"
 GAP_S = 46.0                  # their anonymous limit: one picture per 45 s per IP
 MAX_BYTES = 12 * 1024 * 1024
-SIZES = {"square": (768, 768), "wide": (1024, 576), "tall": (576, 1024)}
+SIZES = {"square": (1024, 1024), "wide": (1280, 720), "tall": (720, 1280)}
 PREFIX = "make_image"
 TOPIC = re.compile(r"\b(image|picture|pic|photo|drawing|draw|paint|painting|illustration|"
                    r"wallpaper|logo|art|artwork|render|generate|imagine|sketch|poster)\b", re.I)
@@ -58,9 +58,15 @@ def check_prompt(prompt: str, strict: bool) -> str:
     return p
 
 
-def url_for(prompt: str, size: str = "square", seed: int | None = None) -> str:
+def url_for(prompt: str, size: str = "square", seed: int | None = None,
+            enhance: bool = True) -> str:
+    """flux (their best free model), no logo; enhance lets their AI write a richer prompt
+    (off for plain line drawings that must stay plain)."""
     w, h = SIZES.get(size, SIZES["square"])
-    q = {"width": w, "height": h, "safe": "true"}
+    q: dict[str, Any] = {"width": w, "height": h, "model": "flux", "nologo": "true",
+                         "safe": "true"}
+    if enhance:
+        q["enhance"] = "true"
     if seed is not None:
         q["seed"] = seed
     return ENDPOINT + urllib.parse.quote(prompt, safe="") + "?" + urllib.parse.urlencode(q)
@@ -106,7 +112,7 @@ class Images:
         return max(0.0, GAP_S - (self.clock() - self._last))
 
     async def make(self, prompt: str, size: str = "square", strict: bool = False,
-                   wait: bool = True) -> tuple[Path, bytes, str]:
+                   wait: bool = True, enhance: bool = True) -> tuple[Path, bytes, str]:
         """(saved file, bytes, the prompt used). Refused with a plain reason otherwise."""
         p = check_prompt(prompt, strict)
         async with self._lock:
@@ -117,7 +123,7 @@ class Images:
                                   f"try again in {int(left) + 1} s")
                 await asyncio.sleep(left)
             self._last = self.clock()
-            data = await asyncio.to_thread(self.fetch, url_for(p, size))
+            data = await asyncio.to_thread(self.fetch, url_for(p, size, enhance=enhance))
         kind = is_picture(data)
         if kind is None:
             raise Refused("the picture service didn't send a picture (it may have refused "

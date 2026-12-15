@@ -675,6 +675,20 @@ class ChatService:
                         f'"{fact}". Confirm it in one short line.')
             except ValueError as e:
                 note = f"Saving that to memory failed ({e}). Tell the user briefly."
+        if (not guest and self.tools is not None and "paint_draw" in self.tools.tools
+                and only_tools is None):
+            from jarvis.screen import painter
+
+            if painter.paint_job(text):   # "draw a cat in paint": draw it, don't make a picture
+                subject = painter.subject_of(text)
+                yield ChatChunk(extra={"tool": "paint_draw", "state": "running",
+                                       "args": {"subject": subject}})
+                result = await self.tools.call("paint_draw", {"subject": subject})
+                yield ChatChunk(extra={"tool": "paint_draw", "state": "done", "result": result})
+                yield ChatChunk(content=result)
+                yield ChatChunk(done=True, done_reason="stop")
+                await self._add(conversation_id, "assistant", result, model="", status="ok")
+                return
         if (not guest and self.tools is not None and "pc_do" in self.tools.tools
                 and only_tools is None and pc_job(text)):
             yield ChatChunk(extra={"tool": "pc_do", "state": "running", "args": {"goal": text}})

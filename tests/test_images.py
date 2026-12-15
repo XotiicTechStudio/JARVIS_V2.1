@@ -30,7 +30,7 @@ def test_prompt_rules():
 def test_url_is_https_safe_and_encoded():
     u = I.url_for("a fox & a hen/50%", "wide")
     assert u.startswith("https://image.pollinations.ai/prompt/a%20fox%20%26%20a%20hen%2F50%25?")
-    assert "width=1024" in u and "height=576" in u and "safe=true" in u
+    assert "width=1280" in u and "height=720" in u and "safe=true" in u and "model=flux" in u
 
 
 def test_is_picture():
