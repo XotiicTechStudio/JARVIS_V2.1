@@ -135,3 +135,36 @@ def test_settings_screen_groups():
     assert _setting_group("bridge_angle") == "Layers & walls"
     assert _setting_group("fill_density") == "Infill"
     assert _setting_group("temperature") == "Temperature & cooling"
+
+
+async def test_real_measurements_are_looked_up_before_modelling_a_real_thing():
+    from jarvis.making.references import References, measurements, thing_to_fit
+
+    assert thing_to_fit("make a case for a Raspberry Pi 4") == "Raspberry Pi 4"
+    assert thing_to_fit("design a stand for my iPhone 15 so it sits upright") == "iPhone 15"
+    for none in ("make me a box for my pens", "make a phone stand", "what is a raspberry pi"):
+        assert thing_to_fit(none) is None, none
+    res = ("1. Raspberry Pi 4 Dimensions: 85 × 56 mm\n   https://a.example/pi\n"
+           "   The board is 85.6 mm x 56.5 mm. It is green.\n"
+           "2. Other\n   https://b.example/x\n   No numbers here at all.\n")
+    got = measurements(res)
+    assert got == [("Raspberry Pi 4 Dimensions: 85 × 56 mm", "https://a.example/pi"),
+                   ("The board is 85.6 mm x 56.5 mm.", "https://a.example/pi")]
+    asked: list[str] = []
+
+    async def search(q: str) -> str:
+        asked.append(q)
+        return res
+
+    r = References(search)
+    note = await r.note("make a case for a Raspberry Pi 4")
+    assert "85.6 mm x 56.5 mm" in note and "clearance" in note and asked == [
+        "Raspberry Pi 4 dimensions mm"]
+    await r.note("make a case for a Raspberry Pi 4")   # cached: no second search
+    assert len(asked) == 1
+    assert await r.note("hello there") == ""
+
+    async def down(q: str) -> str:
+        raise OSError("offline")
+
+    assert "Ask the user" in await References(down).note("make a mount for a GoPro Hero 12")

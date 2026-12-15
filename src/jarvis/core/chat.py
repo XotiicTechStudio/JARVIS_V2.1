@@ -458,6 +458,8 @@ class ChatService:
         self.gates: list[tuple[str, re.Pattern[str]]] = []
         # learn mode's notes: (question) -> best matching notes, added to how-to answers
         self.knowledge: Callable[[str], list[Any]] | None = None
+        # real measurements from the web before a 3D model of a real thing: (text) -> note
+        self.reference: Callable[[str], Awaitable[str]] | None = None
         # the owner's direct routes, tried in order before the model: (text) -> reply or None
         # (e.g. "say hi to Kaiden" goes to the Discord call, never the owner's own account)
         self.routes: list[tuple[str, Callable[[str], Awaitable[str | None]]]] = []
@@ -737,6 +739,14 @@ class ChatService:
             await self._add(conversation_id, "assistant", reply, model="", status="ok")
             return
         # learned notes are general web facts (nothing private): Discord gets them too
+        if self.reference is not None and not guest:
+            try:
+                ref = await self.reference(text)
+            except Exception:  # noqa: BLE001 - a lookup never stops the answer
+                log.exception("measurement lookup failed")
+                ref = ""
+            if ref:
+                note = (note + "\n" if note else "") + ref
         if self.knowledge is not None and _HOWTO.search(text):
             try:
                 found = await asyncio.to_thread(self.knowledge, text)

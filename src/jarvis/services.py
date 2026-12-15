@@ -389,6 +389,9 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
                       {"query": _Param("string", "What to look up", max_len=200)}, ("query",),
                       summary=lambda a: f"Notes: {str(a.get('query'))[:60]}"))
     chat.knowledge = learner.find
+    from jarvis.making.references import References
+
+    chat.reference = References(study_search).note   # real sizes before 3D models
     discord_chat.knowledge = learner.find   # the Discord brain knows what he learned too
     return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor,
                     notifications, prefs, models, chat, memory, people, toolbox, timers,
