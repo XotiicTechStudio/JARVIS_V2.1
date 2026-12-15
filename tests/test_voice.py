@@ -106,6 +106,9 @@ def test_close_mishearings_of_the_name_count_only_when_the_detector_was_sure() -
     assert near_name("open chrome jarviss") == (True, "open chrome")
     for no in ("Charvis is here", "Travis said hi", "service please", "what's the weather"):
         assert near_name(no)[0] is False, no
+    # half-heard by the detector: only a name said first counts
+    assert near_name("hey Garvis, open YouTube", first_only=True) == (True, "hey , open YouTube")
+    assert near_name("open chrome jarviss", first_only=True)[0] is False
 
 
 VOICE = Path("data/voice")
@@ -731,11 +734,15 @@ def test_a_sure_wake_with_a_misheard_name_is_answered_and_a_miss_is_logged(caplo
     assert heard == ["open YouTube"]
 
     li.transcribe = lambda audio, careful=False: "Garvis, open YouTube."  # type: ignore
-    li._finish(rec, sure=False, follow=False)   # not sure: a near-miss doesn't count
-    assert heard == ["open YouTube"]
+    li._finish(rec, sure=False, follow=False)   # half-heard, but the name came first: counts
+    assert heard == ["open YouTube", "open YouTube"]
+
+    li.transcribe = lambda audio, careful=False: "open YouTube garvis"  # type: ignore
+    li._finish(rec, sure=False, follow=False)   # half-heard and not first: doesn't count
+    assert len(heard) == 2
 
     li.transcribe = lambda audio, careful=False: "open the door"  # type: ignore
     with caplog.at_level(logging.INFO, logger="jarvis.voice.listener"):
         li._finish(rec, sure=True, follow=False)
-    assert heard == ["open YouTube"]
+    assert len(heard) == 2
     assert "the name wasn't in the words: 'open the door'" in caplog.text

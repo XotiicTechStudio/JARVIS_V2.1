@@ -21,7 +21,10 @@ log = logging.getLogger(__name__)
 RATE = 16_000
 BLOCK = 1_280          # 80 ms, what openWakeWord expects
 WAKE_THRESHOLD = 0.5   # sure it was "Jarvis"
-BARGE_THRESHOLD = 0.75  # while JARVIS talks (his voice is in the room too): be stricter
+BARGE_THRESHOLD = 0.45  # while JARVIS talks: a plain "Jarvis" (the model is trained on
+                        # "Hey Jarvis") rarely scored the old 0.75 with his voice in the room,
+                        # so saying his name didn't stop him. His own sentences that contain
+                        # "Jarvis" never arm this (service._barge).
 CANDIDATE = 0.04       # maybe "Jarvis" said quickly ("Jarvis, open Chrome"): Whisper confirms
 PREROLL_S = 2.0        # audio kept from before the wake word, so the name is in the recording
 MAX_COMMAND_S = 15.0
@@ -74,15 +77,20 @@ def worth_answering(text: str) -> bool:
     return len(words) >= 2 and not all(w.startswith(("ha", "lol", "lmao", "heh")) for w in words)
 
 
-def near_name(text: str) -> tuple[bool, str]:
+def near_name(text: str, first_only: bool = False) -> tuple[bool, str]:
     """A close mishearing of the name ("Garvis", "Jarviss") as one word: only used when the
     wake-word detector was already sure, so it can't turn random speech into a request.
     Strict enough that "Charvis" and "Travis" don't count."""
     from difflib import SequenceMatcher
 
     words = re.findall(r"[A-Za-z']+|[^A-Za-z']+", text)
+    seen = 0
     for i, w in enumerate(words):
         lw = w.lower().strip("'")
+        if lw.isalpha():
+            seen += 1
+            if first_only and seen > 2:   # only "Garvis, ..." or "hey Garvis, ..."
+                break
         if len(lw) >= 4 and SequenceMatcher(None, lw, CALL_NAME).ratio() >= 0.8:
             rest = "".join(words[:i] + words[i + 1:])
             return True, re.sub(r"\s+", " ", rest).strip(" ,.!?")
@@ -759,11 +767,16 @@ class Listener:
             called, request = True, (request if called else text.strip(" ,.!?"))
         if not called and sure:  # the detector was sure: a close mishearing of the name counts
             called, request = near_name(text)
+        if not called and source == "mic":
+            # the detector half-heard the name and Whisper spelled it oddly ("Garvis, ..."):
+            # the name said first still counts (these were dropped without a trace before)
+            called, request = near_name(text, first_only=True)
         if not called:  # sound-alikes ("Charvis") can score high: the name must be in the words
             if sure and source == "mic":  # your own mic only (never call guests' words)
                 log.info("wake word detected but the name wasn't in the words: %r", text[:80])
             else:
-                log.debug("speech without the name: ignored")
+                log.info("maybe the name, but not in the words: ignored (%d words)",
+                         len(text.split()))
             if sure:
                 self.on_state("listening")
             return  # not for JARVIS: stay quiet
