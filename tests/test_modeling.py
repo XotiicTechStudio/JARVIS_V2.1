@@ -70,3 +70,64 @@ async def test_a_real_blender_build(tmp_path):
     assert cards and cards[0].image.startswith("data:image/png;base64,")
     assert "Not built" in await box.tools["model_make"].run({"name": "x", "parts": []})
     assert "test-stand" in await box.tools["model_list"].run({})
+
+
+def test_printer_output_parsing_and_refusals(tmp_path):
+    from jarvis.making import printer as P
+
+    assert P.last_error("[*] Loading\n[E] No printers configured. Run 'config import'") == \
+        "No printers configured. Run 'config import'"
+    assert P.last_error("[*] all fine") == ""
+    import asyncio
+
+    bad = tmp_path / "x.stl"
+    bad.write_text("solid")
+    with pytest.raises(P.PrinterError, match="G-code"):
+        asyncio.run(P.send(bad))
+
+
+@pytest.mark.skipif(__import__("jarvis.making.slicer", fromlist=["x"]).find_slicer() is None,
+                    reason="PrusaSlicer not installed")
+def test_m5_settings_come_from_the_anker_profile():
+    from jarvis.making import slicer as S
+
+    c = S.m5_config(S.find_slicer(), quality="fine", filament="PETG", supports=True, infill=30)
+    assert c["bed_shape"] == "0x0,235x0,235x235,0x235" and c["max_print_height"] == "250"
+    assert c["nozzle_diameter"] == "0.4" and c["gcode_flavor"] == "marlin2"
+    assert c["layer_height"].startswith("0.1") and int(c["temperature"]) >= 230
+    assert c["support_material"] == "1" and c["fill_density"] == "30%"
+    assert "inherits" not in c
+    with pytest.raises(S.SliceFailed, match="filament"):
+        S.m5_config(S.find_slicer(), filament="wood")
+
+
+@pytest.mark.skipif(blender.find_blender() is None or
+                    __import__("jarvis.making.slicer", fromlist=["x"]).find_slicer() is None,
+                    reason="Blender or PrusaSlicer not installed")
+async def test_make_slice_and_print_flow(tmp_path):
+    from jarvis.core.permissions import Risk
+    from jarvis.making import printer as P
+
+    async def publish(e):
+        pass
+
+    class Box:
+        tools: dict = {}
+
+        def add(self, t):
+            self.tools[t.name] = t
+
+    box = Box()
+    M.install(box, tmp_path, publish)  # type: ignore[arg-type]
+    assert box.tools["model_print"].risk == Risk.ASK          # printing always needs a yes
+    assert "Slice the model first" in await box.tools["model_print"].run({"model": ""})
+    parts = json.dumps(STAND["parts"])                        # as JSON text, like some models
+    out = await box.tools["model_make"].run({"name": "Test stand", "parts": parts})
+    assert "watertight (printable)" in out and "WARNING" not in out, out
+    out = await box.tools["model_slice"].run({"model": "test-stand", "filament": "petg"})
+    assert "Sliced" in out and "PETG" in out and " g of filament" in out, out
+    gcode = next(tmp_path.iterdir()) / "model.gcode"
+    assert "M109 S" in gcode.read_text()
+    if P.installed():   # real ankerctl, no printer set up here: an honest answer, no crash
+        said = await box.tools["model_printer"].run({})
+        assert "set up" in said or "Printer:" in said

@@ -16,3 +16,8 @@ is on v3/phase-1-hq; build it as 0.3.11 after the live checks.
   on JARVIS's Discord page.
 - Pictures use the free online Pollinations service (prompts leave the PC; small logo). A local
   generator would be a multi-GB download: only with the user's OK.
+
+## Printer (2026-12-14)
+1. User: install the AnkerMake app/slicer, sign in once, then tell JARVIS "connect the printer".
+2. Test a real print with a small model (cable clip, ~13 min PETG / PLA).
+3. Then: HoloMat desktop UI, then the PC-use loop (look, decide, act, check).

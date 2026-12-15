@@ -8,6 +8,7 @@ Models are saved under JARVIS Files/3D Models/<date name>/.
 from __future__ import annotations
 
 import base64
+import json
 import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime
@@ -16,7 +17,7 @@ from typing import Any
 
 from jarvis.core.events import VisualDrawn
 from jarvis.core.permissions import Risk
-from jarvis.making import blender
+from jarvis.making import blender, printer, slicer
 from jarvis.making.spec import SCHEMA_HELP, BadModel, check, fits_bed
 from jarvis.tools.base import Param, Tool, ToolBox
 
@@ -52,6 +53,12 @@ Publish = Callable[[VisualDrawn], Awaitable[None]]
 
 def install(box: ToolBox, folder: Path, publish: Publish) -> None:
     async def make(a: dict[str, Any]) -> str:
+        a = dict(a)
+        if isinstance(a.get("parts"), str):   # some models send the list as JSON text
+            try:
+                a["parts"] = json.loads(a["parts"])
+            except ValueError:
+                return "Not built: parts must be a JSON list of part objects."
         try:
             spec = check(a)
         except BadModel as e:
@@ -71,10 +78,57 @@ def install(box: ToolBox, folder: Path, publish: Publish) -> None:
         ok, bed = fits_bed(size)
         tight = ("watertight (printable)" if stats["watertight"]
                  else "NOT watertight: parts may only touch; overlap them a little")
+        contact = float(stats.get("bed_contact_mm2") or 0)
+        if contact < max(30.0, 0.15 * size[0] * size[1]):
+            tight += (f"; WARNING only {contact:g} mm2 rests flat on the bed (something pokes "
+                      "below the base or the bottom isn't flat): fix it before printing")
         return (f"Built '{spec['name']}' and showed the preview. Size "
                 f"{size[0]:g} x {size[1]:g} x {size[2]:g} mm, {stats['volume_cm3']:g} cm3, "
                 f"{tight}, {bed}. Saved in {out} (model.stl to print, model.blend to edit "
                 "in Blender). Tell the user briefly; offer changes.")
+
+    def pick(name: str) -> Path | None:
+        """A saved model folder by (part of) its name; newest first; '' = the newest."""
+        if not folder.is_dir():
+            return None
+        rows = sorted((p for p in folder.iterdir() if (p / "model.stl").is_file()),
+                      reverse=True)
+        want = name.strip().lower()
+        return next((p for p in rows if want in p.name.lower()), None)
+
+    async def slice_model(a: dict[str, Any]) -> str:
+        m = pick(str(a.get("model") or ""))
+        if m is None:
+            return "No such model. Use model_list to see the saved ones."
+        try:
+            r = await slicer.slice_stl(
+                m / "model.stl", m / "model.gcode", quality=str(a.get("quality") or "normal"),
+                filament=str(a.get("filament") or "pla"), supports=a.get("supports") == "true",
+                infill=a.get("infill"), brim=a.get("brim") == "true")
+        except slicer.SliceFailed as e:
+            return f"Not sliced: {e}."
+        return (f"Sliced '{m.name}' for the AnkerMake M5 ({a.get('quality') or 'normal'}, "
+                f"{str(a.get('filament') or 'pla').upper()}): about {r['time'] or '?'}, "
+                f"{r['grams'] or '?'} g of filament, {r['layers']} layers. G-code: "
+                f"{m / 'model.gcode'}. Ask before printing.")
+
+    async def print_model(a: dict[str, Any]) -> str:
+        m = pick(str(a.get("model") or ""))
+        g = m / "model.gcode" if m else None
+        if g is None or not g.is_file():
+            return "Slice the model first (model_slice)."
+        try:
+            return await printer.send(g, start=a.get("start") != "false")
+        except printer.PrinterError as e:
+            return f"Not sent: {e}."
+
+    async def printer_info(a: dict[str, Any]) -> str:
+        try:
+            if a.get("connect") == "true":
+                return await printer.connect()
+            return await printer.status()
+        except printer.PrinterError as e:
+            return f"Printer: {e}."
 
     async def listing(a: dict[str, Any]) -> str:
         if not folder.is_dir():
@@ -106,5 +160,32 @@ def install(box: ToolBox, folder: Path, publish: Publish) -> None:
             "m5", "materials", "design", "orientation", "settings", "troubleshooting",
             "calibration", "maintenance", "safety"))},
         ("topic",), summary=lambda a: f"3D printing guide: {a.get('topic')}"))
+    box.add(Tool(
+        "model_slice", "Slice a saved model into G-code for the AnkerMake M5 (PrusaSlicer "
+        "engine with the M5 profile). Says the print time and filament.", Risk.SAFE,
+        slice_model,
+        {"model": Param("string", "Saved model name or part of it ('' = newest)", max_len=80),
+         "quality": Param("string", "fine 0.10, normal 0.20 or draft 0.30 mm layers",
+                          enum=tuple(slicer.QUALITY)),
+         "filament": Param("string", "Material", enum=tuple(slicer.FILAMENT)),
+         "supports": Param("string", "true if it has overhangs steeper than 45 degrees",
+                           enum=("true", "false")),
+         "infill": Param("integer", "Infill percent (default from the profile)", minimum=0,
+                         maximum=100),
+         "brim": Param("string", "true for small or tall thin parts", enum=("true", "false"))},
+        (), summary=lambda a: f"Slice {a.get('model') or 'newest model'}"))
+    box.add(Tool(
+        "model_print", "Send a sliced model to the AnkerMake M5 and start printing. Only when "
+        "the user asks to print it; they approve it. The printer keeps one file: this "
+        "replaces the last upload.", Risk.ASK, print_model,
+        {"model": Param("string", "Saved model name or part of it ('' = newest)", max_len=80),
+         "start": Param("string", "false = upload only", enum=("true", "false"))},
+        (), summary=lambda a: f"PRINT on the M5: {a.get('model') or 'newest model'}"))
+    box.add(Tool(
+        "model_printer", "Check whether the AnkerMake M5 is set up; connect=true imports the "
+        "AnkerMake sign-in after the user signed in to the AnkerMake app on this PC.",
+        Risk.SAFE, printer_info,
+        {"connect": Param("string", "true to connect", enum=("true", "false"))},
+        (), summary=lambda a: "Printer setup"))
     box.add(Tool("model_list", "List the 3D models JARVIS made (newest first).", Risk.SAFE,
                  listing, {}, (), summary=lambda a: "List 3D models"))

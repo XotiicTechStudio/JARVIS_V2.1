@@ -128,11 +128,17 @@ def measure(ob) -> dict:
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
     tris = len(bm.faces)
     watertight = all(e.is_manifold for e in bm.edges) and len(bm.edges) > 0
+    # how much of it rests flat on the bed (faces at z = 0 facing down), in mm2
+    mw = ob.matrix_world
+    rot = mw.to_3x3()
+    bed = sum(f.calc_area() for f in bm.faces
+              if all((mw @ v.co).z < 0.01 for v in f.verts) and (rot @ f.normal).z < -0.99)
     vol = abs(bm.calc_volume(signed=False)) if watertight else 0.0
     bm.free()
     d = ob.dimensions
     return {"size": [round(d.x, 2), round(d.y, 2), round(d.z, 2)], "triangles": tris,
-            "watertight": watertight, "volume_cm3": round(vol / 1000, 2)}
+            "watertight": watertight, "volume_cm3": round(vol / 1000, 2),
+            "bed_contact_mm2": round(bed, 1)}
 
 
 def export_stl(ob, path: str) -> None:

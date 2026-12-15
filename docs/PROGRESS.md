@@ -817,3 +817,8 @@
   docs/WORLDS_REBUILD_PROMPT.md. Full suite after removal: 437 passed + 2 fixed and rechecked.
 - 3D models via Blender 5.3.1 (making/, tools/modeling.py): phone-stand test built in 4.9 s,
   watertight, preview OK. Printer: waits for the user's OK on a slicing engine + ankerctl.
+- Printing: PrusaSlicer 2.9.8 portable (signature valid, Prusa Research) + ankerctl 1.0.1 (own
+  venv) in D:\JARVIS Files\Tools. model_slice uses PrusaSlicer's Anker M5 profile (fixed its
+  bed_shape typo "235-0"); Benchy 44m36s / 12.7 g. model_print (needs approval) sends via
+  ankerctl. Not tested on the real printer: needs the user to sign in to the AnkerMake app once,
+  then "connect the printer".
