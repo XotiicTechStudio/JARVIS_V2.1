@@ -102,6 +102,6 @@ def test_whats_new_is_answered_from_the_real_list():
         assert asks_whats_new(t), t
     for t in ("what's new with you today?", "tell me something new"):
         assert not asks_whats_new(t), t
-    r = whats_new_reply("0.3.14")
-    assert "0.3.14" in r and "measurements" in r and "Ollama" in r and "\n- " in r
+    r = whats_new_reply("0.3.15")
+    assert "0.3.15" in r and "picture" in r and "eufyMake" in r and "\n- " in r
     assert ABOUT_APP.search("so you're not able to connect to my printer")
