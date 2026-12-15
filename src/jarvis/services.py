@@ -172,13 +172,6 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     commitments = Commitments(db)
 
     async def ring(item: Any, late: bool) -> None:
-        if item.kind == "job":   # scheduled agent work: start it, and say what happened
-            tool = toolbox.tools.get("agent_job")
-            said = (await toolbox.call("agent_job", {"goal": item.text}) if tool is not None
-                    else "the agent tools aren't set up")
-            await notifications.notify(Level.INFO, "Scheduled job", f"{item.text}: {said}",
-                                       source="tool:job")
-            return
         title = "Reminder (missed while JARVIS was off)" if late else (
             "Reminder" if item.kind == "reminder" else "Commitment due")
         await notifications.notify(Level.INFO, title, item.text, source=REMINDER_SOURCE)
@@ -261,12 +254,6 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     from jarvis.visuals import tool as visual_tools
 
     visual_tools.install(toolbox, bus.publish)  # cards beside his reply (Roamies' draw tool)
-    from jarvis.tools import agents as agent_tools
-
-    async def agent_card(a: dict[str, Any]) -> str:
-        return await visual_tools.draw(a, bus.publish)
-
-    agent_tools.install(toolbox, agent_card)   # his team in the Agent World
     from jarvis.music import tools as music_tools
 
     music_tools.install(toolbox, settings.files_dir / "Music")
@@ -315,7 +302,6 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     pictures = image_tools.Images(settings.files_dir / "Images")
     image_tools.install(toolbox, pictures, bus.publish)
     chat.gates.append((image_tools.PREFIX, image_tools.TOPIC))
-    chat.gates.append((agent_tools.PREFIX, agent_tools.TOPIC))
     chat.gates.extend(chat_gates)
     discord_db = Database(settings.data_dir / "discord.db")
     await asyncio.to_thread(discord_db.migrate)

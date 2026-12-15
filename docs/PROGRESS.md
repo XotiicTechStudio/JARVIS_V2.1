@@ -810,3 +810,8 @@
 - Discord name trigger (switch, off by default) and free pictures (make_image via Pollinations,
   chat card + files/Images, Discord "draw a ..."). Full suite 565 passed. Main brain left as is
   for the user to pick (see NEXT_ACTIONS.md).
+
+## 2026-12-14: Worlds removed; next: 3D models + Anker M5 printer
+- Removed src/worlds, Agent HQ and Stock Lab pages (Windows and Mac apps), agent tools, their
+  tests. Robot model kept in assets/models. ChatGPT prompt for the redesign:
+  docs/WORLDS_REBUILD_PROMPT.md. Full suite after removal: 437 passed + 2 fixed and rechecked.

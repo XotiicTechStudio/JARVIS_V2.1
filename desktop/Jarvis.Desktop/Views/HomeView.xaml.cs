@@ -26,7 +26,7 @@ public partial class HomeView : UserControl
         Th.TintTree(this);  // the colours written in the XAML follow the theme
         foreach (var (glyph, title, sub, key) in new[]
                  {
-                     ("", "Open Chat", "Talk to JARVIS", "chat"), ("", "Agent HQ", "Manage agents", "agents"),
+                     ("", "Open Chat", "Talk to JARVIS", "chat"),
                      ("", "Settings", "Customize", "settings"),
                  })
             Quick.Children.Add(Tile(glyph, title, sub, key));
@@ -193,6 +193,6 @@ public partial class HomeView : UserControl
         Shell.SetOnline(state != "error", state == "error" ? "Error" : "Online");
     }
 
-    private void OpenAgents(object sender, RoutedEventArgs e) => Shell.Open("agents");
+    private void OpenAgents(object sender, RoutedEventArgs e) => Shell.Open("tasks");
     private void OpenActivity(object sender, RoutedEventArgs e) => Shell.Open("activity");
 }

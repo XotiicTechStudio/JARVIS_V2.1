@@ -8,7 +8,7 @@ datas, binaries, hidden = [], [], []
 # folder must ship, or the first spoken word kills the engine
 for pkg in ("faster_whisper", "ctranslate2", "piper", "piper_tts", "openwakeword", "soundcard",
             "sounddevice", "onnxruntime", "tokenizers", "alembic", "jarvis",
-            "discord", "davey", "nacl", "worlds"):
+            "discord", "davey", "nacl"):
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b

@@ -75,13 +75,12 @@ def install(box: ToolBox, store: Commitments,
         "reminder_save", "Save a reminder the user asked for ('remind me to X in 20m / at 9') "
         "or a commitment they made ('I'll finish it by Friday'). due: 'in 90s', 'in 1h30m', "
         "'in 2 days' or local 'YYYY-MM-DD HH:MM'. repeat only if asked: daily, weekdays, "
-        "weekly, monthly, 'every 2 hours' or 'mon,wed,fri'. One item covers a whole series. "
-        "kind=job schedules agent work ('every weekday at 8 sum up the tech news').",
+        "weekly, monthly, 'every 2 hours' or 'mon,wed,fri'. One item covers a whole series.",
         Risk.SAFE, add,
         {"text": Param("string", "What to remember", max_len=200),
          "due": Param("string", "When (see the description)", max_len=40),
-         "kind": Param("string", "reminder (rings once), commitment (until done) or job "
-                       "(the agent team does `text` as a job at that time)", enum=KINDS),
+         "kind": Param("string", "reminder (rings once) or commitment (until done)",
+                       enum=KINDS),
          "repeat": Param("string", "Repeat rule, only if asked", max_len=60)},
         ("text",), summary=lambda a: f"Remember: {a.get('text', '')[:40]}"))
     box.add(Tool("reminder_list", "List the open reminders and commitments.", Risk.SAFE,

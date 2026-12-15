@@ -15,16 +15,6 @@ def _clean_env(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
-@pytest.fixture(autouse=True)
-def _no_real_worlds(tmp_path_factory, monkeypatch):
-    """Tests never reach the user's real Worlds server or read its sign-in key: an empty Worlds
-    folder (no key) and a dead address. A test with its own server sets both itself."""
-    from jarvis import worlds_link as W
-
-    monkeypatch.setenv("WORLDS_DATA", str(tmp_path_factory.mktemp("worlds")))
-    monkeypatch.setattr(W, "ORIGIN", "http://127.0.0.1:9")
-
-
 @pytest.fixture
 async def services(tmp_path):
     """Real started services on a temp folder; stopped and log files released afterwards."""

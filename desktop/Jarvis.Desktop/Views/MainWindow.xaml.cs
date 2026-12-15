@@ -13,9 +13,8 @@ public partial class MainWindow : Window
     public static readonly (string Key, string Title, string Glyph)[] Sections =
     {
         ("home", "Home", ""), ("chat", "Chat", ""), ("approvals", "Approvals", ""),
-        ("agents", "Agent HQ", ""), ("tasks", "Tasks", ""),
+        ("tasks", "Tasks", ""),
         ("research", "Research", ""), ("discord", "Discord", ""),
-        ("stocks", "Stock Lab", "\uE9D2"),
         ("automations", "Automations", ""), ("system", "System Monitor", ""),
         ("files", "File Manager", ""), ("memory", "Memory", ""),
         ("activity", "Activity Log", ""), ("settings", "Settings", ""), ("updates", "Updates", ""),

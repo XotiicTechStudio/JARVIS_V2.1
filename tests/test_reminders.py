@@ -113,28 +113,6 @@ async def test_the_reminder_tools(db):
     assert await box.tools["reminder_list"].run({}) == "No open reminders or commitments."
 
 
-async def test_a_scheduled_job_starts_the_agent_team_at_its_time(services):
-    """kind=job: at its time JARVIS sends the goal to the agent team (here the Worlds app isn't
-    running, so the start fails and the notification says so plainly)."""
-    import asyncio
-
-    from jarvis.core.notifications import NotificationPosted
-
-    store = services.commitments
-    job = await store.add("sum up the tech news", "in 1s", kind="job", repeat="weekdays")
-    assert job.kind == "job"
-    seen: list = []
-    services.bus.subscribe(NotificationPosted, seen.append)
-    for _ in range(100):
-        await asyncio.sleep(0.1)
-        if any(e.source == "tool:job" for e in seen):
-            break
-    note = next(e for e in seen if e.source == "tool:job")
-    assert note.title == "Scheduled job" and "sum up the tech news" in note.body
-    left = {i.id: i for i in await store.open()}
-    assert left[job.id].due is not None        # weekdays: moved on to its next time
-
-
 async def test_snooze_rings_the_last_one_again_later(db):
     t = [NOW.timestamp()]
     store = Commitments(db, clock=lambda: t[0])

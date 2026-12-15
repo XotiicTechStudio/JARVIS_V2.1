@@ -21,7 +21,7 @@ from jarvis.core.when import BadWhen, next_occurrence, parse_due, parse_repeat, 
 from jarvis.db.database import Database
 from jarvis.db.models import Commitment
 
-KINDS = ("reminder", "commitment", "job")   # job: an agent team job started at its time
+KINDS = ("reminder", "commitment")
 STATUSES = ("open", "done", "dropped")
 
 
@@ -61,7 +61,7 @@ class Commitments:
         rep = parse_repeat(repeat)
         if rep and at is None:
             raise BadWhen("a repeating reminder needs a first time (due)")
-        if kind in ("reminder", "job") and at is None:
+        if kind == "reminder" and at is None:
             raise BadWhen(f"a {kind} needs a time, e.g. 'in 20m' or 2026-12-14 09:00")
         ts = at.timestamp() if at else None
 
@@ -149,9 +149,9 @@ class Commitments:
             for c in rows:
                 late = now - (c.due or now) > 120
                 out.append((_item(c), late))
-                if c.kind in ("reminder", "job") and c.repeat:
+                if c.kind == "reminder" and c.repeat:
                     _advance(c, now)                    # next time, rings again then
-                elif c.kind in ("reminder", "job"):
+                elif c.kind == "reminder":
                     c.status, c.done_at, c.reminded_at = "done", now, now
                 else:
                     c.reminded_at = now                  # a commitment waits for "done"
