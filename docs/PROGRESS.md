@@ -815,3 +815,5 @@
 - Removed src/worlds, Agent HQ and Stock Lab pages (Windows and Mac apps), agent tools, their
   tests. Robot model kept in assets/models. ChatGPT prompt for the redesign:
   docs/WORLDS_REBUILD_PROMPT.md. Full suite after removal: 437 passed + 2 fixed and rechecked.
+- 3D models via Blender 5.3.1 (making/, tools/modeling.py): phone-stand test built in 4.9 s,
+  watertight, preview OK. Printer: waits for the user's OK on a slicing engine + ankerctl.
