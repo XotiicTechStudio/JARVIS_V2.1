@@ -7,6 +7,7 @@ Models are saved under JARVIS Files/3D Models/<date name>/.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import re
@@ -49,6 +50,33 @@ PART = {"type": "object", "properties": {
     "required": ["shape"]}
 
 Publish = Callable[[VisualDrawn], Awaitable[None]]
+
+
+def saved_path(folder: Path) -> Path:
+    """The user's own slicer overrides (Printer page > Slicer settings), beside the models."""
+    return folder.parent / "Slicer" / "my settings.json"
+
+
+def slice_words(name: str, r: dict[str, Any], gcode: Path) -> str:
+    """What slicing did, in words: presets, time, what the model check chose and why, and
+    every warning the slicer gave."""
+    p, c = r["presets"], r.get("check") or {}
+    out = (f"Sliced '{name}' with {r['engine']} using printer '{p['printer']}', print "
+           f"'{p['print']}', filament '{p['filament']}': about {r['time'] or '?'}, "
+           f"{r['grams'] or '?'} g, {r['layers']} layers.")
+    if c:
+        size = c.get("size_mm")
+        out += (f" Fits the bed ({size[0]:g} x {size[1]:g} x {size[2]:g} mm)." if size else "")
+        out += f" Supports {'on' if c.get('supports') else 'off'}, brim " \
+               f"{'on' if c.get('brim') else 'off'}"
+        why = c.get("why") or []
+        out += (f" ({'; '.join(why)})." if why else ".")
+        if c.get("supports") or c.get("brim"):
+            out += " Supports and brim are set to come off by hand."
+    warns = r.get("warnings") or []
+    if warns:
+        out += " The slicer warned: " + " ".join(f"- {w}" for w in warns)
+    return out + f" G-code: {gcode}. Ask before printing."
 
 
 def install(box: ToolBox, folder: Path, publish: Publish) -> None:
@@ -113,14 +141,11 @@ def install(box: ToolBox, folder: Path, publish: Publish) -> None:
                 supports={"true": True, "false": False}.get(str(a.get("supports"))),
                 infill=a.get("infill"),
                 brim={"true": True, "false": False}.get(str(a.get("brim"))),
-                settings=settings if isinstance(settings, dict) else None)
+                settings=settings if isinstance(settings, dict) else None,
+                saved=await asyncio.to_thread(slicer.load_saved, saved_path(folder)))
         except slicer.SliceFailed as e:
             return f"Not sliced: {e}."
-        p = r["presets"]
-        return (f"Sliced '{m.name}' with {r['engine']} using printer '{p['printer']}', print "
-                f"'{p['print']}', filament '{p['filament']}': about {r['time'] or '?'}, "
-                f"{r['grams'] or '?'} g, {r['layers']} layers. G-code: {m / 'model.gcode'}. "
-                "Ask before printing.")
+        return slice_words(m.name, r, m / "model.gcode")
 
     async def print_model(a: dict[str, Any]) -> str:
         m = pick(str(a.get("model") or ""))
@@ -179,10 +204,11 @@ def install(box: ToolBox, folder: Path, publish: Publish) -> None:
          "printer": Param("string", "Printer preset name or words in it", max_len=120),
          "print": Param("string", "Print preset name or words in it", max_len=120),
          "filament": Param("string", "Filament preset name or words in it", max_len=120),
-         "supports": Param("string", "true/false (default: the preset)",
+         "supports": Param("string", "true/false (default: on only if the model has overhangs)",
                            enum=("true", "false")),
          "infill": Param("integer", "Infill percent", minimum=0, maximum=100),
-         "brim": Param("string", "true/false", enum=("true", "false")),
+         "brim": Param("string", "true/false (default: decided from the model)",
+                       enum=("true", "false")),
          "settings": Param("object", "Other settings {key: value}", max_len=2000)},
         (), summary=lambda a: f"Slice {a.get('model') or 'newest model'}"))
     box.add(Tool(

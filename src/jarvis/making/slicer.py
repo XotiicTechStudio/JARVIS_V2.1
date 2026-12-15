@@ -17,12 +17,15 @@ vendor profile is the fallback.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from jarvis.making import printcheck
 
 KINDS = ("printer", "print", "filament")
 META = {"inherits", "renamed_from", "compatible_printers", "compatible_printers_condition",
@@ -196,9 +199,12 @@ class Profiles:
 def config(profiles: Profiles, printer: str | None = None, print_: str | None = None,
            filament: str | None = None, supports: bool | None = None,
            infill: int | None = None, brim: bool | None = None,
-           settings: dict[str, Any] | None = None) -> tuple[dict[str, str], dict[str, str]]:
-    """(flat config, the presets used). Choices only override what the user's preset says
-    when JARVIS was asked for them."""
+           settings: dict[str, Any] | None = None, auto: dict[str, str] | None = None,
+           saved: dict[str, Any] | None = None) -> tuple[dict[str, str], dict[str, str]]:
+    """(flat config, the presets used). In order, later wins: the user's presets, the HS PLA
+    temperatures, `auto` (what the model check chose: supports, brim, easy removal), `saved`
+    (the user's own overrides from the slicer settings screen), then what this request asked
+    for (supports, infill, brim, settings)."""
     used = {"printer": profiles.match("printer", printer),
             "print": profiles.match("print", print_),
             "filament": profiles.match("filament", filament)}
@@ -210,6 +216,8 @@ def config(profiles: Profiles, printer: str | None = None, print_: str | None = 
     for words, temps in MY_FILAMENT_TEMPS.items():
         if words in used["filament"].lower():
             cfg.update(temps)
+    cfg.update({k: v for k, v in (auto or {}).items() if k in cfg})
+    _apply(cfg, saved or {})
     if supports is not None:
         cfg["support_material"] = "1" if supports else "0"
         cfg.setdefault("support_material_auto", "1")
@@ -217,21 +225,55 @@ def config(profiles: Profiles, printer: str | None = None, print_: str | None = 
         cfg["fill_density"] = f"{max(0, min(100, int(infill)))}%"
     if brim is not None:
         cfg["brim_width"] = "5" if brim else "0"
-    for k, v in (settings or {}).items():
-        k = str(k).strip()
-        if k not in cfg:
-            raise SliceFailed(f"'{k}' isn't a setting of this slicer")
-        if LOCKED.search(k):
-            raise SliceFailed(f"'{k}' can only be changed in the slicer app itself")
-        sv = str(v).strip()
-        if len(sv) > 120 or "\n" in sv:
-            raise SliceFailed(f"'{k}' value is too long")
-        cfg[k] = sv
+    _apply(cfg, settings or {})
     if profiles.engine.name == "PrusaSlicer":
         cfg["binary_gcode"] = "0"     # the M5 reads plain G-code
         # PrusaSlicer 2.9.8's Anker.ini has a bed typo ("235-0"): the M5 bed is 235 x 235 mm
         cfg["bed_shape"] = "0x0,235x0,235x235,0x235"
     return cfg, used
+
+
+def _apply(cfg: dict[str, str], settings: dict[str, Any]) -> None:
+    for k, v in settings.items():
+        k = str(k).strip()
+        cfg[k] = check_setting(cfg, k, v)
+
+
+def check_setting(cfg: dict[str, str], k: str, v: Any) -> str:
+    """A setting the user may change: it exists, isn't G-code or a host/key, a short value."""
+    if k not in cfg:
+        raise SliceFailed(f"'{k}' isn't a setting of this slicer")
+    if LOCKED.search(k):
+        raise SliceFailed(f"'{k}' can only be changed in the slicer app itself")
+    sv = str(v).strip()
+    if len(sv) > 120 or "\n" in sv or "\r" in sv:
+        raise SliceFailed(f"'{k}' value is too long")
+    return sv
+
+
+def load_saved(path: Path) -> dict[str, str]:
+    """The user's own slicer overrides (the settings screen), or {}."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+
+
+def save_saved(path: Path, values: dict[str, Any], cfg: dict[str, str]) -> dict[str, str]:
+    """Checks and saves the user's overrides; an empty value removes one."""
+    clean = {}
+    for k, v in values.items():
+        if str(v).strip() == "":
+            continue
+        clean[str(k)] = check_setting(cfg, str(k), v)
+    if len(clean) > 400:
+        raise SliceFailed("too many saved settings")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(clean, indent=1, sort_keys=True), encoding="utf-8")
+    tmp.replace(path)
+    return clean
 
 
 def write_ini(cfg: dict[str, str], path: Path) -> None:
@@ -263,9 +305,12 @@ def gcode_summary(gcode: Path) -> dict[str, Any]:
             "layers": len(re.findall(rb"^;LAYER_CHANGE", data, re.M))}
 
 
-async def slice_stl(stl: Path, out: Path, timeout: float = TIMEOUT_S,
+async def slice_stl(stl: Path, out: Path, timeout: float = TIMEOUT_S, smart: bool = True,
                     **choices: Any) -> dict[str, Any]:
-    """Slices `stl` to `out` (.gcode); returns its summary, the engine and the presets."""
+    """Slices `stl` to `out` (.gcode); returns its summary, the engine, the presets, what the
+    model check chose and the slicer's warnings. With smart on, the model is checked first:
+    too big -> not sliced (and he says by how much); supports and brim on only when needed,
+    both set to come off by hand."""
     engine = find_engine()
     if engine is None:
         raise SliceFailed("no slicer found: install eufyMake Studio (or PrusaSlicer in "
@@ -273,6 +318,18 @@ async def slice_stl(stl: Path, out: Path, timeout: float = TIMEOUT_S,
     if not stl.is_file():
         raise SliceFailed(f"{stl.name} not found")
     profiles = Profiles.load(engine)
+    found: printcheck.Check | None = None
+    if smart:
+        base_cfg, _ = config(profiles, **{k: v for k, v in choices.items()
+                                          if k in ("printer", "print_", "filament")})
+        try:
+            tris = await asyncio.to_thread(printcheck.read_stl, stl)
+            found = printcheck.check(tris, printcheck.bed_of(base_cfg))
+        except ValueError as e:
+            raise SliceFailed(str(e)) from e
+        if not found.fits:
+            raise SliceFailed("it doesn't fit the printer: " + found.why_not)
+        choices["auto"] = found.settings()
     cfg, used = config(profiles, **choices)
     cfg_path = out.with_suffix(".ini")
     write_ini(cfg, cfg_path)
@@ -290,8 +347,16 @@ async def slice_stl(stl: Path, out: Path, timeout: float = TIMEOUT_S,
     tmp = out.with_name(out.name + ".tmp")
     if proc.returncode == 0 and not out.is_file() and finished(tmp):
         tmp.replace(out)    # eufyMake's console writes .tmp and doesn't always rename it
+    text = log.decode("utf-8", "replace")
+    said = printcheck.problems(text)
     if proc.returncode != 0 or not out.is_file():
-        lines = [ln for ln in log.decode("utf-8", "replace").splitlines()
-                 if ln.strip() and "[trace]" not in ln and "plubgin" not in ln]
-        raise SliceFailed("the slicer said: " + " | ".join(lines[-4:])[:400])
-    return {**gcode_summary(out), "engine": engine.name, "presets": used}
+        if not said:
+            said = [ln for ln in text.splitlines()
+                    if ln.strip() and "[trace]" not in ln and "plubgin" not in ln][-4:]
+        raise SliceFailed("the slicer said: " + " | ".join(said)[:500])
+    chosen = {"supports": cfg.get("support_material") == "1",
+              "brim": cfg.get("brim_width", "0") not in ("0", "0.0", ""),
+              "size_mm": list(found.size) if found else None,
+              "why": found.notes if found else []}
+    return {**gcode_summary(out), "engine": engine.name, "presets": used, "warnings": said,
+            "check": chosen}
