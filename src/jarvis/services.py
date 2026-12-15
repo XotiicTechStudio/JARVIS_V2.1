@@ -73,6 +73,7 @@ class Services:
     ringer: Any = None        # the task that rings them
     pictures: Any = None      # tools.images.Images: free pictures (make_image, Discord)
     learner: Any = None       # core.learning.Learner: learn mode (notes from the web)
+    painter: Any = None       # screen.painter.Painter: drawing in Paint (Windows)
 
 
 Progress = Callable[[str, str, bool], None]
@@ -328,6 +329,7 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
 
     pictures = image_tools.Images(settings.files_dir / "Images")
     image_tools.install(toolbox, pictures, bus.publish)
+    the_painter = None
     if sys.platform == "win32":   # drawing in Paint with the mouse
         from jarvis.screen import autopilot as _ap
         from jarvis.screen import painter
@@ -336,8 +338,8 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
         async def line_art(prompt: str) -> bytes:
             return (await pictures.make(prompt, "square", enhance=False))[1]
 
-        painter.install(toolbox, full_control,
-                        painter.Painter(control.make_desktop(), line_art, _read, _ap.esc_down))
+        the_painter = painter.Painter(control.make_desktop(), line_art, _read, _ap.esc_down)
+        painter.install(toolbox, full_control, the_painter)
         chat_gates.append((painter.PREFIX, painter.TOPIC))
     chat.gates.append((image_tools.PREFIX, image_tools.TOPIC))
     from jarvis.tools import modeling as model_tools
@@ -391,7 +393,7 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor,
                     notifications, prefs, models, chat, memory, people, toolbox, timers,
                     projects, discord_chat, discord_db, describe, commitments, ringer, pictures,
-                    learner)
+                    learner, the_painter)
 
 
 async def stop_services(services: Services) -> None:

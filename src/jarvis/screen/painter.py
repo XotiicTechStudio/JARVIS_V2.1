@@ -156,6 +156,7 @@ class Painter:
                  ) -> None:
         self.desk, self.picture, self.reader = desk, picture, reader
         self.stop_pressed, self.step_s = stop_pressed, step_s
+        self.last_box: tuple[int, int, int, int] | None = None   # canvas of the last drawing
 
     async def draw(self, subject: str) -> str:
         from jarvis.tools.control import VK_NAMES
@@ -191,6 +192,7 @@ class Painter:
             await asyncio.to_thread(self.desk.click, x + w // 2, y + h // 2, "left", False)
             await asyncio.sleep(0.3)
         box = canvas_box(controls, self.desk.screen_size())
+        self.last_box = box
         lines = fit(strokes, box)
         done = 0
         try:
@@ -203,6 +205,26 @@ class Painter:
             return f"Stopped: {e} ({done} of {len(lines)} strokes drawn)."
         return (f"Drew {subject} in Paint: {len(lines)} strokes, traced from a line drawing. "
                 "It isn't saved: save it in Paint if you want to keep it.")
+
+
+    def canvas_png(self) -> bytes:
+        """A PNG of just the Paint canvas where the last drawing went (nothing else on the
+        screen). ValueError when nothing was drawn yet."""
+        import io
+
+        from PIL import Image
+
+        if self.last_box is None:
+            raise ValueError("nothing drawn yet")
+        w, h, raw = self.desk.screenshot()
+        shot = Image.frombuffer("RGBA", (w, h), raw, "raw", "BGRA", 0, 1).convert("RGB")
+        x, y, bw, bh = self.last_box
+        pad = 12
+        crop = shot.crop((max(0, x - pad), max(0, y - pad), min(w, x + bw + pad),
+                          min(h, y + bh + pad)))
+        out = io.BytesIO()
+        crop.save(out, "PNG")
+        return out.getvalue()
 
 
 def install(box: ToolBox, enabled: Callable[[], Awaitable[bool]], painter: Painter) -> None:

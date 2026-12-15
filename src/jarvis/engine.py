@@ -90,6 +90,7 @@ IGNORE_PREF = "discord.ignored"  # user id -> name: people the bot never listens
 TEST_PREF = "discord.test_mode"  # the bot hears you too (for testing alone)
 NAME_PREF = "discord.name_trigger"  # answer messages that just say "jarvis" (privileged intent)
 FRIEND_PREF = "discord.friend"  # {"id": int, "name": str}: the AI friend's bot
+SERVER_PREF = "discord.server_setup"  # the owner's server, channel rules and switches
 TEXT_PREF = "discord.text_conversations"  # the bot's live text chats (deleted when idle/asked)
 # "open (the) web view / webview / web command center / web app" - your own voice only
 OPEN_WEB = re.compile(r"\b(open|show|start|launch|pull up)\b.{0,20}"
@@ -294,6 +295,9 @@ class Engine:
             "voice.get_voice": self.voice_get_voice,
             "discord.leave": self.discord_leave,
             "discord.join": self.discord_join,
+            "discord.server": self.discord_server,
+            "discord.server_set": self.discord_server_set,
+            "discord.auto_setup": self.discord_auto_setup,
             "discord.stop": self.discord_stop,
             "discord.mode": self.discord_mode,
             "updates.download": self.updates_download,
@@ -1674,6 +1678,9 @@ class Engine:
                 return path
             self.bot.make_picture = make_picture
         self.bot.on_ignored = self._save_ignored
+        self.bot.web_picture = self._web_picture
+        self.bot.paint_picture = self._paint_picture
+        self.bot.on_ready_setup = self._discord_ready_setup
         self.bot.stats, self.bot.set_mode = self.bot_stats, self.bot_set_mode
         self.bot.set_model = self.bot_set_model
         self.spawn(self._load_friend())
@@ -1685,9 +1692,184 @@ class Engine:
             await bot.run()
         self.spawn(go())
 
+    # --- Discord server setup (the Discord page) -------------------------------------------
+    async def _discord_ready_setup(self) -> None:
+        """When the bot connects: the saved setup, or (first time) the owner's server found
+        by itself. No channel is chosen: he talks where the owner says."""
+        from jarvis.discord_bot import server_settings as ss
+
+        assert self.bot is not None
+        saved = await self.s.prefs.get(SERVER_PREF, None)
+        self.bot.settings = ss.clean(saved)
+        if not self.bot.settings["server"]:
+            await self.s.prefs.set(SERVER_PREF, await self.bot.auto_setup())
+        self.event("discord.server", await self.discord_server({}))
+
+    async def discord_server(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Everything the setup page shows: servers, the chosen one's channels with where he
+        may talk, active calls and the switches."""
+        from jarvis.discord_bot import server_settings as ss
+
+        if self.bot is None:
+            return {"running": False, "settings": ss.clean(await self.s.prefs.get(SERVER_PREF,
+                                                                                 None)),
+                    "servers": [], "channels": [], "calls": [], "flags": _flags()}
+        return {"running": True, "settings": self.bot.settings, "servers": self.bot.servers(),
+                "channels": self.bot.channel_list(), "calls": self.bot.active_calls(),
+                "flags": _flags()}
+
+    async def discord_server_set(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.discord_bot import server_settings as ss
+
+        cur = ss.clean(await self.s.prefs.get(SERVER_PREF, None))
+        try:
+            new = ss.patch(cur, p.get("settings"))
+        except ValueError as e:
+            raise BadRequest(str(e)) from e
+        await self.s.prefs.set(SERVER_PREF, new)
+        if self.bot is not None:
+            self.bot.settings = new
+        await self.s.audit.record(USER, "discord.server_set", "ok", {"keys": sorted(
+            (p.get("settings") or {}).keys()) if isinstance(p.get("settings"), dict) else []})
+        return await self.discord_server(p)
+
+    async def discord_auto_setup(self, p: dict[str, Any]) -> dict[str, Any]:
+        if self.bot is None:
+            raise BadRequest("the Discord bot isn't set up or running")
+        try:
+            await self.s.prefs.set(SERVER_PREF, await self.bot.auto_setup())
+        except RuntimeError as e:
+            raise BadRequest(str(e)) from e
+        return await self.discord_server(p)
+
+    # --- pictures for Discord --------------------------------------------------------------
+    async def _web_picture(self, what: str) -> tuple[bytes, str]:
+        from jarvis.discord_bot.webimages import find_picture
+
+        pic = await find_picture(what)
+        return pic.data, pic.credit
+
+    async def _paint_picture(self, what: str) -> tuple[bytes | None, str]:
+        """Draws it in Paint on this PC (full PC control must be on), then a picture of just
+        the canvas."""
+        painter = self.s.painter
+        if painter is None or self.s.tools is None or "paint_draw" not in self.s.tools.tools:
+            return None, "drawing in Paint isn't available on this PC"
+        result = await self.s.tools.call("paint_draw", {"subject": what})
+        if not result.startswith("Drew"):
+            return None, result
+        await asyncio.sleep(0.4)
+        return await asyncio.to_thread(painter.canvas_png), "Drawn in Paint by JARVIS"
+
+    async def _discord_route(self, text: str) -> str | None:
+        """The owner's Discord requests, done in code: 'say hi to Kaiden' is said in the call
+        (or posted in the channel they name, pinging Kaiden), never typed from the owner's
+        account. Only a request that says DM is left for the PC helper."""
+        from jarvis.discord_bot import routing
+
+        bot = self.bot
+        if bot is None or bot.state not in ("online", "in-call") or routing.wants_dm(text):
+            return None
+        low = text.lower()
+        if re.search(r"\b(?:what|which|list|show)\b.{0,30}\bchannels?\b", low) and \
+                "discord" in low or re.search(r"\bchannels? (?:in|on) (?:my|the) (?:discord|"
+                                              r"server)\b", low):
+            return routing.channels_text(bot.channel_list())
+        m = re.match(r"^\s*(?:hey\s+)?(?:jarvis[,\s]+)?(?:please\s+)?(?:go\s+)?(?:join|hop in"
+                     r"(?:to)?|get in)\s+(?:the\s+|a\s+|an\s+|any\s+)?(?:active\s+)?"
+                     r"(?P<where>.*?)\s*(?:call|vc|voice(?:\s+(?:chat|channel))?)\s*[.!]?\s*$",
+                     text, re.I)
+        if m:
+            calls = bot.active_calls()
+            want = m.group("where").strip().lower()
+            if want in ("", "my", "our", "the"):
+                try:
+                    return f"Joined {await bot.join_owner()}."
+                except RuntimeError:
+                    pass
+            pick = next((c for c in calls if want and want in c["name"].lower()), None) or (
+                calls[0] if calls and want in ("", "my", "our", "the", "any", "a", "an")
+                else None)
+            if pick is None:
+                if not calls:
+                    return "Nobody is in a voice call in your server right now."
+                names = ", ".join(f"{c['name']} ({len(c['people'])})" for c in calls[:6])
+                return f"I don't see that call. Active calls: {names}."
+            return f"Joined {await bot.join_id(pick['id'])}."
+        share = routing.parse_share(text)
+        if share is not None:
+            return await self._share_picture(share)
+        job = routing.parse_say(text)
+        if job is None:
+            return None
+        words = job.words
+        if job.compose:
+            words = await self._compose_line(job.words, job.to)
+        if job.where:
+            ch = routing.best_channel(job.where, bot.channel_list())
+            if ch is None:
+                return (f"I can't find a channel called {job.where} that I'm allowed to post in."
+                        " Check the Discord page (Where he talks).")
+            return await bot.say_in_channel(ch["id"], words, job.to)
+        if bot.vc is None or not bot.vc.is_connected():
+            return ("I'm not in a call. Tell me which channel (\"... in general\"), say \"join "
+                    "the call\" first, or say \"DM " + (job.to or "them") + "\" for a DM.")
+        return await bot.say_to_call(words, job.to)
+
+    async def _share_picture(self, share: Any) -> str:
+        from jarvis.discord_bot import routing
+
+        assert self.bot is not None
+        channel_id = None
+        if share.where:
+            ch = routing.best_channel(share.where, self.bot.channel_list())
+            if ch is None:
+                return f"I can't find a channel called {share.where} that I'm allowed to post in."
+            channel_id = ch["id"]
+        try:
+            if share.kind == "web":
+                data, note = await self._web_picture(share.what)
+                name = "jarvis-web.jpg"
+            elif share.kind == "paint":
+                got, note = await self._paint_picture(share.what)
+                if got is None:
+                    return note
+                data, name = got, "jarvis-paint.png"
+            else:
+                if self.s.pictures is None:
+                    return "Pictures aren't set up."
+                path, _, _ = await self.s.pictures.make(share.what, strict=True, wait=False)
+                data, note, name = path.read_bytes(), "", "jarvis-picture" + path.suffix
+        except ValueError as e:
+            return f"Couldn't get that picture: {e}."
+        caption = share.what[:200] + (f"\n-# {note[:300]}" if note else "")
+        return await self.bot.post_picture(channel_id, data, name, caption)
+
+    async def _compose_line(self, ask: str, to: str) -> str:
+        """'say something nice to Kaiden' -> one or two short sentences spoken to Kaiden."""
+        system = ("You write ONE short line (at most two sentences) that JARVIS will say out "
+                  "loud in a Discord call. Speak directly to the person, by name, in second "
+                  "person. Friendly and natural. Output only the line, no quotes.")
+        prompt = f"Line for {to or 'everyone in the call'}. What to get across: {ask}"
+        out: list[str] = []
+        try:
+            async for c in self.s.models.chat(
+                    [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+                    model=await self.s.chat.brain(), source="discord",
+                    options={"temperature": 0.7, "num_predict": 80}):
+                out.append(c.content)
+        except Exception:
+            log.exception("couldn't write the line")
+        line = re.sub(r"<think>.*?</think>", "", "".join(out), flags=re.S).strip().strip('"“”')
+        if not line:   # the plain words still go out
+            line = (f"{to}, " if to else "") + re.sub(r"^\w+\s+\w+:\s*", "", ask)
+        return line[:400]
+
     def _add_discord_tools(self) -> None:
         """Tools for the user only (guests never get tools): say something in the Discord call,
         and start a chat with the AI friend (e.g. Mochi) in the friend's channel."""
+        if not any(n == "discord" for n, _ in self.s.chat.routes):
+            self.s.chat.routes.append(("discord", self._discord_route))
         if self.s.tools is None or "say_in_call" in self.s.tools.tools:
             return
         from jarvis.tools.base import Param, Risk, Tool
@@ -2187,11 +2369,15 @@ class Engine:
                 "friend_chat": self.bot.friend.active, "name_trigger": name}
 
     async def discord_join(self, p: dict[str, Any]) -> dict[str, Any]:
-        """The bot joins the voice channel you are in (control panel)."""
+        """The bot joins the voice channel you are in, or the one picked on the Discord page
+        (channel_id: you don't have to be in it)."""
         if self.bot is None:
             raise BadRequest("the Discord bot isn't set up or running")
         try:
-            await self.bot.join_owner()
+            if p.get("channel_id") not in (None, ""):
+                await self.bot.join_id(_int(p, "channel_id"))
+            else:
+                await self.bot.join_owner()
         except RuntimeError as exc:
             raise BadRequest(str(exc)) from exc
         return await self.discord_status(p)
@@ -2356,3 +2542,9 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def _flags() -> list[dict[str, Any]]:
+    from jarvis.discord_bot.server_settings import FLAGS
+
+    return [{"key": k, "label": label} for k, (_, label) in FLAGS.items()]

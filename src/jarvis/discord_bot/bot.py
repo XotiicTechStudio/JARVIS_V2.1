@@ -25,6 +25,7 @@ import discord
 import numpy as np
 
 from jarvis.discord_bot import dave
+from jarvis.discord_bot import server_settings as ss
 from jarvis.discord_bot.ear import CallEar
 from jarvis.discord_bot.guard import IGNORED, MUTED, OVERLOAD, RESTING, SPAM, CallGuard
 from jarvis.discord_bot.images import (
@@ -44,6 +45,7 @@ from jarvis.discord_bot.live import (
     sources,
     tool_words,
 )
+from jarvis.discord_bot.routing import call_picture
 from jarvis.discord_bot.text import (
     FRIEND_TURNS,
     Cooldown,
@@ -105,6 +107,12 @@ class JarvisBot:
         self.name_trigger = False
         # (prompt) -> saved picture file; raises ValueError with a reason (set by the engine)
         self.make_picture: Callable[[str], Awaitable[Path]] | None = None
+        # (what) -> (JPEG, credit) from the web; (what) -> (PNG of the Paint canvas, result)
+        # the owner's server setup (Discord page): server, where he may talk, what he may do
+        self.settings: dict[str, Any] = ss.clean(None)
+        self.on_ready_setup: Callable[[], Awaitable[None]] | None = None  # auto setup
+        self.web_picture: Callable[[str], Awaitable[tuple[bytes, str]]] | None = None
+        self.paint_picture: Callable[[str], Awaitable[tuple[bytes | None, str]]] | None = None
         self.card: LiveCard | None = None  # the live status card in the call's text chat
         self.panel = LivePanel(self._members)
         self._ticker: asyncio.Task[None] | None = None
@@ -196,9 +204,17 @@ class JarvisBot:
 
         self._sink_cls = Sink
 
-        @tree.command(name="jarvis-join", description="JARVIS joins your voice channel")
-        async def join(inter: discord.Interaction) -> None:
-            ch = getattr(getattr(inter.user, "voice", None), "channel", None)
+        @tree.command(name="jarvis-join", description="JARVIS joins your voice channel (or, "
+                      "for his owner, any voice channel)")
+        @discord.app_commands.describe(channel="Owner only: a voice channel to join without "
+                                               "being in it")
+        async def join(inter: discord.Interaction,
+                       channel: discord.VoiceChannel | None = None) -> None:
+            if channel is not None and inter.user.id != self.owner_id:
+                await inter.response.send_message("Only my owner can send me to another call.",
+                                                  ephemeral=True)
+                return
+            ch = channel or getattr(getattr(inter.user, "voice", None), "channel", None)
             if ch is None:
                 await inter.response.send_message("Join a voice channel first.", ephemeral=True)
                 return
@@ -296,6 +312,11 @@ class JarvisBot:
                      or (self.name_trigger and says_name(msg.content or "")))
             if not to_me:
                 return
+            if not is_dm and msg.author.id != self.owner_id and (
+                    not self.settings["text_replies"]
+                    or ss.mode_of(msg.channel.id, getattr(msg.channel, "name", ""),
+                                  self.settings) == ss.NEVER):
+                return  # the owner keeps him quiet there
             text = clean_prompt(msg.content or "", me.id)
             pictures = pick_images(msg.attachments) or pick_images(
                 getattr(ref, "attachments", None))  # or the message they replied to
@@ -335,6 +356,11 @@ class JarvisBot:
 
             self.icons = await ensure_icons(client)
             self._set("online")  # he joins a call only when told (Join button, /jarvis-join)
+            if self.on_ready_setup is not None:
+                try:
+                    await self.on_ready_setup()   # first time: finds the owner's server
+                except Exception:
+                    log.exception("Discord auto setup failed")
 
         @client.event
         async def on_voice_state_update(member: Any, before: Any, after: Any) -> None:
@@ -595,6 +621,30 @@ class JarvisBot:
                 return vs.channel
         return None
 
+    def active_calls(self) -> list[dict[str, Any]]:
+        """Voice channels with people in them, in every server the bot is in."""
+        out: list[dict[str, Any]] = []
+        if self.client is None:
+            return out
+        for g in self.client.guilds:
+            for ch in getattr(g, "voice_channels", []) + list(getattr(g, "stage_channels", [])):
+                people = [m.display_name for m in ch.members if not m.bot]
+                if people:
+                    out.append({"id": ch.id, "name": ch.name, "guild": g.name,
+                                "people": people, "here": self.vc is not None
+                                and getattr(self.vc, "channel", None) == ch})
+        return sorted(out, key=lambda c: -len(c["people"]))
+
+    async def join_id(self, channel_id: int) -> str:
+        """Joins that voice channel (the owner doesn't have to be in it)."""
+        if self.client is None or self.state not in ("online", "in-call"):
+            raise RuntimeError("the bot isn't online yet")
+        ch = self.client.get_channel(channel_id)
+        if ch is None or str(getattr(ch, "type", "")) not in ("voice", "stage_voice"):
+            raise RuntimeError("that isn't a voice channel the bot can see")
+        await self.join(ch)
+        return f"{ch.guild.name} / {ch.name}"
+
     async def join_owner(self) -> str:
         """Joins the voice channel the owner is in (the control panel's Join button)."""
         if self.client is None or self.state not in ("online", "in-call"):
@@ -643,6 +693,8 @@ class JarvisBot:
             return await msg.edit(content=text, embed=embed)
 
         self.panel = LivePanel(self._members)
+        if not self.settings["live_panel"]:
+            return
         self.card = LiveCard(send, edit)
         self._show("listening")
         self._ticker = asyncio.get_running_loop().create_task(self._tick())
@@ -767,6 +819,10 @@ class JarvisBot:
         self.act("call", "in", name, text, self.status()["channel"])
         self.stop_talking()
         self._answer = asyncio.current_task()  # type: ignore[assignment]
+        pic = call_picture(text)
+        if pic is not None:
+            await self._call_picture(uid, name, text, *pic)
+            return
         tools: list[str] = []
         results: list[str] = []
 
@@ -785,7 +841,7 @@ class JarvisBot:
             said = await self._speak_stream(self.ask(name, text, uid, on_tool), name)
             self.act("call", "out", "JARVIS", said, "")
             self.ear.follow_up(uid)
-            if should_post(text, said, tools):
+            if self.settings["post_answers"] and should_post(text, said, tools):
                 await self._post_to_call(uid, name, text, said, sources(results))
         except asyncio.CancelledError:
             log.info("answer to %s cut off", name)
@@ -793,6 +849,56 @@ class JarvisBot:
         except Exception:  # one bad answer must never stop him for the rest of the call
             log.exception("call answer failed")
             self.act("call", "info", "JARVIS", "that answer failed; still listening")
+        finally:
+            self._show("listening")
+
+    async def _call_picture(self, uid: int, name: str, asked: str, kind: str, what: str) -> None:
+        """A picture asked for in the call: made, found on the web, or drawn in Paint (the
+        owner only: that moves the owner's mouse), then posted in the call's chat."""
+        import discord
+
+        if kind == "paint" and (uid != self.owner_id or not self.settings["paint"]):
+            kind = "make"       # only the owner's PC can be drawn on; others get a picture
+        if kind == "web" and not self.settings["web_pictures"]:
+            kind = "make"
+        if uid != self.owner_id and not self.settings["guest_pictures"]:
+            with contextlib.suppress(Exception):
+                await self._say_all([f"Sorry {name}, pictures are only for my owner here."])
+            return
+        doing = {"make": "Making a picture of", "web": "Finding a picture of",
+                 "paint": "Drawing in Paint:"}[kind]
+        self._show("tool", name, f"{doing} {what}")
+        try:
+            with contextlib.suppress(Exception):
+                await self._say_all([f"{doing.split(' ')[0]} it, {name}."])
+            data: bytes | None
+            if kind == "web" and self.web_picture is not None:
+                data, note = await self.web_picture(what)
+                filename = "jarvis-web.jpg"
+            elif kind == "paint" and self.paint_picture is not None:
+                data, note = await self.paint_picture(what)
+                filename = "jarvis-paint.png"
+            elif self.make_picture is not None:
+                path = await self.make_picture(what)
+                data, note, filename = path.read_bytes(), "", "jarvis-picture" + path.suffix
+            else:
+                raise ValueError("pictures aren't set up")
+            ch = getattr(self.vc, "channel", None)
+            if data is None or ch is None:
+                raise ValueError(note or "nothing to send")
+            caption = f"<@{uid}> asked: “{asked[:200]}”" + (f"\n-# {note[:300]}" if note else "")
+            import io
+
+            await ch.send(caption, file=discord.File(io.BytesIO(data), filename=filename),
+                          allowed_mentions=discord.AllowedMentions(
+                              everyone=False, roles=False, users=[discord.Object(id=uid)]))
+            self.act("call", "info", "JARVIS", f"posted a picture for {name} in the call chat")
+            self.panel.log(f"🖼️ Posted a picture for {name}: {what[:60]}")
+        except Exception as e:  # noqa: BLE001 - said and logged; the call goes on
+            log.info("call picture failed", exc_info=True)
+            with contextlib.suppress(Exception):
+                await self._say_all([f"Sorry {name}, I couldn't get that picture."])
+            self.act("call", "info", "JARVIS", f"picture for {name} failed: {e}")
         finally:
             self._show("listening")
 
@@ -812,6 +918,135 @@ class JarvisBot:
             self.act("call", "info", "JARVIS", f"posted the answer for {name} in the call chat")
         except Exception:
             log.info("couldn't post the answer in the call chat", exc_info=True)
+
+    # --- the owner's server: channels, posting, pictures --------------------------------------
+    def channel_list(self) -> list[dict[str, Any]]:
+        """Every channel the bot can see: name, category, server, voice or text, and whether
+        it may post there (its real Discord permissions)."""
+        out: list[dict[str, Any]] = []
+        if self.client is None:
+            return out
+        home = self.settings.get("server")
+        for g in getattr(self.client, "guilds", []):
+            if home and g.id != home:
+                continue                       # only the owner's chosen server
+            me = getattr(g, "me", None)
+            for ch in getattr(g, "channels", []):
+                kind = str(getattr(ch, "type", ""))
+                if kind not in ("text", "voice", "news", "stage_voice"):
+                    continue
+                try:
+                    perms = ch.permissions_for(me)
+                    can = bool(perms.view_channel and perms.send_messages)
+                except Exception:
+                    can = False
+                cat = getattr(ch, "category", None)
+                mode = ss.mode_of(ch.id, ch.name, self.settings)
+                out.append({"id": ch.id, "name": ch.name, "guild": g.name, "guild_id": g.id,
+                            "category": getattr(cat, "name", "") or "",
+                            "voice": kind in ("voice", "stage_voice"), "mode": mode,
+                            "can_send": can and mode != ss.NEVER,
+                            "position": getattr(ch, "position", 0)})
+        return out
+
+    def servers(self) -> list[dict[str, Any]]:
+        """The servers the bot is in (for the setup page)."""
+        if self.client is None:
+            return []
+        return [{"id": g.id, "name": g.name, "members": getattr(g, "member_count", 0) or 0,
+                 "owner_here": self.owner_id is not None and g.get_member(self.owner_id)
+                 is not None} for g in getattr(self.client, "guilds", [])]
+
+    async def auto_setup(self) -> dict[str, Any]:
+        """Finds the owner's server (the one they're in, else the only or biggest one). It
+        picks no channel: he talks where the owner tells him. Returns the new settings (the
+        caller saves them)."""
+        if self.client is None or not getattr(self.client, "guilds", None):
+            raise RuntimeError("the bot isn't in any server yet: invite it first")
+        guilds = list(self.client.guilds)
+        home = None
+        if self.owner_id is not None:
+            for g in guilds:
+                m = g.get_member(self.owner_id)
+                if m is None:
+                    with contextlib.suppress(Exception):
+                        m = await g.fetch_member(self.owner_id)
+                if m is not None:
+                    home = g
+                    break
+        home = home or max(guilds, key=lambda g: getattr(g, "member_count", 0) or 0)
+        keep = self.settings.get("server") == home.id   # same server: keep the channel choices
+        self.settings = ss.clean({**self.settings, "server": home.id,
+                                  "channels": self.settings["channels"] if keep else {}})
+        log.info("Discord auto setup: server %s", home.name)
+        return self.settings
+
+    async def _mention(self, guild: Any, name: str) -> tuple[str, Any]:
+        """'<@id>' and the member for a name (voice members, cached members, then a server
+        search); the plain name when nobody matches."""
+        want = name.strip().lstrip("@").lower()
+        if not want or guild is None:
+            return name, None
+        pool = [m for vc in getattr(guild, "voice_channels", []) for m in vc.members]
+        pool += list(getattr(guild, "members", []))
+
+        def hit(m: Any) -> bool:
+            names = {str(getattr(m, k, "") or "").lower()
+                     for k in ("display_name", "name", "global_name", "nick")}
+            return want in names or any(n.startswith(want) for n in names if n)
+
+        m = next((m for m in pool if hit(m)), None)
+        if m is None:
+            with contextlib.suppress(Exception):   # needs the Server Members intent
+                found = await guild.query_members(query=want, limit=5)
+                m = next((x for x in found if hit(x)), found[0] if found else None)
+        return (f"<@{m.id}>", m) if m is not None else (name, None)
+
+    async def _channel(self, channel_id: int | None) -> Any:
+        if channel_id is None:
+            return getattr(self.vc, "channel", None) if self.vc is not None else None
+        assert self.client is not None
+        ch = self.client.get_channel(channel_id)
+        return ch if ch is not None else await self.client.fetch_channel(channel_id)
+
+    async def say_in_channel(self, channel_id: int, words: str, to: str = "") -> str:
+        """The owner asked him to say something in a text channel: posted by the bot (never
+        from the owner's account), @mentioning that person."""
+        import discord
+
+        words = words.strip()[:1800]
+        if not words:
+            return "Nothing to say."
+        ch = await self._channel(channel_id)
+        mention, member = (await self._mention(getattr(ch, "guild", None), to)
+                           if to and self.settings["ping_people"] else ("", None))
+        text = f"{mention} {words}".strip() if member is not None else words
+        ping = discord.AllowedMentions(everyone=False, roles=False,
+                                       users=[member] if member is not None else False)
+        await ch.send(text, allowed_mentions=ping)
+        self.act("text", "out", "JARVIS", text, f"#{getattr(ch, 'name', channel_id)}")
+        where = f"#{getattr(ch, 'name', channel_id)}"
+        if to and member is None:
+            return f"Posted it in {where}, but I couldn't find {to} to ping."
+        return f"Posted it in {where}{' and pinged ' + to if member is not None else ''}."
+
+    async def post_picture(self, channel_id: int | None, data: bytes, filename: str,
+                           caption: str) -> str:
+        """A picture into a text channel, or the call's chat when channel_id is None."""
+        import io
+
+        import discord
+
+        ch = await self._channel(channel_id)
+        if ch is None:
+            return "I'm not in a call: say which channel to send it to."
+        await ch.send(caption[:1900], file=discord.File(io.BytesIO(data), filename=filename),
+                      allowed_mentions=discord.AllowedMentions.none())
+        where = "the call chat" if channel_id is None else f"#{getattr(ch, 'name', '?')}"
+        self.act("text", "out", "JARVIS", f"[picture] {caption[:200]}", where)
+        if channel_id is None:
+            self._show("tool", "you", f"Posted a picture: {caption[:80]}")
+        return f"Sent it to {where}."
 
     async def say_to_call(self, words: str, to: str = "") -> str:
         """The owner (at the PC) asked him to say something in the call."""

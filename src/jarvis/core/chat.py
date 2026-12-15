@@ -13,7 +13,7 @@ import json
 import logging
 import re
 import unicodedata
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -458,6 +458,9 @@ class ChatService:
         self.gates: list[tuple[str, re.Pattern[str]]] = []
         # learn mode's notes: (question) -> best matching notes, added to how-to answers
         self.knowledge: Callable[[str], list[Any]] | None = None
+        # the owner's direct routes, tried in order before the model: (text) -> reply or None
+        # (e.g. "say hi to Kaiden" goes to the Discord call, never the owner's own account)
+        self.routes: list[tuple[str, Callable[[str], Awaitable[str | None]]]] = []
         # Rough budget: ~3 characters per token, keeping room for the system prompt and reply.
         self.history_chars = max(2000, (num_ctx - 1500) * 3)
         self._learning: set[asyncio.Task[list[str]]] = set()
@@ -695,6 +698,18 @@ class ChatService:
             yield ChatChunk(done=True, done_reason="stop")
             await self._add(conversation_id, "assistant", reply, model="", status="ok")
             return
+        for name, route in ([] if guest or only_tools is not None else self.routes):
+            try:
+                routed = await route(text)
+            except Exception as e:  # noqa: BLE001 - a broken route must not break chat
+                log.exception("route %s failed", name)
+                routed = f"That didn't work ({e})."
+            if routed is not None:
+                yield ChatChunk(extra={"tool": name, "state": "done", "result": routed})
+                yield ChatChunk(content=routed)
+                yield ChatChunk(done=True, done_reason="stop")
+                await self._add(conversation_id, "assistant", routed, model="", status="ok")
+                return
         if (not guest and self.tools is not None and "paint_draw" in self.tools.tools
                 and only_tools is None):
             from jarvis.screen import painter
