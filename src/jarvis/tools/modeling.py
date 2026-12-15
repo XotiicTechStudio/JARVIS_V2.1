@@ -100,17 +100,27 @@ def install(box: ToolBox, folder: Path, publish: Publish) -> None:
         m = pick(str(a.get("model") or ""))
         if m is None:
             return "No such model. Use model_list to see the saved ones."
+        settings = a.get("settings")
+        if isinstance(settings, str):
+            try:
+                settings = json.loads(settings) if settings.strip() else None
+            except ValueError:
+                return "Not sliced: settings must be a JSON object of slicer settings."
         try:
             r = await slicer.slice_stl(
-                m / "model.stl", m / "model.gcode", quality=str(a.get("quality") or "normal"),
-                filament=str(a.get("filament") or "pla"), supports=a.get("supports") == "true",
-                infill=a.get("infill"), brim=a.get("brim") == "true")
+                m / "model.stl", m / "model.gcode", printer=a.get("printer") or None,
+                print_=a.get("print") or None, filament=a.get("filament") or None,
+                supports={"true": True, "false": False}.get(str(a.get("supports"))),
+                infill=a.get("infill"),
+                brim={"true": True, "false": False}.get(str(a.get("brim"))),
+                settings=settings if isinstance(settings, dict) else None)
         except slicer.SliceFailed as e:
             return f"Not sliced: {e}."
-        return (f"Sliced '{m.name}' for the AnkerMake M5 ({a.get('quality') or 'normal'}, "
-                f"{str(a.get('filament') or 'pla').upper()}): about {r['time'] or '?'}, "
-                f"{r['grams'] or '?'} g of filament, {r['layers']} layers. G-code: "
-                f"{m / 'model.gcode'}. Ask before printing.")
+        p = r["presets"]
+        return (f"Sliced '{m.name}' with {r['engine']} using printer '{p['printer']}', print "
+                f"'{p['print']}', filament '{p['filament']}': about {r['time'] or '?'}, "
+                f"{r['grams'] or '?'} g, {r['layers']} layers. G-code: {m / 'model.gcode'}. "
+                "Ask before printing.")
 
     async def print_model(a: dict[str, Any]) -> str:
         m = pick(str(a.get("model") or ""))
@@ -161,18 +171,19 @@ def install(box: ToolBox, folder: Path, publish: Publish) -> None:
             "calibration", "maintenance", "safety"))},
         ("topic",), summary=lambda a: f"3D printing guide: {a.get('topic')}"))
     box.add(Tool(
-        "model_slice", "Slice a saved model into G-code for the AnkerMake M5 (PrusaSlicer "
-        "engine with the M5 profile). Says the print time and filament.", Risk.SAFE,
-        slice_model,
+        "model_slice", "Slice a saved model into G-code for the AnkerMake M5 with the user's "
+        "own eufyMake Studio presets (their selected ones unless they name others, e.g. "
+        "print 'reliable', filament 'petg'). settings: any other slicer setting by its "
+        "PrusaSlicer key, e.g. {\"perimeters\": \"3\"}.", Risk.SAFE, slice_model,
         {"model": Param("string", "Saved model name or part of it ('' = newest)", max_len=80),
-         "quality": Param("string", "fine 0.10, normal 0.20 or draft 0.30 mm layers",
-                          enum=tuple(slicer.QUALITY)),
-         "filament": Param("string", "Material", enum=tuple(slicer.FILAMENT)),
-         "supports": Param("string", "true if it has overhangs steeper than 45 degrees",
+         "printer": Param("string", "Printer preset name or words in it", max_len=80),
+         "print": Param("string", "Print preset name or words in it", max_len=80),
+         "filament": Param("string", "Filament preset name or words in it", max_len=80),
+         "supports": Param("string", "true/false (default: the preset)",
                            enum=("true", "false")),
-         "infill": Param("integer", "Infill percent (default from the profile)", minimum=0,
-                         maximum=100),
-         "brim": Param("string", "true for small or tall thin parts", enum=("true", "false"))},
+         "infill": Param("integer", "Infill percent", minimum=0, maximum=100),
+         "brim": Param("string", "true/false", enum=("true", "false")),
+         "settings": Param("object", "Other settings {key: value}", max_len=2000)},
         (), summary=lambda a: f"Slice {a.get('model') or 'newest model'}"))
     box.add(Tool(
         "model_print", "Send a sliced model to the AnkerMake M5 and start printing. Only when "

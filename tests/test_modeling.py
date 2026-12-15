@@ -86,23 +86,23 @@ def test_printer_output_parsing_and_refusals(tmp_path):
         asyncio.run(P.send(bad))
 
 
-@pytest.mark.skipif(__import__("jarvis.making.slicer", fromlist=["x"]).find_slicer() is None,
-                    reason="PrusaSlicer not installed")
-def test_m5_settings_come_from_the_anker_profile():
+def test_anker_ini_reader_and_presets(tmp_path):
     from jarvis.making import slicer as S
 
-    c = S.m5_config(S.find_slicer(), quality="fine", filament="PETG", supports=True, infill=30)
-    assert c["bed_shape"] == "0x0,235x0,235x235,0x235" and c["max_print_height"] == "250"
-    assert c["nozzle_diameter"] == "0.4" and c["gcode_flavor"] == "marlin2"
-    assert c["layer_height"].startswith("0.1") and int(c["temperature"]) >= 230
-    assert c["support_material"] == "1" and c["fill_density"] == "30%"
-    assert "inherits" not in c
-    with pytest.raises(S.SliceFailed, match="filament"):
-        S.m5_config(S.find_slicer(), filament="wood")
+    secs: dict = {}
+    S.parse_ini("[vendor]\n    [print:*base*]\n        layer_height = 0.2\n"
+                "    [print:Normal]\n        inherits = *base*\n        perimeters = 2\n", secs)
+    S.parse_ini("inherits = Normal\nperimeters = 3\n", secs, "print:Mine")
+    p = S.Profiles(S.Engine("x", tmp_path, []), secs, {"print": ["Mine"]})
+    assert p.resolve("print", "Mine") == {"inherits": "Normal", "layer_height": "0.2",
+                                          "perimeters": "3"}
+    assert p.names("print") == ["Mine", "Normal"] and p.match("print", "mine") == "Mine"
+    with pytest.raises(S.SliceFailed, match="matching"):
+        p.match("print", "petg")
 
 
 @pytest.mark.skipif(blender.find_blender() is None or
-                    __import__("jarvis.making.slicer", fromlist=["x"]).find_slicer() is None,
+                    __import__("jarvis.making.slicer", fromlist=["x"]).find_engine() is None,
                     reason="Blender or PrusaSlicer not installed")
 async def test_make_slice_and_print_flow(tmp_path):
     from jarvis.core.permissions import Risk
@@ -124,8 +124,8 @@ async def test_make_slice_and_print_flow(tmp_path):
     parts = json.dumps(STAND["parts"])                        # as JSON text, like some models
     out = await box.tools["model_make"].run({"name": "Test stand", "parts": parts})
     assert "watertight (printable)" in out and "WARNING" not in out, out
-    out = await box.tools["model_slice"].run({"model": "test-stand", "filament": "petg"})
-    assert "Sliced" in out and "PETG" in out and " g of filament" in out, out
+    out = await box.tools["model_slice"].run({"model": "test-stand"})
+    assert "Sliced" in out and " g, " in out, out
     gcode = next(tmp_path.iterdir()) / "model.gcode"
     assert "M109 S" in gcode.read_text()
     if P.installed():   # real ankerctl, no printer set up here: an honest answer, no crash
