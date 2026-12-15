@@ -835,3 +835,8 @@
 - v0.3.13 built: D:\JARVIS Build\release\JARVIS-Setup-0.3.13.exe (191 MB, sha256 16f159e9197a37bcb22de380a7f93bb87d812a577011d84191d80aad2851fc3b). Full suite 492 passed. Not published.
 - 2026-12-15 (while the user printed): full 235 x 235 bed counts (brim only as wide as the room left); real measurements from the web before 3D models of real things (Pi 4 85.6 x 56.5, iPhone 15 147.6 x 71.6 x 7.8, live); from the user's real history (204/299 replies by the bad-boy qwen3-abliterated model; 12x "[Ollama is not running]"; fake "I've taken control of Paint" claims): honesty check widened, "paint it" reuses the subject, JARVIS starts installed Ollama when down (never stops it).
 - v0.3.14 built: D:\JARVIS Build\release\JARVIS-Setup-0.3.14.exe (sha256 767ab861138872d9e4ca5b1233a3ba95b7b46a5f6928dcf7728d5e92bbb031e1). Full suite 497 passed. Not published.
+
+## 2026-12-15: XPRINT plan (waiting for the user's OK)
+- Inspected the existing printing code; plan in docs/xprint/PLAN.md (recommends src/xprint inside this repo, PySide6 + QML + Qt Quick 3D, reusing jarvis.making). No code yet.
+- ChatGPT prompt for a full UI redesign: docs/UI_UPGRADE_PROMPT.md.
+- Next: user approves the plan (and where XPRINT lives), then Phase 1 (shell + boot with real init checks).
