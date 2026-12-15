@@ -852,3 +852,12 @@
 - Not checked live: closing the window by its X button (the shutdown frames were checked by snapshot).
 - Next: Phase 2, Studio 1 (3D build plate, import STL/OBJ/3MF, transforms, undo/redo, fits-bed warnings).
 - v0.3.15 built: D:\JARVIS Build\release\JARVIS-Setup-0.3.15.exe (sha256 8a244b9050299adf82f3b6d2e81c82e8631d4e06e7e9864be8c2ba02bb15ddd5), 500 tests pass (XPRINT's own tests excluded). Not published.
+
+## 2026-12-15: XPRINT Phase 2 (Studio 1: the build plate) done
+- Name stays XPRINT (user); the Xotiic3D kit is a visual reference only.
+- core/meshio.py: STL (JARVIS's reader), OBJ (polygons, negative indices) and 3MF (build items, transforms, components; XML entities refused); size/triangle/NaN limits.
+- core/plate.py: add (finds a free spot), move, rotate (world axes), scale per axis, mirror, duplicate, delete, arrange (rows, centred), undo/redo (100 steps; a whole drag is one step), warnings: hangs off / bigger than the bed / too tall / overlaps.
+- Studio page (Qt Quick 3D): bed with 10 mm grid, build-volume box, front marker; drag a model to move it, drag empty space to orbit, right-drag to pan, wheel to zoom; inspector (position, rotate, scale, mirror, warnings); Import button, file drop, Ctrl+Z/Y, Del, Ctrl+D, R; `python -m xprint --open FILE...`.
+- Checked: a scripted real mouse drag moves the model and undo restores it; snapshot shows the plate with an STL, OBJ and 3MF.
+- Fixed on the way: the 3D view needs `camera: cam` set, or screen<->bed mapping returns zeros.
+- Next: Phase 3, Studio 2 (print settings from the user's presets, real slicing of the plate, layer/toolpath preview, G-code export).

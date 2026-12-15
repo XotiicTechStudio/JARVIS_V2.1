@@ -39,3 +39,7 @@ moved to assets/models/xtech-rigged.glb. Scheduled "job" reminders went with the
 XPRINT is its own PySide6 + QML app in `src/xprint` (own window/exe later), importing `jarvis.making`
 for slicing, checks and the printer link, so nothing is duplicated. Chosen over growing the WPF app
 (no 3D plate toolkit there) and a separate repo (would copy jarvis.making). User OK'd 2026-12-15.
+
+## 2026-12-15: name stays XPRINT
+The user's Xotiic3D kit is a visual reference only (X emblem icon, blade-X direction). The app keeps
+the name XPRINT; the kit's website/store/payments/XSlice parts are not being built.

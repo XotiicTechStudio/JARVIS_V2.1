@@ -21,7 +21,16 @@ Item {
         "power": "M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0",
         "ok": "M5 12l4 4 10-10",
         "warn": "M12 3l10 18H2zM12 10v5M12 18v1",
-        "fail": "M6 6l12 12M18 6L6 18"
+        "fail": "M6 6l12 12M18 6L6 18",
+        "import": "M12 3v12M7 10l5 5 5-5M4 17v4h16v-4",
+        "undo": "M9 5L4 10l5 5M4 10h10a6 6 0 0 1 0 12h-3",
+        "redo": "M15 5l5 5-5 5M20 10H10a6 6 0 0 0 0 12h3",
+        "arrange": "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+        "copy": "M8 8h12v12H8zM4 16V4h12",
+        "trash": "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7",
+        "rotate": "M20 12a8 8 0 1 1-3-6.2M20 4v5h-5",
+        "mirror": "M12 2v20M9 6L3 18h6zM15 6l6 12h-6z",
+        "focus": "M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"
     })
 
     Shape {

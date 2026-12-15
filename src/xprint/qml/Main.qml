@@ -100,9 +100,7 @@ Window {
             Dashboard { anchors.fill: parent; visible: win.page === "dash"
                         checks: bridge.checks; checksDone: bridge.checksDone }
             SettingsPage { anchors.fill: parent; visible: win.page === "settings"; bridge: bridge }
-            Planned { anchors.fill: parent; visible: win.page === "studio"; title: "XPRINT Studio"
-                      phase: "phase 2 and 3"
-                      what: "3D build plate (235 x 235 x 250 mm), import STL / OBJ / 3MF, move, rotate, scale, mirror, duplicate, arrange, undo and redo, then real slicing with your eufyMake presets, a layer and toolpath preview, and G-code export." }
+            Studio { anchors.fill: parent; visible: win.page === "studio"; studio: studioApi }
             Planned { anchors.fill: parent; visible: win.page === "library"; title: "Model library"
                       phase: "phase 4"; what: "Your models with thumbnails, search, categories and favourites." }
             Planned { anchors.fill: parent; visible: win.page === "printer"; title: "Printer"

@@ -17,6 +17,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 
 from xprint import __version__
+from xprint.app.studio import Studio
 from xprint.core import checks, settings, sounds
 
 QML = Path(__file__).resolve().parent.parent / "qml"
@@ -143,6 +144,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
     g.add_argument("--skip-boot", action="store_true", help="no boot animation")
     ap.add_argument("--silent", action="store_true", help="no sounds")
     ap.add_argument("--reduced-motion", action="store_true", help="fades only, no movement")
+    ap.add_argument("--open", nargs="+", type=Path, default=[], metavar="MODEL",
+                    help="STL / OBJ / 3MF files to put on the plate")
     ap.add_argument("--snapshot", type=Path, help="save a picture of each screen, then exit")
     return ap.parse_args(argv)
 
@@ -171,18 +174,23 @@ def main(argv: list[str] | None = None) -> int:
         folder = None
     bridge = Bridge(prefs, over, bool(args.snapshot), folder)
     engine = QQmlApplicationEngine()
+    studio = Studio()
     engine.rootContext().setContextProperty("bridge", bridge)
+    engine.rootContext().setContextProperty("studioApi", studio)
     engine.load(QUrl.fromLocalFile(str(QML / "Main.qml")))
     if not engine.rootObjects():
         print("XPRINT's screen failed to load (see the QML errors above).", file=sys.stderr)
         return 1
     win = engine.rootObjects()[0]
+    if args.open:
+        studio.importPaths([str(p) for p in args.open])
     if args.snapshot:
-        return _snapshot(app, bridge, win, args.snapshot)
+        return _snapshot(app, bridge, win, args.snapshot, studio)
     return app.exec()
 
 
-def _snapshot(app: QGuiApplication, bridge: Bridge, win: QObject, out: Path) -> int:
+def _snapshot(app: QGuiApplication, bridge: Bridge, win: QObject, out: Path,
+              studio: Studio) -> int:
     """Boot stages at fixed times, then the dashboard, settings and the shutdown."""
     out.mkdir(parents=True, exist_ok=True)
     assert isinstance(win, QQuickWindow)
@@ -235,6 +243,13 @@ def _snapshot(app: QGuiApplication, bridge: Bridge, win: QObject, out: Path) -> 
             later(300, "7-settings")
             return
         if i == len(plan) + 3:
+            win.setProperty("page", "studio")
+            if studio.plate.items:
+                studio.select(studio.plate.items[0].id)
+            state["i"] += 1
+            later(900, "7b-studio")
+            return
+        if i == len(plan) + 4:
             win.setProperty("closing", True)
             sd = win.findChild(QObject, "shutdown")
             if sd is not None:
