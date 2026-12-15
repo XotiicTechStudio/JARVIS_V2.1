@@ -44,12 +44,17 @@ def test_what_each_shape_needs():
 
 def test_too_big_is_refused_with_how_much_and_what_would_fit():
     wide = pc.check(pc.box(0, 0, 0, 300, 40, 10))
-    assert not wide.fits and "by 69 mm" in wide.why_not and "Scaled to 77 %" in wide.why_not
+    assert not wide.fits and "by 65 mm" in wide.why_not and "Scaled to 78 %" in wide.why_not
     tall = pc.check(pc.box(0, 0, 0, 20, 30, 220), bed=(235, 235, 200))
     assert not tall.fits and "taller" in tall.why_not and "on its side" in tall.why_not
     huge = pc.check(pc.box(0, 0, 0, 20, 30, 260))           # too tall even lying down
     assert "Scaled to" in huge.why_not
-    assert pc.check(pc.box(0, 0, 0, 231, 10, 5)).fits      # just inside the edge margin
+    assert pc.check(pc.box(0, 0, 0, 235, 235, 5)).fits     # the whole 235 x 235 bed
+    assert not pc.check(pc.box(0, 0, 0, 236, 10, 5)).fits
+    rail = pc.check(pc.box(0, 0, 0, 229, 4, 30))            # needs a brim, little room
+    assert rail.brim and rail.brim_mm == 3 and rail.settings()["brim_width"] == "3"
+    edge = pc.check(pc.box(0, 0, 0, 234, 4, 30))            # no room for one
+    assert not edge.brim and "no room" in " ".join(edge.notes)
     assert pc.bed_of({"bed_shape": "0x0,220x0,220x220,0x220", "max_print_height": "250"}) == (
         220, 220, 250)
 

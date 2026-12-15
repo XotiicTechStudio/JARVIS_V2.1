@@ -26,7 +26,8 @@ MIN_OVERHANG_SHARE = 0.01    # ... or under 1 % of the surface
 SMALL_BASE_MM2 = 400.0       # under ~20 x 20 mm on the bed: brim
 TALL_RATIO = 2.5             # height over base width: brim
 NARROW_MM = 10.0             # a base thinner than this: brim
-EDGE_MM = 2.0                # keep this far from the bed edge (brim, skirt)
+EDGE_MM = 0.0                # the whole bed can be used (M5: 235 x 235 mm)
+BRIM_MM = 5.0                # brim width when one is needed (narrower near the bed edge)
 MAX_TRIANGLES = 3_000_000
 
 # supports and brim that come off by hand (the user's own settings still win)
@@ -49,6 +50,7 @@ class Check:
     supports: bool = False
     overhang_mm2: float = 0.0
     brim: bool = False
+    brim_mm: float = 0.0
     base_mm2: float = 0.0
     notes: list[str] = field(default_factory=list)
 
@@ -57,7 +59,7 @@ class Check:
         out = dict(EASY_REMOVAL)
         out["support_material"] = "1" if self.supports else "0"
         out["support_material_auto"] = "1"
-        out["brim_width"] = "5" if self.brim else "0"
+        out["brim_width"] = f"{self.brim_mm:g}" if self.brim else "0"
         return out
 
 
@@ -168,10 +170,19 @@ def check(tris: np.ndarray, bed: tuple[float, float, float] = (235.0, 235.0, 250
         brim = True
     if supports:
         notes.append(f"overhangs of about {over:.0f} mm² need supports")
-    if brim:
-        notes.append(f"small or tall base ({base:.0f} mm² on the bed): a brim holds it")
+    brim_mm = 0.0
+    if brim:   # the brim goes around the part: only as wide as the bed leaves room for
+        spare = min(bw - max(sx, sy), bd - min(sx, sy)) if max(sx, sy) <= bw else \
+            min(bw - sy, bd - sx)
+        brim_mm = max(0.0, min(BRIM_MM, spare / 2))
+        if brim_mm < 2:
+            brim = False
+            notes.append("no room on the bed for a brim around it")
+        else:
+            notes.append(f"small or tall base ({base:.0f} mm² on the bed): a "
+                         f"{brim_mm:g} mm brim holds it")
     return Check((round(sx, 1), round(sy, 1), round(sz, 1)), not why, why, supports,
-                 round(over, 1), bool(brim), round(base, 1), notes)
+                 round(over, 1), bool(brim), round(brim_mm, 1), round(base, 1), notes)
 
 
 def _uncovered(v0: np.ndarray, v1: np.ndarray, v2: np.ndarray, nz: np.ndarray,
