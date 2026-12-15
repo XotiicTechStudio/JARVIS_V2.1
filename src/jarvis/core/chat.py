@@ -330,6 +330,33 @@ def _when(e: dict[str, Any]) -> datetime | None:
         return None
 
 
+# "open notepad and type hello": a job on the PC. It goes straight to the PC-use loop (pc_do)
+# instead of trusting a small model to call it (they often just claim they did it).
+_PC_JOB = re.compile(
+    r"^\s*(?:hey\s+)?(?:jarvis[,\s]+)?(?:please\s+|can you\s+|could you\s+)?"
+    r"(?:open|launch|start)\s+\S.{0,60}?\s(?:and\s+|then\s+|,\s*)?(?:then\s+)?"
+    r"(?:type|write|click|search|press|go to|find|paste)\b", re.I)
+# a reply that says something was done on the PC
+_CLAIM = re.compile(
+    r"\b(i(?:'ve| have)?\s+(?:just\s+|now\s+)?(?:opened|typed|clicked|launched|"
+    r"closed|saved|pressed|cleared|deleted|moved)|"
+    r"\w+ is (?:now )?(?:open|opened|running|closed|saved)\b)", re.I)
+NOTHING_RAN = ("\n\n(Correction: no tool ran for that, so nothing was actually done on the PC. "
+               "Check that Full PC control is on in Settings > PC control and ask again.)")
+
+
+def pc_job(text: str) -> bool:
+    return bool(_PC_JOB.search(text))
+
+
+_ASKS_PC = re.compile(r"\b(open|type|click|close|save|delete|clear|launch|press|move)\b", re.I)
+
+
+def claims_action(reply: str, asked: str = "open it") -> bool:
+    """He says he did a PC action the user asked for (checked when no tool ran)."""
+    return bool(_ASKS_PC.search(asked)) and bool(_CLAIM.search(reply))
+
+
 _PERSONAL = re.compile(r"\b(i|i'm|im|i've|ive|i'd|my|mine|me|we|our|us)\b", re.I)
 _SKIP = re.compile(r"^\s*(?:skip|next|pass|next question|i'?d rather not( say)?)\W*$", re.I)
 _STOP_ASKING = re.compile(r"^\s*(?:stop|no more)( asking| questions)?\W*$|"
@@ -648,6 +675,18 @@ class ChatService:
                         f'"{fact}". Confirm it in one short line.')
             except ValueError as e:
                 note = f"Saving that to memory failed ({e}). Tell the user briefly."
+        if (not guest and self.tools is not None and "pc_do" in self.tools.tools
+                and only_tools is None and pc_job(text)):
+            yield ChatChunk(extra={"tool": "pc_do", "state": "running", "args": {"goal": text}})
+            result = await self.tools.call("pc_do", {"goal": text})
+            yield ChatChunk(extra={"tool": "pc_do", "state": "done", "result": result})
+            lines = result.splitlines()
+            reply = (lines[1] if len(lines) > 1 and result.startswith("PC task:") else result)
+            reply = reply.strip() or "That didn't work."
+            yield ChatChunk(content=reply)
+            yield ChatChunk(done=True, done_reason="stop")
+            await self._add(conversation_id, "assistant", reply, model="", status="ok")
+            return
         model = await self.brain()
         messages = await self.build_messages(conversation_id, model, query=text, note=note,
                                              recall=remember and not guest)
@@ -675,6 +714,7 @@ class ChatService:
             think = None  # it can't think first and refuses the switch: leave it out
         empty = 0  # rounds that came back with nothing at all
         done: set[str] = set()  # tool calls already made for this message
+        ran = False             # did any tool actually run for this message?
         repeats = 0
         try:
             for rnd in range(MAX_TOOL_ROUNDS + 1):
@@ -717,6 +757,10 @@ class ChatService:
                         schemas = None
                     continue
                 if not calls or self.tools is None:
+                    if (not ran and not guest and self.tools is not None
+                            and claims_action("".join(said), text)):
+                        parts.append(NOTHING_RAN)
+                        yield ChatChunk(content=NOTHING_RAN)
                     break
                 status = "stopped"
                 turn: dict[str, Any] = {"role": "assistant", "content": "".join(said),
@@ -745,6 +789,7 @@ class ChatService:
                     else:
                         result = await self.tools.call(c.name, c.arguments)
                     done.add(key)
+                    ran = True
                     yield ChatChunk(extra={"tool": c.name, "state": "done", "result": result})
                     messages.append({"role": "tool", "content": result, "tool_name": c.name})
                 if think:

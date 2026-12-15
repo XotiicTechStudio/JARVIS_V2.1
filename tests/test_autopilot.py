@@ -145,3 +145,17 @@ async def test_doesnt_reopen_the_app_in_front_and_types_next():
     out = await p.run("open Notepad and type hello")
     assert opened == [] and "already open" in prompts[1]      # Notepad is in front already
     assert p.desk.did[-1] == ("type", "hello") and "Done" in out
+
+
+def test_pc_jobs_and_false_claims_are_recognised():
+    from jarvis.core.chat import claims_action, pc_job
+
+    for t in ("open notepad type hello", "Open notepad and type alone",
+              "jarvis, open chrome then search cats", "please open spotify and click play"):
+        assert pc_job(t), t
+    for t in ("how do I open a jar", "open question: what is AI?", "type of dog?"):
+        assert not pc_job(t), t
+    assert claims_action('Notepad is open. I have typed "hello" into it.')
+    assert claims_action("I've cleared the content of the note.")
+    assert not claims_action("Notepad is a text editor. Want me to open it?")
+    assert not claims_action("I've saved you a seat.", "tell me a story")
