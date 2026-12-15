@@ -176,3 +176,37 @@ async def test_unload_frees_only_jarvis_own_models(router_parts):
                          prefs, audit, "qwen3:8b")
     await router.unload({"qwen3:8b", "gemma4:e4b"})
     assert freed == [("qwen3:8b", "0")]          # another app's model stays loaded
+
+
+async def test_ollama_down_is_started_once_and_waited_for(monkeypatch):
+    from jarvis.models import router as R
+
+    starts: list[int] = []
+    r = R.ModelRouter.__new__(R.ModelRouter)
+    r.status = R.ModelStatus(False, "m", False, error="down")
+    r._started_at, r.start_wait_s = -1e9, 3.0
+
+    def start() -> bool:
+        starts.append(1)
+        return True
+
+    async def refresh():
+        r.status = R.ModelStatus(len(starts) > 0, "m", True)
+        return r.status
+
+    r.starter, r.refresh = start, refresh  # type: ignore[method-assign]
+    assert await r.wake() and len(starts) == 1
+    r.status = R.ModelStatus(False, "m", False)
+    assert not await r.wake() and len(starts) == 1     # not again within a minute
+    r.starter = None
+    r._started_at = -1e9
+    assert not await r.wake()
+
+
+def test_ollama_is_only_started_on_this_pc(monkeypatch):
+    from jarvis.services import ollama_starter
+
+    assert ollama_starter("http://localhost:11434") is None          # tests: switched off
+    monkeypatch.delenv("JARVIS_NO_OLLAMA_START")
+    assert ollama_starter("http://127.0.0.1:11434") is not None
+    assert ollama_starter("http://192.168.1.20:11434") is None       # someone else's Ollama

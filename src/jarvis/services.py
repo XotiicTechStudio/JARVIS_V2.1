@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -79,6 +80,25 @@ class Services:
 Progress = Callable[[str, str, bool], None]
 
 
+def ollama_starter(url: str) -> Callable[[], bool] | None:
+    """Starts the user's own installed Ollama when it's down (this PC only; never stops it)."""
+    from urllib.parse import urlparse
+
+    if os.environ.get("JARVIS_NO_OLLAMA_START") or urlparse(url).hostname not in (
+            "localhost", "127.0.0.1", "::1"):
+        return None
+
+    def start() -> bool:
+        from jarvis.models import advisor, launcher
+
+        exe = advisor.find_ollama()
+        if exe is None:
+            return False
+        launcher.start_ollama(exe)
+        return True
+    return start
+
+
 async def start_services(settings: Settings, progress: Progress | None = None) -> Services:
     """Start everything. `progress(step, text, ok)` is told as each real step finishes (the
     boot screen shows it); it never changes what start-up does."""
@@ -149,7 +169,10 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     from jarvis.models.cloud import Cloud
 
     models.cloud = Cloud(settings.base_dir / ".env")
+    models.starter = ollama_starter(settings.ollama_url)
     await models.load()  # never fails start-up: an offline Ollama is shown as a status
+    if not models.status.online and models.starter is not None:
+        models.wake_task = asyncio.get_running_loop().create_task(models.wake())
     models.start()
     st = models.status
     step("ai", f"AI model {st.model} connected" if st.ready
@@ -405,6 +428,8 @@ async def stop_services(services: Services) -> None:
             services.timers.cancel_all()
         if services.ringer is not None:
             services.ringer.cancel()
+        if services.models.wake_task is not None:
+            services.models.wake_task.cancel()   # stops waiting; Ollama itself keeps running
         if services.learner is not None:
             with contextlib.suppress(Exception):
                 await services.learner.stop("JARVIS closed")

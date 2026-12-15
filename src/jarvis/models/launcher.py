@@ -1,4 +1,5 @@
-"""Start a locally installed Ollama (the user clicks the button; nothing starts by itself)."""
+"""Start a locally installed Ollama: the Setup button, or by itself when JARVIS needs it and
+it's down (start-up, or the user talking to him). JARVIS never stops it."""
 
 from __future__ import annotations
 
