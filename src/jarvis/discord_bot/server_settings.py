@@ -12,7 +12,8 @@ MODES = (TALK, ASKED, NEVER)
 # channels he keeps out of unless the owner says otherwise (rules, announcements, logs...)
 QUIET = re.compile(r"rule|announce|welcome|verif|log|audit|mod-?only|staff|news|readme|info",
                    re.I)
-MAX_CHANNELS = 500
+MAX_CHANNELS = 2000
+MAX_SERVERS = 50
 
 FLAGS = {
     "live_panel": (True, "Live panel in the call chat"),
@@ -23,7 +24,8 @@ FLAGS = {
     "ping_people": (True, "@mention the person a message is for"),
     "text_replies": (True, "Answer @mentions in text channels"),
 }
-DEFAULTS: dict[str, Any] = {"server": None, "channels": {},
+# servers: the owner's servers he works in (empty = every server the bot is in)
+DEFAULTS: dict[str, Any] = {"servers": [], "channels": {},
                             **{k: v for k, (v, _) in FLAGS.items()}}
 
 
@@ -37,10 +39,16 @@ def _id(v: Any) -> int | None:
 
 def clean(raw: Any) -> dict[str, Any]:
     """Saved or sent settings -> a valid settings dict (unknown keys and bad values dropped)."""
-    out = {**DEFAULTS, "channels": {}}
+    out = {**DEFAULTS, "channels": {}, "servers": []}
     if not isinstance(raw, dict):
         return out
-    out["server"] = _id(raw.get("server"))
+    ids = raw.get("servers")
+    if not isinstance(ids, list):
+        ids = [raw.get("server")] if raw.get("server") is not None else []   # older setup
+    for v in ids[:MAX_SERVERS]:
+        n = _id(v)
+        if n is not None and n not in out["servers"]:
+            out["servers"].append(n)
     chans = raw.get("channels")
     if isinstance(chans, dict):
         for k, v in list(chans.items())[:MAX_CHANNELS]:

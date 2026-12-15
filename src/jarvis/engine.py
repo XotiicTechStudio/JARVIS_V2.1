@@ -1701,7 +1701,7 @@ class Engine:
         assert self.bot is not None
         saved = await self.s.prefs.get(SERVER_PREF, None)
         self.bot.settings = ss.clean(saved)
-        if not self.bot.settings["server"]:
+        if not self.bot.settings["servers"]:
             await self.s.prefs.set(SERVER_PREF, await self.bot.auto_setup())
         self.event("discord.server", await self.discord_server({}))
 
@@ -1714,7 +1714,9 @@ class Engine:
             return {"running": False, "settings": ss.clean(await self.s.prefs.get(SERVER_PREF,
                                                                                  None)),
                     "servers": [], "channels": [], "calls": [], "flags": _flags()}
-        return {"running": True, "settings": self.bot.settings, "servers": self.bot.servers(),
+        return {"running": True, "settings": self.bot.settings,
+                "servers": self.bot.servers(),   # every server the bot was added to
+                "invite": self.bot.invite_url(),
                 "channels": self.bot.channel_list(), "calls": self.bot.active_calls(),
                 "flags": _flags()}
 
@@ -1726,6 +1728,9 @@ class Engine:
             new = ss.patch(cur, p.get("settings"))
         except ValueError as e:
             raise BadRequest(str(e)) from e
+        if self.bot is not None and self.bot.client is not None:
+            # only servers the bot is really in (someone there added it)
+            new["servers"] = [g for g in new["servers"] if self.bot.client.get_guild(g)]
         await self.s.prefs.set(SERVER_PREF, new)
         if self.bot is not None:
             self.bot.settings = new
@@ -1806,7 +1811,7 @@ class Engine:
         if job.compose:
             words = await self._compose_line(job.words, job.to)
         if job.where:
-            ch = routing.best_channel(job.where, bot.channel_list())
+            ch = routing.best_channel(job.where, bot.channel_list(), bot.call_guild())
             if ch is None:
                 return (f"I can't find a channel called {job.where} that I'm allowed to post in."
                         " Check the Discord page (Where he talks).")
@@ -1822,7 +1827,8 @@ class Engine:
         assert self.bot is not None
         channel_id = None
         if share.where:
-            ch = routing.best_channel(share.where, self.bot.channel_list())
+            ch = routing.best_channel(share.where, self.bot.channel_list(),
+                                    self.bot.call_guild())
             if ch is None:
                 return f"I can't find a channel called {share.where} that I'm allowed to post in."
             channel_id = ch["id"]
@@ -2540,11 +2546,12 @@ def main() -> int:
     return 0
 
 
-if __name__ == "__main__":
-    sys.exit(main())
-
-
 def _flags() -> list[dict[str, Any]]:
     from jarvis.discord_bot.server_settings import FLAGS
 
     return [{"key": k, "label": label} for k, (_, label) in FLAGS.items()]
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+

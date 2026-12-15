@@ -21,7 +21,8 @@ _LEAD = (r"^\s*(?:hey\s+|ok(?:ay)?\s+)?(?:jarvis[,\s]+)?(?:please\s+|can you\s+|
 DM = re.compile(r"\b(?:dm|d\.m\.?|direct message|private message|pm|"
                 r"message\s+@?\w+\s+on\s+discord|in (?:the |their |his |her )?dms?)\b", re.I)
 _WHERE = r"(?:\s+(?:in|on|into|to)\s+(?P<where>(?:the\s+)?(?:category\s+)?[\w' #-]{2,60}?" \
-         r"\s*(?:channel|channle|chanel|chat|caht|text|vc|call)s?(?:\s+(?:chat|caht))?))?"
+         r"\s*(?:channel|channle|chanel|chat|caht|text|vc|call)s?(?:\s+(?:chat|caht))?" \
+         r"(?:\s+(?:in|on|from)\s+(?:the\s+)?[\w' -]{2,40}?(?:\s+server)?)?))?"
 SAY_TO = re.compile(_LEAD + r"(?:say|tell|yell)\s+(?P<words>.+?)\s+to\s+@?(?P<who>[\w.]{2,32})"
                     + _WHERE + r"\s*[.!]?\s*$", re.I | re.S)
 TELL = re.compile(_LEAD + r"(?:tell|ask|remind|greet|roast|thank|compliment)\s+@?"
@@ -55,7 +56,7 @@ def wants_dm(text: str) -> bool:
 
 def clean_where(where: str) -> str:
     """'the category dummys channle caht' -> 'dummys'."""
-    w = re.sub(r"\b(?:the|category|channel|channle|chanel|chat|caht|text|in|on)\b", " ",
+    w = re.sub(r"\b(?:the|category|channel|channle|chanel|chat|caht|text|server)\b", " ",
                where or "", flags=re.I)
     return re.sub(r"[\s#]+", " ", w).strip(" -").lower()
 
@@ -93,13 +94,24 @@ def _where(m: re.Match[str]) -> str:
     return clean_where(raw) or ""
 
 
-def best_channel(where: str, channels: list[dict[str, Any]]) -> dict[str, Any] | None:
+def best_channel(where: str, channels: list[dict[str, Any]],
+                 prefer_guild: Any = None) -> dict[str, Any] | None:
     """The text channel the owner meant: by name, by category, or close to either. Only
-    channels the bot may post in."""
+    channels the bot may post in. With several servers: a server named in the request ("in
+    general in Friends"), else the server of the call he's in, else the first match."""
     want = clean_where(where)
     if not want:
         return None
     ok = [c for c in channels if c.get("can_send") and not c.get("voice")]
+    want = re.sub(r"^(?:in|on)\s+", "", want)
+    m = re.match(r"(?P<ch>.+?)\s+(?:in|on|from)\s+(?P<g>.+)$", want)
+    if m:
+        named = [c for c in ok if str(c.get("guild", "")).lower().startswith(m.group("g"))
+                 or m.group("g") in str(c.get("guild", "")).lower()]
+        if named:
+            ok, want = named, m.group("ch")
+    if prefer_guild is not None:   # the server he's in a call in comes first
+        ok = sorted(ok, key=lambda c: c.get("guild_id") != prefer_guild)
 
     def norm(s: str) -> str:
         return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()

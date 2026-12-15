@@ -54,6 +54,12 @@ def test_the_channel_he_was_told_by_name_category_or_close_spelling():
     assert routing.best_channel("secret", CHANS) is None            # not allowed there
     assert routing.best_channel("lounge", CHANS) is None            # voice, not a chat
     assert routing.best_channel("nowhere at all", CHANS) is None
+    two = CHANS + [{"id": 8, "name": "general", "category": "", "guild": "Gamers",
+                    "guild_id": 2, "voice": False, "can_send": True}]
+    assert routing.best_channel("general in gamers", two)["id"] == 8   # a server named
+    assert routing.best_channel("general", two, prefer_guild=2)["id"] == 8   # the call's
+    j = routing.parse_say("say gg to Kaiden in the general chat in Gamers server")
+    assert j is not None and routing.best_channel(j.where, two)["id"] == 8
     text = routing.channels_text(CHANS)
     assert "Dummys: #dummies-chat" in text and "#secret (can't post)" in text
 
@@ -73,21 +79,24 @@ def test_pictures_for_discord_and_in_the_call():
 
 
 def test_server_settings_are_the_owners_own_and_checked():
-    s = ss.clean({"server": "123", "channels": {"9": "never", "x": "talk", "8": "bad"},
+    assert ss.clean({"server": "5"})["servers"] == [5]         # an older single-server setup
+    s = ss.clean({"servers": ["123", "x", 123], "channels": {"9": "never", "x": "talk", "8": "bad"},
                   "live_panel": False, "paint": "yes", "evil": 1})
-    assert s["server"] == 123 and s["channels"] == {"9": "never"}
+    assert s["servers"] == [123] and s["channels"] == {"9": "never"}
     assert s["live_panel"] is False and s["paint"] is True and "evil" not in s
     s = ss.patch(s, {"channels": {"7": "talk"}, "web_pictures": False})
     assert s["channels"] == {"9": "never", "7": "talk"} and s["web_pictures"] is False
     assert ss.mode_of(9, "general", s) == ss.NEVER
     assert ss.mode_of(5, "general", s) == ss.ASKED   # no main chat: only where he's told
-    assert ss.clean(None)["server"] is None
+    assert ss.clean(None)["servers"] == []
 
 
 # --- the bot side, with fake Discord objects ------------------------------------------------
 class Member:
-    def __init__(self, uid: int, name: str) -> None:
+    def __init__(self, uid: int, name: str, manage: bool = False) -> None:
         self.id, self.display_name, self.name, self.bot = uid, name, name.lower(), False
+        self.guild_permissions = type("P", (), {"manage_guild": manage,
+                                                "administrator": False})()
 
 
 class Chan:
@@ -104,7 +113,7 @@ class Chan:
 
 class Guild:
     def __init__(self) -> None:
-        self.id, self.name, self.member_count = 50, "Friends", 4
+        self.id, self.name, self.member_count, self.owner_id = 50, "Friends", 4, 999
         self.me = None
         self.members = [Member(77, "Kaiden")]
         self.voice_channels: list[Any] = []
@@ -141,15 +150,21 @@ async def test_saying_in_a_channel_is_the_bot_pinging_that_person():
     assert g.channels[0].sent[-1][0] == "hi"
 
 
-async def test_auto_setup_finds_the_owners_server_and_picks_no_channel():
+async def test_auto_setup_ticks_servers_the_owner_is_in_even_without_roles():
     b, g = bot()
-    g.members.append(Member(1, "Owner"))
+    try:
+        await b.auto_setup()                   # not in it: tick it by hand instead
+        raise AssertionError("should refuse")
+    except RuntimeError as e:
+        assert "by hand" in str(e)
+    g.members.append(Member(1, "Owner"))       # in it, no roles
     s = await b.auto_setup()
-    assert s["server"] == 50 and s["channels"] == {}
+    assert s["servers"] == [50] and s["channels"] == {}
+    assert b.servers()[0]["on"] and "client_id" not in b.invite_url()   # no bot user here
     assert [c["mode"] for c in b.channel_list()] == ["asked", "asked"]
     b.settings = ss.patch(b.settings, {"channels": {"4": "never"}})
     assert [c["can_send"] for c in b.channel_list()] == [True, False]
-    b.settings = ss.patch(b.settings, {"server": 999})   # another server: none of these
+    b.settings = ss.patch(b.settings, {"servers": [999]})   # another server: none of these
     assert b.channel_list() == []
 
 

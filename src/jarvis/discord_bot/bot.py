@@ -55,6 +55,9 @@ from jarvis.discord_bot.text import (
     split_message,
 )
 
+# view channels, send, embed links, attach files, read history, connect, speak, voice activity
+INVITE_PERMISSIONS = 1024 | 2048 | 16384 | 32768 | 65536 | 1048576 | 2097152 | 33554432
+
 log = logging.getLogger(__name__)
 
 # (speaker name, request, speaker's Discord id, tool callback) -> answer chunks
@@ -626,7 +629,10 @@ class JarvisBot:
         out: list[dict[str, Any]] = []
         if self.client is None:
             return out
+        homes = self.settings.get("servers") or []
         for g in self.client.guilds:
+            if homes and g.id not in homes:
+                continue
             for ch in getattr(g, "voice_channels", []) + list(getattr(g, "stage_channels", [])):
                 people = [m.display_name for m in ch.members if not m.bot]
                 if people:
@@ -926,10 +932,10 @@ class JarvisBot:
         out: list[dict[str, Any]] = []
         if self.client is None:
             return out
-        home = self.settings.get("server")
+        homes = self.settings.get("servers") or []
         for g in getattr(self.client, "guilds", []):
-            if home and g.id != home:
-                continue                       # only the owner's chosen server
+            if homes and g.id not in homes:
+                continue                       # only the owner's chosen servers
             me = getattr(g, "me", None)
             for ch in getattr(g, "channels", []):
                 kind = str(getattr(ch, "type", ""))
@@ -949,36 +955,56 @@ class JarvisBot:
                             "position": getattr(ch, "position", 0)})
         return out
 
+    async def _owner_in(self, g: Any) -> bool:
+        """The owner is a member of this server (no roles needed)."""
+        if self.owner_id is None:
+            return False
+        m = g.get_member(self.owner_id)
+        if m is None:
+            with contextlib.suppress(Exception):   # one member by REST: no special intent
+                m = await g.fetch_member(self.owner_id)
+        return m is not None
+
+    def invite_url(self) -> str:
+        """Discord's own page for adding this bot to a server. Anyone who manages a server can
+        use it, so the owner can send it to another server's admin."""
+        me = getattr(self.client, "user", None) if self.client is not None else None
+        if me is None:
+            return ""
+        return (f"https://discord.com/oauth2/authorize?client_id={me.id}"
+                f"&scope=bot%20applications.commands&permissions={INVITE_PERMISSIONS}")
+
+    def call_guild(self) -> int | None:
+        """The server of the call he's in, if any."""
+        ch = getattr(self.vc, "channel", None) if self.vc is not None else None
+        return getattr(getattr(ch, "guild", None), "id", None)
+
     def servers(self) -> list[dict[str, Any]]:
         """The servers the bot is in (for the setup page)."""
         if self.client is None:
             return []
+        homes = self.settings.get("servers") or []
         return [{"id": g.id, "name": g.name, "members": getattr(g, "member_count", 0) or 0,
+                 "on": not homes or g.id in homes,
                  "owner_here": self.owner_id is not None and g.get_member(self.owner_id)
                  is not None} for g in getattr(self.client, "guilds", [])]
 
     async def auto_setup(self) -> dict[str, Any]:
-        """Finds the owner's server (the one they're in, else the only or biggest one). It
-        picks no channel: he talks where the owner tells him. Returns the new settings (the
-        caller saves them)."""
+        """Ticks every server the bot is in that the owner is in too (other servers can be
+        ticked by hand). It picks no
+        channel: he talks where the owner tells him. Channel choices are kept. Returns the
+        new settings (the caller saves them)."""
         if self.client is None or not getattr(self.client, "guilds", None):
             raise RuntimeError("the bot isn't in any server yet: invite it first")
-        guilds = list(self.client.guilds)
-        home = None
-        if self.owner_id is not None:
-            for g in guilds:
-                m = g.get_member(self.owner_id)
-                if m is None:
-                    with contextlib.suppress(Exception):
-                        m = await g.fetch_member(self.owner_id)
-                if m is not None:
-                    home = g
-                    break
-        home = home or max(guilds, key=lambda g: getattr(g, "member_count", 0) or 0)
-        keep = self.settings.get("server") == home.id   # same server: keep the channel choices
-        self.settings = ss.clean({**self.settings, "server": home.id,
-                                  "channels": self.settings["channels"] if keep else {}})
-        log.info("Discord auto setup: server %s", home.name)
+        if self.owner_id is None:
+            raise RuntimeError("save your Discord user ID first")
+        mine = [g for g in self.client.guilds if await self._owner_in(g)]
+        if not mine:
+            raise RuntimeError("you aren't in any server the bot was added to: tick servers "
+                               "by hand, or send the invite link to a server's admin")
+        self.settings = ss.clean({**self.settings, "servers": [g.id for g in mine]})
+        log.info("Discord auto setup: %d server(s): %s", len(mine),
+                 ", ".join(g.name for g in mine)[:300])
         return self.settings
 
     async def _mention(self, guild: Any, name: str) -> tuple[str, Any]:

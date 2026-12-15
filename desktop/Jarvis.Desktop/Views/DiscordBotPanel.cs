@@ -59,6 +59,7 @@ public sealed class DiscordBotPanel : StackPanel
         Children.Add(_detail);
         Children.Add(_heard);
         Children.Add(_ignore);
+        Children.Add(new DiscordServerSetup());
 
         var styleHead = Ui.Text("How he talks", "Body", 13.5);
         styleHead.Margin = new Thickness(0, 12, 0, 0);
