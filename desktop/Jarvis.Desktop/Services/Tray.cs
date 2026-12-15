@@ -57,6 +57,17 @@ public sealed class Tray : IDisposable
 
     private static System.Drawing.Icon MakeIcon(int size)
     {
+        // the app's own icon (the XotiicTech X, built into JARVIS.exe); the reactor if missing
+        var exe = Environment.ProcessPath;
+        if (exe is not null)
+        {
+            try
+            {
+                using var own = System.Drawing.Icon.ExtractAssociatedIcon(exe);
+                if (own is not null) return new System.Drawing.Icon(own, size, size);
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException) { App.Log("icon: " + ex.Message); }
+        }
         var png = RenderPng(size);
         using var ms = new MemoryStream(png);
         using var bmp = new System.Drawing.Bitmap(ms);
@@ -83,6 +94,17 @@ public sealed class Tray : IDisposable
         try
         {
             var path = Path.Combine(App.Home, "data", "jarvis.ico");
+            var exe = Environment.ProcessPath;
+            if (exe is not null && File.Exists(exe))   // same icon as JARVIS.exe
+            {
+                using var own = System.Drawing.Icon.ExtractAssociatedIcon(exe);
+                if (own is not null)
+                {
+                    using var fs = File.Create(path);
+                    own.Save(fs);
+                    return;
+                }
+            }
             if (File.Exists(path)) return;
             var sizes = new[] { 16, 32, 48, 256 };
             var images = sizes.Select(RenderPng).ToArray();
