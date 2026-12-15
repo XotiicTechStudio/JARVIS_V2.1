@@ -92,3 +92,16 @@ def test_the_app_manual_comes_only_when_the_message_is_about_the_app():
     for rule in ("Facts you know well", "usually one search", "use calculate",
                  "language the user writes in"):
         assert rule in lean, rule
+
+
+def test_whats_new_is_answered_from_the_real_list():
+    from jarvis.core.persona import ABOUT_APP, asks_whats_new, whats_new_reply
+
+    for t in ("What was added to you recently", "what's new",
+              "did you learn about the 3d printer update", "what's in the latest update"):
+        assert asks_whats_new(t), t
+    for t in ("what's new with you today?", "tell me something new"):
+        assert not asks_whats_new(t), t
+    r = whats_new_reply("0.3.11")
+    assert "0.3.11" in r and "AnkerMake" in r and "\n- " in r
+    assert ABOUT_APP.search("so you're not able to connect to my printer")

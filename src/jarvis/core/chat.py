@@ -25,7 +25,13 @@ from jarvis.core.actors import USER, Actor
 from jarvis.core.approvals import NotAllowed
 from jarvis.core.clock import utcnow
 from jarvis.core.memory import MemoryService, parse_remember, prompt_block
-from jarvis.core.persona import ABOUT_APP, NO_TOOLS, system_prompt
+from jarvis.core.persona import (
+    ABOUT_APP,
+    NO_TOOLS,
+    asks_whats_new,
+    system_prompt,
+    whats_new_reply,
+)
 from jarvis.db.database import Database
 from jarvis.db.models import Conversation, Message
 from jarvis.models.ollama import ChatChunk, OllamaError, ToolCall
@@ -675,6 +681,14 @@ class ChatService:
                         f'"{fact}". Confirm it in one short line.')
             except ValueError as e:
                 note = f"Saving that to memory failed ({e}). Tell the user briefly."
+        if not guest and asks_whats_new(text):   # the real list, not the model's guess
+            from jarvis import __version__
+
+            reply = whats_new_reply(__version__)
+            yield ChatChunk(content=reply)
+            yield ChatChunk(done=True, done_reason="stop")
+            await self._add(conversation_id, "assistant", reply, model="", status="ok")
+            return
         if (not guest and self.tools is not None and "paint_draw" in self.tools.tools
                 and only_tools is None):
             from jarvis.screen import painter

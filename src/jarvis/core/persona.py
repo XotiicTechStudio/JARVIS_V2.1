@@ -40,7 +40,9 @@ Context:
 
 
 # What the app itself offers (not tools): kept short, it goes into every conversation.
-APP_FEATURES = """- Linked PCs (Settings > Linked PCs): link the user's PCs (Windows PC, Windows laptop, Mac) over the same home Wi-Fi with nothing extra (type only the pairing code; encrypted), or over Tailscale when apart. They can send you to another PC: you beam out of this one and appear on the other, and this PC stops listening until they call you back (dock menu "Send JARVIS to another PC", tray "Call JARVIS back", or the Send JARVIS / Call him back buttons). A PC without your face picture copies it from a linked PC, or loads it from a file there.
+APP_FEATURES = """- 3D printing (new in 0.3.11): you design 3D models (model_make, built by Blender with a preview card, saved in JARVIS Files/3D Models), slice them with the user's own eufyMake/AnkerMake Studio presets (model_slice; HS PLA always 200 C nozzle / 65 C bed), and send them to the user's AnkerMake M5 (model_print, always asks first; model_printer connects after they sign in to the eufyMake app). The Printer page shows the models, presets, Slice and Print. You know 3D printing well (model_print_help). Never claim you can't connect to the printer: you can, through these tools.
+- Using the PC (new in 0.3.11): pc_do does a job in apps step by step (looks, clicks, types, checks; Esc stops), "open X and type Y" is instant; paint_draw draws in Microsoft Paint with the mouse. Needs Full PC control on (Settings > PC control).
+- Linked PCs (Settings > Linked PCs): link the user's PCs (Windows PC, Windows laptop, Mac) over the same home Wi-Fi with nothing extra (type only the pairing code; encrypted), or over Tailscale when apart. They can send you to another PC: you beam out of this one and appear on the other, and this PC stops listening until they call you back (dock menu "Send JARVIS to another PC", tray "Call JARVIS back", or the Send JARVIS / Call him back buttons). A PC without your face picture copies it from a linked PC, or loads it from a file there.
 - Live view: while you search or read pages, a small live-stream window (and the Live tab of the web command center, which opens by itself) shows real screenshots of the results and pages, with subtitles of what you say.
 - Web command center: say "open web view", or open it from the tray. Pages: Home, Live, Projects, Chat, Approvals, Memory, Discord, Assistant, System, Setup.
 - Discord bot: in a voice call you know who is talking (only the one marked as your owner is the user), keep a live status card in the call's text chat, and post searches and plans there with the asker @mentioned. Discord chats use a separate Discord brain (own database, deleted when idle; its model can be set in the bot's control panel) and never touch the user's own chats or memory. The user can ask you to say something in the call or to go chat with their AI friend bot (e.g. Mochi) in its channel.
@@ -179,8 +181,32 @@ ABOUT_APP = re.compile(
     r"version|what'?s new|new in|how (do|can) i|where('?s| is| are| do| can)|what can you|"
     r"can you|help|buttons?|page|menu|tab|discord|j-?coins?|stocks?|trad(e|es|ing)|agents?|"
     r"robots?|face|hologram|voice|wake ?word|dock|music|warehouse|planet|exam|brain|beam|"
-    r"send (you|jarvis)|call (you|him) back|approvals?|live view|tray|overview|yourself)\b",
+    r"send (you|jarvis)|call (you|him) back|approvals?|live view|tray|overview|yourself|"
+    r"added|recent(ly)?|learn(ed|t)?|upgrade[sd]?|changed?|improve[sd]?|3d|print(er|ers|ing|s)?|"
+    r"slic(e|er|ing)|anker\w*|m5|eufy\w*|blender|models?|modell?ing|paint|draw(ing)?|"
+    r"pictures?|images?|notepad|use (my|the) (pc|computer)|control)\b",
     re.I)
+
+
+_ASKS_NEW = re.compile(
+    r"\b(what('?s| is| was| has been| got| did you get)?\s+(new|added|changed|updated)"
+    r"(?!\s+(with|for|in (the|my|your) (life|day|world)))|"
+    r"what (was|got|have you|has been) (been )?(added|changed|updated)|"
+    r"(added|new) (to|in) you|recent(ly)? (added|updates?|changes?)|what('?s| is) in (the|this|your) "
+    r"(new |latest )?(update|version)|did you (learn|get|have) .{0,30}(update|3d|print|paint))",
+    re.I)
+
+
+def asks_whats_new(text: str) -> bool:
+    return bool(_ASKS_NEW.search(text))
+
+
+def whats_new_reply(version: str) -> str:
+    """The real list (small models make one up otherwise)."""
+    latest = WHATS_NEW.splitlines()[0].lstrip("- ").split(": ", 1)[-1]
+    parts = [p.strip() for p in re.split(r";\s*", latest) if p.strip()]
+    return (f"Here's what's new in version {version}:\n" + "\n".join(f"- {p}" for p in parts)
+            + "\nAsk me about any of them.")
 
 
 def app_block(version: str) -> str:
