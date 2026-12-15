@@ -14,3 +14,4 @@
 | 2026-12-13 | full suite at HEAD (everything tonight) | 557 passed, 1 skipped; ruff clean; mypy win + darwin clean |
 | 2026-12-13 | full suite after Discord name trigger + pictures | 565 passed, 1 skipped; ruff clean; mypy win + darwin clean |
 | 2026-12-13 | live: one Pollinations picture (harmless prompt) | 768x768 JPEG in 6.6 s, card PNG made |
+| 2026-12-14 | full suite after Worlds removal + 3D models + slicing/printing | 446 passed, 1 skipped; ruff + mypy clean |
