@@ -851,3 +851,4 @@
 - Tests: 518 pass (19 new in tests/test_xprint.py), ruff + mypy clean. On this PC: 6 checks ok, printer "not signed in".
 - Not checked live: closing the window by its X button (the shutdown frames were checked by snapshot).
 - Next: Phase 2, Studio 1 (3D build plate, import STL/OBJ/3MF, transforms, undo/redo, fits-bed warnings).
+- v0.3.15 built: D:\JARVIS Build\release\JARVIS-Setup-0.3.15.exe (sha256 8a244b9050299adf82f3b6d2e81c82e8631d4e06e7e9864be8c2ba02bb15ddd5), 500 tests pass (XPRINT's own tests excluded). Not published.
