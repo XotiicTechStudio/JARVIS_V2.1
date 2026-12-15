@@ -59,6 +59,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 jarvis = ["db/migrations/*", "db/migrations/versions/*", "ui/qml/*", "assets/avatar/*",
           "visuals/fonts/*"]
+xprint = ["qml/*", "assets/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -82,7 +83,7 @@ ignore = ["S101"]  # assert is fine in tests
 
 [tool.mypy]
 python_version = "3.11"
-packages = ["jarvis"]
+packages = ["jarvis", "xprint"]
 mypy_path = "src"
 ignore_missing_imports = true
 check_untyped_defs = true

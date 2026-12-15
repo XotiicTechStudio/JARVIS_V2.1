@@ -34,3 +34,8 @@ The user is redesigning them with ChatGPT (prompt: docs/WORLDS_REBUILD_PROMPT.md
 build the new server to match. Everything is kept in git: tag `before-worlds-removal`
 (`git checkout before-worlds-removal -- src/worlds` brings the code back). The XTECH robot model
 moved to assets/models/xtech-rigged.glb. Scheduled "job" reminders went with the agent tools.
+
+## 2026-12-15: XPRINT inside the JARVIS repo
+XPRINT is its own PySide6 + QML app in `src/xprint` (own window/exe later), importing `jarvis.making`
+for slicing, checks and the printer link, so nothing is duplicated. Chosen over growing the WPF app
+(no 3D plate toolkit there) and a separate repo (would copy jarvis.making). User OK'd 2026-12-15.

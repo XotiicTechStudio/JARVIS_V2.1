@@ -841,3 +841,13 @@
 - ChatGPT prompt for a full UI redesign: docs/UI_UPGRADE_PROMPT.md.
 - Next: user approves the plan (and where XPRINT lives), then Phase 1 (shell + boot with real init checks).
 - 2026-12-15: JARVIS prints through the signed-in eufyMake app (dry run found Print, not pressed); pictures in chat for 3D modelling (vision check on a mug photo OK); new red X icon. Installer not rebuilt yet.
+
+## 2026-12-15: XPRINT Phase 1 (shell + boot) done
+- User OK'd the plan: XPRINT lives in src/xprint (PySide6 + QML), reuses jarvis.making. Data in D:\JARVIS Files\XPRINT.
+- Boot: power rail -> energy core -> beveled blade X assembles -> brand -> the 7 REAL start-up checks (data folder, SQLite DB, slicer, M5 profile + build volume, eufyMake Studio, ankerctl, printer sign-in) -> dashboard. Skip (Esc/Space/click), fast/skip/silent/reduced-motion (flags + saved settings; follows Windows' animation setting), cinematic shutdown on the power button or window close. Sounds made in code (core/sounds.py).
+- The user's Xotiic3D kit (Downloads\Xotiic3D_Development_Kit.zip): its X emblem .ico/.png are XPRINT's window icon (src/xprint/assets); the logo is redrawn as beveled blades after its direction. Website/store/Supabase/payments/XSlice-name parts NOT adopted: waiting for the user.
+- Dashboard shows only real check results; other pages say which phase builds them. Settings page saves boot/sound/motion.
+- Run: run_xprint.bat or `.venv\Scripts\python -m xprint [--fast|--skip-boot] [--silent] [--reduced-motion]`; visual check: `python -m xprint --snapshot DIR`.
+- Tests: 518 pass (19 new in tests/test_xprint.py), ruff + mypy clean. On this PC: 6 checks ok, printer "not signed in".
+- Not checked live: closing the window by its X button (the shutdown frames were checked by snapshot).
+- Next: Phase 2, Studio 1 (3D build plate, import STL/OBJ/3MF, transforms, undo/redo, fits-bed warnings).
