@@ -172,6 +172,42 @@ CHANGES = frozenset({
 })
 
 
+_SAY_VERB = re.compile(r"\b(say|tell|ask|greet|roast|compliment|thank)\b", re.I)
+_TO_NAME = re.compile(r"\bto\s+@?([A-Za-z0-9_.]{2,32})\b", re.I)
+_NOT_NAMES = {"me", "us", "him", "her", "them", "everyone", "everybody", "the", "a", "my",
+              "your", "something", "jarvis", "you", "it", "this", "that", "do", "be", "go"}
+
+
+def say_target(text: str) -> str:
+    """'say something nice to Kaiden' / 'tell Kaiden he's late' -> 'Kaiden', else ''."""
+    v = _SAY_VERB.search(text)
+    if not v:
+        return ""
+    rest = text[v.end():]
+    m = _TO_NAME.search(rest)
+    if m and m.group(1).lower() not in _NOT_NAMES:
+        return m.group(1)
+    first = re.match(r"\s+@?([A-Za-z0-9_.]{2,32})\b", rest)   # "tell Kaiden ..."
+    if v.group(1).lower() in ("tell", "ask", "greet", "roast", "compliment", "thank") and first \
+            and first.group(1).lower() not in _NOT_NAMES:
+        return first.group(1)
+    return ""
+
+
+def speaker_note(name: str, owner: bool, text: str) -> str:
+    """Who is talking in the call, for this one message (small models lose track of the
+    "Name: words" prefix and think it's always the user)."""
+    who = (f"{name}, your owner (the user)" if owner
+           else f"{name}, someone in the call (NOT the user; don't call them sir)")
+    note = f"The person talking to you right now is {who}. Answer {name}."
+    target = say_target(text)
+    if target:
+        note += (f" They want you to speak to {target}: talk to {target} directly now, by "
+                 f"name, in your own voice (for example '{target}, ...'). Don't say you will "
+                 "or that you're passing it on: just say it.")
+    return note
+
+
 class Engine:
     def __init__(self, services: Services, out: IO[str]) -> None:
         self.s = services
@@ -815,8 +851,8 @@ class Engine:
 
     # --- voice ----------------------------------------------------------------------------
     async def _voice_command(self, text: str, guest: str = "", bot_call: bool = False,
-                             on_tool: Callable[[dict[str, Any]], None] | None = None
-                             ) -> AsyncIterator[str]:
+                             on_tool: Callable[[dict[str, Any]], None] | None = None,
+                             context: str = "") -> AsyncIterator[str]:
         """A spoken request: answered in its own "Voice" conversation, shown live in the UI
         and spoken sentence by sentence while it is written. guest: heard through the PC's
         audio (a Discord call), so no tools and no memory."""
@@ -860,7 +896,8 @@ class Engine:
         # a Discord call may search the web (like Discord text chats), nothing else
         async for chunk in chat.send(cid, text, guest=guest, guest_tools=allow, voice=True,
                                      remember=not bot_call,
-                                     only_tools=RESEARCH_TOOLS if bot_call else None):
+                                     only_tools=RESEARCH_TOOLS if bot_call else None,
+                                     context=context):
             if chunk.extra.get("tool"):
                 self.event("voice.tool", {"conversation_id": cid, **chunk.extra})
                 self._live_shot(chunk.extra)
@@ -1614,7 +1651,7 @@ class Engine:
             owner = st.discord_owner_id is not None and uid == st.discord_owner_id
             who = f"{name} (your owner, the user)" if owner else name
             return self._voice_command(f"{who}: {text}", guest=BOT_GUEST, bot_call=True,
-                                       on_tool=on_tool)
+                                       on_tool=on_tool, context=speaker_note(name, owner, text))
 
         def emit(name: str, data: object) -> None:
             if name == "discord.bot" and isinstance(data, dict):

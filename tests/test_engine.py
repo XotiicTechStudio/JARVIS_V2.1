@@ -752,3 +752,18 @@ async def test_logs_page_reads_the_real_log_with_filters(services, tmp_path):
     finally:
         root.removeHandler(h)
         h.close()
+
+
+def test_speaker_note_names_who_is_talking_and_say_to_requests():
+    from jarvis.engine import speaker_note
+
+    n = speaker_note("Mochi", False, "what's the weather")
+    assert "Mochi, someone in the call (NOT the user" in n and "speak to" not in n
+    assert "your owner" in speaker_note("Xotiic", True, "hi")
+    n = speaker_note("Xotiic", True, "say something nice to Kaiden")
+    assert "speak to Kaiden" in n and "'Kaiden, ...'" in n
+    assert "speak to" not in speaker_note("Xotiic", True, "tell me a joke")
+    from jarvis.engine import say_target
+    assert say_target("tell Kaiden he's late") == "Kaiden"
+    assert say_target("can you say hi to @Mochi") == "Mochi"
+    assert say_target("what do you say") == ""

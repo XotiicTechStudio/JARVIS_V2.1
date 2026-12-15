@@ -687,7 +687,7 @@ class ChatService:
                         f'"{fact}". Confirm it in one short line.')
             except ValueError as e:
                 note = f"Saving that to memory failed ({e}). Tell the user briefly."
-        if not guest and asks_whats_new(text):   # the real list, not the model's guess
+        if asks_whats_new(text):   # the real list, not the model's guess (public: no secrets)
             from jarvis import __version__
 
             reply = whats_new_reply(__version__)
@@ -721,7 +721,8 @@ class ChatService:
             yield ChatChunk(done=True, done_reason="stop")
             await self._add(conversation_id, "assistant", reply, model="", status="ok")
             return
-        if not guest and self.knowledge is not None and _HOWTO.search(text):
+        # learned notes are general web facts (nothing private): Discord gets them too
+        if self.knowledge is not None and _HOWTO.search(text):
             try:
                 found = await asyncio.to_thread(self.knowledge, text)
             except OSError:
