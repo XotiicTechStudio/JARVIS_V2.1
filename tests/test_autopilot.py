@@ -1,0 +1,132 @@
+"""The PC-use loop with a fake desktop, a scripted brain and a fake window."""
+
+import json
+
+import pytest
+
+from jarvis.screen import autopilot as A
+from jarvis.screen.pointing import Control
+
+
+class Desk:
+    def __init__(self):
+        self.did = []
+
+    def click(self, x, y, button, double):
+        self.did.append(("click", x, y, button, double))
+
+    def type_text(self, text):
+        self.did.append(("type", text))
+
+    def keys(self, vks):
+        self.did.append(("keys", vks))
+
+    def scroll(self, n):
+        self.did.append(("scroll", n))
+
+    def focus(self, t):
+        return None
+
+
+WINDOW = ("Untitled - Notepad", [
+    Control("File", "MenuItem", "", (0, 0, 40, 20)),
+    Control("Text editor", "Edit", "", (0, 40, 800, 600)),
+    Control("", "Pane", "", (0, 0, 10, 10)),           # nameless pane: not listed
+    Control("Send", "Button", "", (900, 10, 60, 30)),
+    Control("Password", "Edit", "", (100, 700, 200, 30)),
+])
+
+
+def brain(*steps):
+    replies = iter(json.dumps(s) for s in steps)
+    prompts = []
+
+    async def think(system, prompt):
+        prompts.append(prompt)
+        return "Sure. " + next(replies)
+    return think, prompts
+
+
+async def reader():
+    return WINDOW
+
+
+def pilot(think, approve=None, **kw):
+    async def ok(summary, details):
+        return True
+    return A.Autopilot(Desk(), think, reader, approve or ok, pause=0, **kw)
+
+
+def test_listing_numbers_only_usable_controls():
+    text, pick = A.listing(*WINDOW)
+    assert "1. MenuItem 'File'" in text and "2. Edit 'Text editor'" in text
+    assert [c.name for c in pick.values()] == ["File", "Text editor", "Send", "Password"]
+
+
+def test_parse_step_takes_json_and_rejects_rubbish():
+    assert A.parse_step('ok {"action": "KEYS", "keys": "ctrl+s"} bye')["action"] == "keys"
+    for bad in ("no json", '{"action": "format_disk"}'):
+        with pytest.raises(ValueError):
+            A.parse_step(bad)
+
+
+async def test_loop_looks_acts_and_checks_until_done():
+    think, prompts = brain({"action": "type", "text": "milk", "target": 2},
+                           {"action": "keys", "keys": "ctrl+s"},
+                           {"action": "done", "summary": "saved the list"})
+    p = pilot(think)
+    out = await p.run("write milk and save")
+    assert "Done: saved the list" in out
+    assert p.desk.did[0] == ("click", 400, 340, "left", False)      # the editor, clicked first
+    assert p.desk.did[1] == ("type", "milk") and p.desk.did[2][0] == "keys"
+    assert "1. type 4 chars 'Text editor' -> typed" in prompts[1]  # it sees what it did
+
+
+async def test_risky_step_waits_for_approval_and_stops_when_refused():
+    asked = []
+
+    async def no(summary, details):
+        asked.append(summary)
+        return False
+    think, _ = brain({"action": "click", "target": 3})
+    p = pilot(think, no)
+    out = await p.run("send it")
+    assert asked == ["PC: click 'Send'"] and "Stopped" in out and p.desk.did == []
+
+
+async def test_never_types_into_password_fields_and_caps_steps():
+    think, _ = brain(*[{"action": "type", "text": "hunter2", "target": 4}] * 3)
+    p = pilot(think)
+    out = await p.run("log in", max_steps=3)
+    assert p.desk.did == [] and "never types into password" in out
+    assert "Stopped" in out                       # stuck, never typed
+
+
+async def test_caps_the_number_of_steps():
+    think, _ = brain(*[{"action": "scroll", "amount": i} for i in range(1, 9)])
+    out = await pilot(think).run("scroll around", max_steps=3)
+    assert "Stopped after 3 steps" in out
+
+
+async def test_esc_stops_before_anything_happens():
+    think, _ = brain({"action": "keys", "keys": "enter"})
+    p = pilot(think, stop_pressed=lambda: True)
+    assert "pressed Esc" in await p.run("anything") and p.desk.did == []
+
+
+async def test_installed_tool_is_off_until_full_control(services):
+    tb = services.tools
+    async def off():
+        return False
+    think, _ = brain({"action": "done", "summary": "x"})
+    A.install(tb, off, Desk(), think, reader)
+    assert "full PC control is off" in await tb.tools["pc_do"].run({"goal": "open notepad"})
+    assert A.STEP_TOOL not in tb.tools          # the approval step is never offered to the AI
+
+
+async def test_stops_when_stuck_repeating_a_step():
+    think, prompts = brain(*[{"action": "keys", "keys": "enter"}] * 5)
+    p = pilot(think)
+    out = await p.run("anything")
+    assert "stuck repeating" in out and len(p.desk.did) == 2
+    assert "try another way" in prompts[2]

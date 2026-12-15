@@ -273,6 +273,20 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
 
     projects = Projects(settings.files_dir / "Projects", think)
 
+    if sys.platform == "win32":   # using the PC step by step: look, decide, act, check
+        from jarvis.screen import autopilot
+        from jarvis.screen.pointing import Pointer as _Pointer
+        from jarvis.screen.pointing import read_window
+
+        _ptr = _Pointer(bus.publish)
+
+        async def _mark(rect: Any, label: str) -> None:
+            await _ptr.mark(rect, label, "ring", 2)
+
+        autopilot.install(toolbox, full_control, control.make_desktop(), think, read_window,
+                          _mark, describe)
+        chat_gates.append((autopilot.PREFIX, autopilot.TOPIC))
+
     async def plan_tool(a: dict[str, Any]) -> str:
         try:
             return summary_text(await projects.plan(str(a["idea"]), str(a.get("research") or "")))
