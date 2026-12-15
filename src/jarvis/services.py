@@ -302,6 +302,10 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     pictures = image_tools.Images(settings.files_dir / "Images")
     image_tools.install(toolbox, pictures, bus.publish)
     chat.gates.append((image_tools.PREFIX, image_tools.TOPIC))
+    from jarvis.tools import modeling as model_tools
+
+    model_tools.install(toolbox, settings.files_dir / "3D Models", bus.publish)
+    chat.gates.append((model_tools.PREFIX, model_tools.TOPIC))
     chat.gates.extend(chat_gates)
     discord_db = Database(settings.data_dir / "discord.db")
     await asyncio.to_thread(discord_db.migrate)

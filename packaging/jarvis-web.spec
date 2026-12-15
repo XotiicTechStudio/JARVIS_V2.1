@@ -24,6 +24,7 @@ for pkg in pkgs:
     binaries += b
     hidden += h
 datas += collect_data_files("jarvis", include_py_files=True, subdir="db/migrations")
+datas += collect_data_files("jarvis", include_py_files=True, subdir="making")  # Blender script + guide
 datas += collect_data_files("jarvis", subdir="visuals/fonts")  # Martian Mono for drawn cards (OFL)
 datas += collect_data_files("jarvis", subdir="assets/avatar")  # the built-in hologram face
 datas += collect_data_files("jarvis", subdir="web/static")

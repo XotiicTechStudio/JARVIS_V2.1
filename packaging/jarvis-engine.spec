@@ -15,6 +15,7 @@ for pkg in ("faster_whisper", "ctranslate2", "piper", "piper_tts", "openwakeword
     hidden += h
 # alembic loads the migration scripts from disk, so ship them as files too
 datas += collect_data_files("jarvis", include_py_files=True, subdir="db/migrations")
+datas += collect_data_files("jarvis", include_py_files=True, subdir="making")  # Blender script + guide
 datas += collect_data_files("jarvis", subdir="visuals/fonts")  # Martian Mono for drawn cards (OFL)
 datas += collect_data_files("jarvis", subdir="assets/avatar")  # the built-in hologram face
 datas = [x for x in datas if "__pycache__" not in x[0]]
