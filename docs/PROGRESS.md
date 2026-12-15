@@ -840,3 +840,4 @@
 - Inspected the existing printing code; plan in docs/xprint/PLAN.md (recommends src/xprint inside this repo, PySide6 + QML + Qt Quick 3D, reusing jarvis.making). No code yet.
 - ChatGPT prompt for a full UI redesign: docs/UI_UPGRADE_PROMPT.md.
 - Next: user approves the plan (and where XPRINT lives), then Phase 1 (shell + boot with real init checks).
+- 2026-12-15: JARVIS prints through the signed-in eufyMake app (dry run found Print, not pressed); pictures in chat for 3D modelling (vision check on a mug photo OK); new red X icon. Installer not rebuilt yet.
