@@ -726,3 +726,29 @@ async def test_printer_page_lists_models_and_presets(services, monkeypatch):
     r = await call(e, out, "printer.slice", {"model": ""}, rid=2)
     assert "error" in r      # a model name is required
     await e.close()
+
+
+async def test_logs_page_reads_the_real_log_with_filters(services, tmp_path):
+    import logging
+    from logging.handlers import RotatingFileHandler
+
+    from jarvis.logging_setup import JsonFormatter
+
+    f = tmp_path / "jarvis.log"
+    h = RotatingFileHandler(f, encoding="utf-8")
+    h.setFormatter(JsonFormatter())
+    root = logging.getLogger()
+    root.addHandler(h)
+    try:
+        logging.getLogger("jarvis.test").warning("printer not connected")
+        logging.getLogger("jarvis.test").error("slice failed badly")
+        h.flush()
+        e, out = make(services)
+        r = (await call(e, out, "logs.recent", {"level": "errors"}))["result"]
+        assert r["file"] == str(f) and [x["text"] for x in r["lines"]] == ["slice failed badly"]
+        r = (await call(e, out, "logs.recent", {"search": "printer"}, rid=2))["result"]
+        assert [x["level"] for x in r["lines"]] == ["WARNING"]
+        await e.close()
+    finally:
+        root.removeHandler(h)
+        h.close()

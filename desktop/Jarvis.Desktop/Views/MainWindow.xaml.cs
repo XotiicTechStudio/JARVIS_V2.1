@@ -17,7 +17,7 @@ public partial class MainWindow : Window
         ("research", "Research", ""), ("discord", "Discord", ""),
         ("automations", "Automations", ""), ("system", "System Monitor", ""),
         ("files", "File Manager", ""), ("printer", "Printer", ""), ("memory", "Memory", ""),
-        ("activity", "Activity Log", ""), ("settings", "Settings", ""), ("updates", "Updates", ""),
+        ("activity", "Activity Log", ""), ("logs", "Logs", ""), ("settings", "Settings", ""), ("updates", "Updates", ""),
     };
 
     private readonly Dictionary<string, RadioButton> _nav = new();

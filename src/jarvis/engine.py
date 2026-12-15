@@ -204,6 +204,7 @@ class Engine:
             "ollama.start": self.ollama_start,
             "setup.get_ollama": self.setup_get_ollama,
             "activity.recent": self.activity,
+            "logs.recent": self.logs_recent,
             "notifications.recent": self.notifications,
             "notifications.read_all": self.read_all,
             "approvals.pending": self.approvals,
@@ -1980,6 +1981,52 @@ class Engine:
             for c in await self._dchat.conversations(limit=10_000):
                 with contextlib.suppress(Exception):
                     await self._dchat.delete(c.id)
+
+    def _log_file(self) -> Path | None:
+        """The file the engine's log really goes to (from the running logger)."""
+        from logging.handlers import RotatingFileHandler
+
+        files = [h for h in logging.getLogger().handlers if isinstance(h, RotatingFileHandler)]
+        return Path(files[-1].baseFilename) if files else None   # the newest setup wins
+
+    async def logs_recent(self, p: dict[str, Any]) -> dict[str, Any]:
+        """The newest log lines for the Logs page: level, search words, newest last."""
+        level = str(p.get("level") or "all").lower()
+        want = {"all": None, "info": {"INFO", "WARNING", "ERROR", "CRITICAL"},
+                "warnings": {"WARNING", "ERROR", "CRITICAL"},
+                "errors": {"ERROR", "CRITICAL"}}.get(level)
+        words = _str(p, "search", 100, required=False).lower().split()
+        limit = max(10, min(1000, int(p.get("limit") or 300)))
+        f = self._log_file()
+        if f is None or not f.is_file():
+            return {"file": str(f or ""), "lines": [], "size": 0}
+
+        def read() -> list[dict[str, str]]:
+            with f.open("rb") as fh:
+                fh.seek(max(0, f.stat().st_size - 3_000_000))   # the last ~3 MB is plenty
+                raw = fh.read().decode("utf-8", "replace").splitlines()
+            out: list[dict[str, str]] = []
+            for line in reversed(raw):
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(d, dict):
+                    continue
+                lv = str(d.get("level", ""))
+                text = str(d.get("msg", "")) + ("\n" + str(d["exc"]) if d.get("exc") else "")
+                if want is not None and lv not in want:
+                    continue
+                if words and not all(w in (text + " " + str(d.get("logger"))).lower()
+                                     for w in words):
+                    continue
+                out.append({"ts": str(d.get("ts", "")), "level": lv,
+                            "source": str(d.get("logger", "")), "text": text[:4000]})
+                if len(out) >= limit:
+                    break
+            return out[::-1]
+        lines = await asyncio.to_thread(read)
+        return {"file": str(f), "lines": lines, "size": f.stat().st_size}
 
     # ---- Printer page: a companion screen on the PC. It never touches the printer's
     # firmware or the eufyMake app's files, so Anker's updates and the printer's own AI
