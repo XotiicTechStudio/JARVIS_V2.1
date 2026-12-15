@@ -36,6 +36,10 @@ PRUSA_PRINTER = "AnkerMake M5 (0.4 mm nozzle)"
 PRUSA_PRINT = "0.20 mm NORMAL (0.4 mm nozzle) @ANKER"
 PRUSA_FILAMENT = "Generic PLA @ANKER"
 TIMEOUT_S = 600.0
+# The user's own rule (2026-12-15): HS PLA prints at 200 C nozzle and 65 C bed, all layers.
+# Applied over the preset; an explicit settings override still wins.
+MY_FILAMENT_TEMPS = {"hs pla": {"temperature": "200", "first_layer_temperature": "200",
+                                "bed_temperature": "65", "first_layer_bed_temperature": "65"}}
 
 
 class SliceFailed(RuntimeError):
@@ -203,6 +207,9 @@ def config(profiles: Profiles, printer: str | None = None, print_: str | None = 
         cfg.update(profiles.resolve(kind, used[kind]))
     for k in META:
         cfg.pop(k, None)
+    for words, temps in MY_FILAMENT_TEMPS.items():
+        if words in used["filament"].lower():
+            cfg.update(temps)
     if supports is not None:
         cfg["support_material"] = "1" if supports else "0"
         cfg.setdefault("support_material_auto", "1")

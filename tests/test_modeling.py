@@ -101,6 +101,23 @@ def test_anker_ini_reader_and_presets(tmp_path):
         p.match("print", "petg")
 
 
+def test_hs_pla_prints_at_200_and_65(tmp_path):
+    from jarvis.making import slicer as S
+
+    secs: dict = {}
+    for kind in S.KINDS:
+        S.parse_ini("temperature = 195\nbed_temperature = 55\n"
+                    "first_layer_temperature = 200\nfirst_layer_bed_temperature = 60\n",
+                    secs, f"{kind}:x")
+    S.parse_ini("temperature = 195\nbed_temperature = 55\n", secs, "filament:HS PLA - Reliable")
+    p = S.Profiles(S.Engine("x", tmp_path, []), secs, {})
+    cfg, _ = S.config(p, "x", "x", "hs pla")
+    assert [cfg[k] for k in ("temperature", "first_layer_temperature", "bed_temperature",
+                             "first_layer_bed_temperature")] == ["200", "200", "65", "65"]
+    cfg, _ = S.config(p, "x", "x", "x")
+    assert cfg["temperature"] == "195" and cfg["bed_temperature"] == "55"
+
+
 @pytest.mark.skipif(blender.find_blender() is None or
                     __import__("jarvis.making.slicer", fromlist=["x"]).find_engine() is None,
                     reason="Blender or PrusaSlicer not installed")

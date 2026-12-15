@@ -823,3 +823,4 @@
   ankerctl. Not tested on the real printer: needs the user to sign in to the AnkerMake app once,
   then "connect the printer".
 - Slicing now uses the user's eufyMake Studio 3D 1.5.27 engine + their own presets (printer M5 0.4 mm - Bed First, HS PLA presets; app selection is the default); PrusaSlicer is the fallback. eufyMake console leaves a finished .tmp: JARVIS renames it only when it ends with "_config = end".
+- HS PLA always slices at 200 C nozzle / 65 C bed (all layers), checked in the G-code (M190 S65, M109 S200).
