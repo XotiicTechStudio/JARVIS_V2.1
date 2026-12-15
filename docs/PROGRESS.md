@@ -861,3 +861,9 @@
 - Checked: a scripted real mouse drag moves the model and undo restores it; snapshot shows the plate with an STL, OBJ and 3MF.
 - Fixed on the way: the 3D view needs `camera: cam` set, or screen<->bed mapping returns zeros.
 - Next: Phase 3, Studio 2 (print settings from the user's presets, real slicing of the plate, layer/toolpath preview, G-code export).
+
+## 2026-12-15: the M5 is connected
+- eufyMake Studio 3D doesn't write login.json, and the original ankerctl (1.0.1, unmaintained) can only read that. Now JARVIS uses the eufyMake-aware fork (Django1982/ankermake-m5-protocol v1.13.0, GPL-3.0, reviewed: reads the sign-in locally, talks only to Anker's make-app*.ankermake.com) in D:\JARVIS Files\Tools\ankerctl-eufy (own venv). The original stays as fallback.
+- printer.connect() finds the eufyMake sign-in file itself (checks for the marker only) and passes it to ankerctl; nothing of it is shown or kept by JARVIS.
+- Live: imported 1 printer ("printer1"); `pppp lan-search` found it online on the LAN. XPRINT's start-up check now shows it set up.
+- Tests: tests/test_printer_signin.py (5).

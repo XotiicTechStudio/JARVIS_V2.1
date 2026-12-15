@@ -1,6 +1,8 @@
-"""The AnkerMake M5 through ankerctl (open source, GPL-3.0, JARVIS Files/Tools/ankerctl, its own
-Python environment). ankerctl signs in with the login file the AnkerMake slicer/app saves
-(`config import`); JARVIS never sees or stores the Anker password.
+"""The AnkerMake M5 through ankerctl (open source, GPL-3.0, its own Python environment in
+JARVIS Files/Tools). The eufyMake-aware fork (Django1982, in Tools/ankerctl-eufy) is used when it
+is there, else the original (Tools/ankerctl). Connecting imports the sign-in that eufyMake Studio
+3D keeps on this PC (or the old AnkerMake slicer's login.json); JARVIS never reads, shows or
+stores the Anker password or token itself: only ankerctl opens that file.
 
 The printer keeps only ONE uploaded file: a new upload replaces the old one.
 """
@@ -22,8 +24,36 @@ class PrinterError(RuntimeError):
     pass
 
 
+# eufyMake Studio keeps its sign-in in its WebView storage; these words mark the right file
+SIGNIN_MARKERS = (b"userinfo", b"vms-userinfo")
+
+
 def ankerctl_dir() -> Path:
-    return Path(os.environ.get("JARVIS_ANKERCTL") or tools_dir() / "ankerctl")
+    env = os.environ.get("JARVIS_ANKERCTL")
+    if env:
+        return Path(env)
+    fork = tools_dir() / "ankerctl-eufy"
+    return fork if (fork / "ankerctl.py").is_file() else tools_dir() / "ankerctl"
+
+
+def eufymake_signin() -> Path | None:
+    """The newest eufyMake Studio storage file that holds a sign-in (checked for the marker
+    only; its contents are never shown or kept)."""
+    local = Path(os.environ.get("LOCALAPPDATA", ""))
+    for prof in ("eufyMake Studio 3D Profile", "eufyMake Studio Profile"):
+        d = local / prof / "EBWebView" / "Default" / "Local Storage" / "leveldb"
+        if not d.is_dir():
+            continue
+        files = sorted((f for f in d.iterdir() if f.suffix.lower() in (".ldb", ".log")),
+                       key=lambda f: f.stat().st_mtime, reverse=True)
+        for f in files:
+            try:
+                blob = f.read_bytes()
+            except OSError:
+                continue
+            if any(m in blob for m in SIGNIN_MARKERS):
+                return f
+    return None
 
 
 def _python(d: Path) -> Path:
@@ -69,17 +99,26 @@ async def status() -> str:
     if "No printers configured" in text or err:
         return ("No printer set up yet. Install the AnkerMake app/slicer, sign in there once, "
                 "then ask JARVIS to connect the printer.")
-    names = re.findall(r"(?im)^\s*(?:name|printer)\s*[:=]\s*(.+)$", text)
+    names = re.findall(r"(?im)^\s*name\s*[:=]\s*(.+)$", text)
     return "Printer set up" + (f": {', '.join(names[:3])}" if names else "") + "."
 
 
 async def connect() -> str:
-    """Imports the AnkerMake sign-in (login.json) into ankerctl."""
-    text = await run("config", "import", timeout=120)
+    """Imports the eufyMake Studio (or old AnkerMake) sign-in and the printer list."""
+    cache = eufymake_signin()
+    args = ["config", "import"] + ([str(cache)] if cache else [])
+    try:
+        text = await run(*args, timeout=120)
+    except PrinterError as e:
+        raise PrinterError(f"{e} (open eufyMake Studio 3D on this PC and sign in, then try "
+                           "again)") from None
     err = last_error(text)
-    if err:
-        raise PrinterError(err + " (sign in to the AnkerMake app/slicer on this PC first)")
-    return "Connected: ankerctl imported the AnkerMake sign-in and printer list."
+    if err or "Finished import" not in text:
+        raise PrinterError((err or "the import didn't finish") +
+                           " (open eufyMake Studio 3D on this PC and sign in, then try again)")
+    n = len(re.findall(r"Adding printer", text))
+    return (f"Connected: imported your eufyMake sign-in and {n} printer"
+            f"{'' if n == 1 else 's'}.")
 
 
 async def send(gcode: Path, start: bool = True) -> str:
