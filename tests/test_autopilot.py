@@ -124,9 +124,24 @@ async def test_installed_tool_is_off_until_full_control(services):
     assert A.STEP_TOOL not in tb.tools          # the approval step is never offered to the AI
 
 
-async def test_stops_when_stuck_repeating_a_step():
+async def test_a_repeated_step_is_not_run_twice_and_stops_when_stuck():
     think, prompts = brain(*[{"action": "keys", "keys": "enter"}] * 5)
     p = pilot(think)
     out = await p.run("anything")
-    assert "stuck repeating" in out and len(p.desk.did) == 2
-    assert "try another way" in prompts[2]
+    assert "stuck repeating" in out and len(p.desk.did) == 1
+    assert "Do the NEXT part" in prompts[2]
+
+
+async def test_doesnt_reopen_the_app_in_front_and_types_next():
+    opened = []
+
+    async def apps(name):
+        opened.append(name)
+        return "opened"
+    think, prompts = brain({"action": "open_app", "name": "Notepad"},
+                           {"action": "type", "text": "hello", "target": 2},
+                           {"action": "done", "summary": "typed hello"})
+    p = pilot(think, apps=apps)
+    out = await p.run("open Notepad and type hello")
+    assert opened == [] and "already open" in prompts[1]      # Notepad is in front already
+    assert p.desk.did[-1] == ("type", "hello") and "Done" in out

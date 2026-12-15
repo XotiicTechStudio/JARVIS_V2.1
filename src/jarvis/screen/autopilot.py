@@ -69,7 +69,10 @@ SYSTEM = (
     '{"action": "wait", "seconds": 2}\n'
     '{"action": "done", "summary": "what was achieved"}\n'
     '{"action": "fail", "summary": "why it can\'t be done"}\n'
-    "Rules: one step per answer. Only use control numbers from the list. Prefer keyboard "
+    "Rules: one step per answer, never the same step twice in a row. If the app you need is "
+    "already the window in front, don't open it again: use it. To write text in an app, use "
+    "type with the target of its text box (Edit or Document). Only use control numbers from "
+    "the list. Prefer keyboard "
     "shortcuts when sure. After each step, check the new window state before going on; if a "
     "step didn't work, try another way, and after 3 failed tries answer fail. Never type "
     "passwords, card numbers or codes. Say done only when the new state shows the goal is met."
@@ -163,15 +166,22 @@ class Autopilot:
                 continue
             act = step["action"]
             key = json.dumps({k: v for k, v in step.items() if k != "why"}, sort_keys=True,
-                             default=str) + title
-            same = same + 1 if key == last else 0
+                             default=str)
+            same = same + 1 if key == last and act not in ("wait", "look", "scroll") else 0
             last = key
-            if same >= 2 and act not in ("done", "fail", "wait", "look"):
-                return self.report(goal, "Stopped: stuck repeating the same step with no "
-                                         "change on screen.")
-            if same == 1:
-                self.history.append(f"{n}. (that step was just done and the window is the "
-                                    "same: check whether it worked, or try another way)")
+            if same >= 2:
+                return self.report(goal, "Stopped: stuck repeating the same step.")
+            if same == 1:     # the small brain loves repeating itself: it isn't run twice
+                self.history.append(
+                    f"{n}. NOT DONE: {self.say(step, pick)} was the step just before. The "
+                    f"window in front is now '{title}'. Do the NEXT part of the goal.")
+                continue
+            if act == "open_app" and _already_open(str(step.get("name") or ""), title):
+                self.history.append(
+                    f"{n}. NOT DONE: {step.get('name')} is already open and in front. Do the "
+                    "next part of the goal (type, click or keys).")
+                same = 1
+                continue
             if act in ("done", "fail"):
                 word = "Done" if act == "done" else "Couldn't finish"
                 return self.report(goal, f"{word}: {str(step.get('summary') or '').strip()}")
@@ -272,6 +282,11 @@ class Autopilot:
 
 class Stopped(Exception):
     pass
+
+
+def _already_open(name: str, title: str) -> bool:
+    words = [w for w in re.findall(r"[a-z0-9]+", name.lower()) if len(w) > 2]
+    return bool(words) and all(w in title.lower() for w in words)
 
 
 def _int(v: Any) -> int:
