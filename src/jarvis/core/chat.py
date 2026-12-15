@@ -351,6 +351,10 @@ NOTHING_RAN = ("\n\n(Correction: no tool ran for that, so nothing was actually d
                "Check that Full PC control is on in Settings > PC control and ask again.)")
 
 
+_HOWTO = re.compile(r"\b(how|why|what('?s| is| are)|best|tips?|settings?|model|print|slice|"
+                    r"draw|sketch|design|prompt|picture|image|blender|filament|layer)\b", re.I)
+
+
 def pc_job(text: str) -> bool:
     return bool(_PC_JOB.search(text))
 
@@ -452,6 +456,8 @@ class ChatService:
         # tool groups offered only when the talk is about them (keeps the small model's
         # prompt short): (name prefix, words that switch them on)
         self.gates: list[tuple[str, re.Pattern[str]]] = []
+        # learn mode's notes: (question) -> best matching notes, added to how-to answers
+        self.knowledge: Callable[[str], list[Any]] | None = None
         # Rough budget: ~3 characters per token, keeping room for the system prompt and reply.
         self.history_chars = max(2000, (num_ctx - 1500) * 3)
         self._learning: set[asyncio.Task[list[str]]] = set()
@@ -715,6 +721,16 @@ class ChatService:
             yield ChatChunk(done=True, done_reason="stop")
             await self._add(conversation_id, "assistant", reply, model="", status="ok")
             return
+        if not guest and self.knowledge is not None and _HOWTO.search(text):
+            try:
+                found = await asyncio.to_thread(self.knowledge, text)
+            except OSError:
+                found = []
+            if found:
+                best = found[0][1][:1200]
+                note = (note + "\n" if note else "") + (
+                    "From your own learned notes (use if it helps, say it's from your notes):\n"
+                    + best)
         model = await self.brain()
         messages = await self.build_messages(conversation_id, model, query=text, note=note,
                                              recall=remember and not guest)

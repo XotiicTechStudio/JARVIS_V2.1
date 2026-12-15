@@ -205,6 +205,9 @@ class Engine:
             "setup.get_ollama": self.setup_get_ollama,
             "activity.recent": self.activity,
             "logs.recent": self.logs_recent,
+            "learn.status": self.learn_status, "learn.start": self.learn_start,
+            "learn.stop": self.learn_stop, "learn.notes": self.learn_notes,
+            "learn.delete": self.learn_delete,
             "notifications.recent": self.notifications,
             "notifications.read_all": self.read_all,
             "approvals.pending": self.approvals,
@@ -1981,6 +1984,48 @@ class Engine:
             for c in await self._dchat.conversations(limit=10_000):
                 with contextlib.suppress(Exception):
                     await self._dchat.delete(c.id)
+
+    # ---- Learn mode: only the user starts it (from the Learn page). It adds notes, nothing else.
+
+    async def learn_status(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.core.learning import DURATIONS, TOPICS
+
+        st = await asyncio.to_thread(self.s.learner.status)
+        return {**st, "durations": list(DURATIONS), "suggested": list(TOPICS)}
+
+    async def learn_start(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.core.learning import DURATIONS
+
+        length = str(p.get("duration") or "")
+        if length not in DURATIONS:
+            raise BadRequest(f"'duration' must be one of {', '.join(DURATIONS)}")
+        topics = p.get("topics")
+        if not isinstance(topics, list) or not all(isinstance(t, str) for t in topics):
+            raise BadRequest("'topics' must be a list of text")
+        try:
+            self.s.learner.start(DURATIONS[length], [t[:150] for t in topics[:10]])
+        except ValueError as e:
+            raise BadRequest(str(e)) from None
+        await self.s.audit.record(USER, "learn.start", "ok", {"duration": length,
+                                                              "topics": len(topics)})
+        return await self.learn_status({})
+
+    async def learn_stop(self, p: dict[str, Any]) -> dict[str, Any]:
+        await self.s.learner.stop()
+        await self.s.audit.record(USER, "learn.stop", "ok", {})
+        return await self.learn_status({})
+
+    async def learn_notes(self, p: dict[str, Any]) -> dict[str, Any]:
+        notes = await asyncio.to_thread(self.s.learner.notes)
+        return {"notes": [{"path": str(n.path), "title": n.title, "topic": n.topic,
+                           "when": datetime.fromtimestamp(n.when).isoformat(timespec="minutes"),
+                           "size": n.size} for n in notes[:500]]}
+
+    async def learn_delete(self, p: dict[str, Any]) -> dict[str, Any]:
+        ok = await asyncio.to_thread(self.s.learner.delete, _str(p, "path", 600))
+        if ok:
+            await self.s.audit.record(USER, "learn.delete", "ok", {})
+        return {"deleted": ok}
 
     def _log_file(self) -> Path | None:
         """The file the engine's log really goes to (from the running logger)."""

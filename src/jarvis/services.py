@@ -72,6 +72,7 @@ class Services:
     commitments: Any = None   # core.commitments.Commitments: saved reminders
     ringer: Any = None        # the task that rings them
     pictures: Any = None      # tools.images.Images: free pictures (make_image, Discord)
+    learner: Any = None       # core.learning.Learner: learn mode (notes from the web)
 
 
 Progress = Callable[[str, str, bool], None]
@@ -353,9 +354,43 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     problems = (not check.ok) + (not st.ready)
     step("health", "Health checks passed" if not problems
          else f"Health checks: {problems} warning{'s' if problems > 1 else ''}", not problems)
+    from jarvis.core.learning import Learner
+
+    async def study_think(system: str, prompt: str) -> str:
+        """Learn mode thinks with the brain already loaded for chat (no model swapping)."""
+        out = []
+        async for c in models.chat([{"role": "system", "content": system},
+                                    {"role": "user", "content": prompt}],
+                                   model=await chat.brain(), source="learn",
+                                   options={"num_ctx": settings.num_ctx, "temperature": 0.4}):
+            out.append(c.content)
+        return "".join(out)
+
+    async def study_search(q: str) -> str:
+        return str(await toolbox.tools["web_search"].run({"query": q}))
+
+    async def study_read(url: str) -> str:
+        return str(await toolbox.tools["read_webpage"].run({"url": url}))
+
+    learner = Learner(settings.files_dir / "Knowledge", study_think, study_search, study_read)
+
+    async def knowledge(a: dict[str, Any]) -> str:
+        found = await asyncio.to_thread(learner.find, str(a["query"]))
+        if not found:
+            return "Nothing in your learned notes about that."
+        return "From your learned notes:\n\n" + "\n\n".join(
+            f"({n.topic}) {text}" for n, text in found)
+
+    toolbox.add(_Tool("knowledge_search", "Look through the notes you made in learn mode "
+                      "(3D modelling, printing, drawing, image prompts and more) before "
+                      "answering a how-to question in those areas.", _Risk.SAFE, knowledge,
+                      {"query": _Param("string", "What to look up", max_len=200)}, ("query",),
+                      summary=lambda a: f"Notes: {str(a.get('query'))[:60]}"))
+    chat.knowledge = learner.find
     return Services(settings, bus, db, audit, approvals, permissions, presence, check, monitor,
                     notifications, prefs, models, chat, memory, people, toolbox, timers,
-                    projects, discord_chat, discord_db, describe, commitments, ringer, pictures)
+                    projects, discord_chat, discord_db, describe, commitments, ringer, pictures,
+                    learner)
 
 
 async def stop_services(services: Services) -> None:
@@ -364,6 +399,9 @@ async def stop_services(services: Services) -> None:
             services.timers.cancel_all()
         if services.ringer is not None:
             services.ringer.cancel()
+        if services.learner is not None:
+            with contextlib.suppress(Exception):
+                await services.learner.stop("JARVIS closed")
         await services.monitor.stop()
         # free the graphics card when JARVIS closes: his brains otherwise stay loaded in
         # Ollama for KEEP_ALIVE (30 min) and slow the PC down after he's gone
