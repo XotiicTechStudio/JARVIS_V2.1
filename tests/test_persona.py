@@ -66,7 +66,7 @@ def test_he_knows_his_app_features_and_whats_new_in_this_version():
 
     t = system_prompt("m")
     for feature in ("Linked PCs", "Send JARVIS to another PC", "Call JARVIS back", "Live view",
-                    "Stock World", "Agent World", "removed", "Approvals", f"version {__version__}"):
+                    "Stock World", "Agent World", "NEXORA", "stock_world", "Approvals", f"version {__version__}"):
         assert feature in t, feature
     # bumping the version without telling him what's new fails here
     assert f"New in {__version__}:" in WHATS_NEW
@@ -102,6 +102,6 @@ def test_whats_new_is_answered_from_the_real_list():
         assert asks_whats_new(t), t
     for t in ("what's new with you today?", "tell me something new"):
         assert not asks_whats_new(t), t
-    r = whats_new_reply("0.3.15")
-    assert "0.3.15" in r and "picture" in r and "eufyMake" in r and "\n- " in r
+    r = whats_new_reply("0.3.16")
+    assert "0.3.16" in r and "NEXORA" in r and "paper" in r and "\n- " in r
     assert ABOUT_APP.search("so you're not able to connect to my printer")

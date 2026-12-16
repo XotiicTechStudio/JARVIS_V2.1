@@ -26,7 +26,7 @@ public sealed class WorldsView : UserControl
     private static readonly HttpClient Http = new(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(1.5) };
 
     public static World Stock => new(
-        "Stock World", "NEXORA: the trading desk, its seven workers, the globe city and Boss Man.",
+        "NEXORA", "Your paper-trading app: the bots, the watchlist, past days, All charts, the globe city and Boss Man.",
         "Paper trading by default: real money stays locked", "Warn",
         new[]
         {
@@ -47,10 +47,10 @@ public sealed class WorldsView : UserControl
         new[]
         {
             "Seven Python workers trade SPY with fixed, tested rules; Scout studies them and suggests changes you approve or undo.",
-            "Starts on recorded SPY history (replay), so it works offline. Alpaca paper is optional and needs your own keys, entered in NEXORA's Broker setup.",
+            "Auto paper: at every market open the bots trade the Alpaca PAPER account by themselves and close everything before the bell. Paper money only.",
             "Live trading has its own manual switch inside NEXORA. JARVIS never turns it on.",
-            "Watchlist: 7 bots per symbol paper trade QQQ, AAPL, MSFT, NVDA, AMZN, META, TSLA, BTC, ETH, SOL (crypto during 9:30-16:00 ET) plus the 5 most-traded stocks of the day, each with its own budget and ledger. All charts shows every one live.",
-            "Closing the NEXORA window keeps its workers running: use Exit NEXORA in its menu to stop them.",
+            "Watchlist: 6 bots per symbol (the two that failed the exam are benched) paper trade QQQ, AAPL, MSFT, NVDA, AMZN, META, TSLA, BTC, ETH, SOL (crypto during 9:30-16:00 ET) plus the 5 most-traded stocks of the day, each with its own budget and ledger. All charts shows every one live.",
+            "Ask JARVIS \"how did the bots do today?\" or \"show past days\": he reads NEXORA (he can't trade).",
         },
         async dir =>
         {
@@ -67,8 +67,22 @@ public sealed class WorldsView : UserControl
                 var net = (double?)x?["net"] ?? 0;
                 sb.AppendLine($"{(string?)x?["symbol"],-8}  {((bool?)x?["holding"] == true ? "HOLDING" : "flat   ")}  trades {(int?)x?["trades"] ?? 0,2}  net {net,8:+0.000;-0.000}   {(string?)x?["note"]}");
             }
-            sb.Append($"Total paper net: {(double?)js?["net"] ?? 0:+0.000;-0.000}");
-            return sb.ToString();
+            sb.AppendLine($"Total paper net today: {(double?)js?["net"] ?? 0:+0.000;-0.000}");
+            // past days: realized results per day from NEXORA's ledgers (GET /api/history)
+            try
+            {
+                var hreq = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{(int)info["port"]!}/api/history");
+                hreq.Headers.Add("X-Nexora", (string)info["token"]!);
+                using var hr = await Http.SendAsync(hreq);
+                var days = JsonNode.Parse(await hr.Content.ReadAsStringAsync())?["days"]?.AsArray();
+                sb.AppendLine();
+                sb.AppendLine("PAST DAYS (closed trades, paper)");
+                if (days is null || days.Count == 0) sb.AppendLine("No finished paper days yet.");
+                else foreach (var d in days.Take(10))
+                    sb.AppendLine($"{(string?)d?["day"]}  net {(double?)d?["net"] ?? 0,8:+0.000;-0.000}  sells {(int?)d?["trades"] ?? 0,3}{((bool?)d?["open"] == true ? "  (positions still open)" : "")}");
+            }
+            catch (Exception) { sb.AppendLine("Past days need NEXORA 1.4.1 or newer."); }
+            return sb.ToString().TrimEnd();
         });
 
     public static World Agents => new(
@@ -245,7 +259,7 @@ public sealed class WorldsView : UserControl
         if (_w.Live is not null)
         {
             try { _live.Text = up ? await _w.Live(_w.DataDir) : $"Start {_w.Title} to see the watchlist."; }
-            catch (Exception) { _live.Text = "The watchlist needs the newer NEXORA (run from NEXORA-Source)."; }
+            catch (Exception) { _live.Text = "The watchlist needs NEXORA 1.4.1 or newer."; }
         }
     }
 
@@ -258,7 +272,7 @@ public sealed class WorldsView : UserControl
             var url = $"http://127.0.0.1:{(int)info!["port"]!}/charts.html#{(string)info["token"]!}";
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
-        catch (Exception) { _status.Text = "Start Stock World first, then open All charts."; }
+        catch (Exception) { _status.Text = "Start NEXORA first, then open All charts."; }
     }
 
     private void Open()

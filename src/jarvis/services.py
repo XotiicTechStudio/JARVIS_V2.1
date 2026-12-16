@@ -277,6 +277,9 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     from jarvis.tools import everyday
 
     everyday.install(toolbox)
+    from jarvis.tools import worlds as world_tools
+
+    world_tools.install(toolbox)  # Stock World (NEXORA): read-only results, market hours, open it
     from jarvis.visuals import tool as visual_tools
 
     visual_tools.install(toolbox, bus.publish)  # cards beside his reply (Roamies' draw tool)
