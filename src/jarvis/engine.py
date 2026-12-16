@@ -306,6 +306,8 @@ class Engine:
             "updates.install": self.updates_install,
             "avatar.info": self.avatar_info,
             "web.open": self.web_open,
+            "nexora.status": self.nexora_status,
+            "app.whats_new": self.app_whats_new,
             "voice.download": self.voice_download,
             "game.status": self.game_status,
             "pc.full_control": self.full_control,
@@ -2506,6 +2508,43 @@ class Engine:
         if self.bot is not None:
             await self.bot.leave()
         return await self.discord_status(p)
+
+    async def nexora_status(self, p: dict[str, Any]) -> dict[str, Any]:
+        """NEXORA (the Stock World app), read-only: market hours in this PC's time, today's
+        watchlist and past days, read from NEXORA on 127.0.0.1. Nothing here can trade."""
+        import httpx
+
+        from jarvis.tools import worlds
+
+        out: dict[str, Any] = {"hours": worlds.market_hours(), "running": False,
+                               "installed": worlds.installed_exe() is not None,
+                               "today": None, "days": [], "charts": ""}
+        svc = worlds.service()
+        if svc is None:
+            return out
+        base, token = svc
+        try:
+            async with httpx.AsyncClient(timeout=8) as c:
+                wl = (await c.get(base + "/api/watchlist", headers={"X-Nexora": token})).json()
+                hist = (await c.get(base + "/api/history", headers={"X-Nexora": token})).json()
+        except (httpx.HTTPError, ValueError):
+            return out
+        out.update(running=True, today=wl, days=(hist or {}).get("days", [])[:30],
+                   charts=f"{base}/charts.html#{token}")
+        return out
+
+    async def app_whats_new(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Every version's what's-new list (the same text JARVIS knows), newest first."""
+        from jarvis import __version__
+        from jarvis.core.persona import WHATS_NEW
+
+        items = []
+        for line in WHATS_NEW.splitlines():
+            head, _, body = line.lstrip("- ").partition(": ")
+            ver = head.replace("New in", "").replace("In", "").strip()
+            parts = [x.strip() for x in re.split(r";\s*", body) if x.strip()]
+            items.append({"version": ver, "items": parts})
+        return {"version": __version__, "releases": items}
 
     async def web_open(self, p: dict[str, Any]) -> dict[str, Any]:
         return {"url": await self.open_command_center()}
