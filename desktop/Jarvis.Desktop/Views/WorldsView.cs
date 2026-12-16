@@ -18,7 +18,8 @@ namespace Jarvis.Desktop.Views;
 public sealed class WorldsView : UserControl
 {
     public sealed record World(string Title, string Subtitle, string Tag, string TagBrush,
-        string[] Exes, string DataDir, Func<string, Task<bool>> IsUp, string[] Facts);
+        string[] Exes, string DataDir, Func<string, Task<bool>> IsUp, string[] Facts,
+        Func<string, Task<string>>? Live = null);
 
     private static string Local => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     private static string Docs => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
@@ -48,7 +49,26 @@ public sealed class WorldsView : UserControl
             "Seven Python workers trade SPY with fixed, tested rules; Scout studies them and suggests changes you approve or undo.",
             "Starts on recorded SPY history (replay), so it works offline. Alpaca paper is optional and needs your own keys, entered in NEXORA's Broker setup.",
             "Live trading has its own manual switch inside NEXORA. JARVIS never turns it on.",
+            "Watchlist: 7 bots per symbol paper trade QQQ, AAPL, MSFT, NVDA, AMZN, META, TSLA, BTC, ETH, SOL (crypto during 9:30-16:00 ET) plus the 5 most-traded stocks of the day, each with its own budget and ledger. All charts shows every one live.",
             "Closing the NEXORA window keeps its workers running: use Exit NEXORA in its menu to stop them.",
+        },
+        async dir =>
+        {
+            var info = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(dir, "service.json")));
+            var req = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{(int)info!["port"]!}/api/watchlist");
+            req.Headers.Add("X-Nexora", (string)info["token"]!);
+            using var r = await Http.SendAsync(req);
+            var js = JsonNode.Parse(await r.Content.ReadAsStringAsync());
+            var rows = js?["symbols"]?.AsArray();
+            if (rows is null || rows.Count == 0) return "The watchlist isn't running. Start it in NEXORA (POST /api/watchlist/start).";
+            var sb = new System.Text.StringBuilder();
+            foreach (var x in rows)
+            {
+                var net = (double?)x?["net"] ?? 0;
+                sb.AppendLine($"{(string?)x?["symbol"],-8}  {((bool?)x?["holding"] == true ? "HOLDING" : "flat   ")}  trades {(int?)x?["trades"] ?? 0,2}  net {net,8:+0.000;-0.000}   {(string?)x?["note"]}");
+            }
+            sb.Append($"Total paper net: {(double?)js?["net"] ?? 0:+0.000;-0.000}");
+            return sb.ToString();
         });
 
     public static World Agents => new(
@@ -79,8 +99,10 @@ public sealed class WorldsView : UserControl
 
     private readonly World _w;
     private readonly TextBlock _status = Ui.Text("Checking…", "Body", 15, wrap: true);
+    private readonly TextBlock _hours = Ui.Text("", "Body", 14, "Accent", wrap: true);
     private readonly TextBlock _where = Ui.Text("", "Small", 11.5, "Muted", wrap: true);
     private readonly Button _open;
+    private readonly TextBlock _live = new() { FontFamily = new System.Windows.Media.FontFamily("Consolas"), FontSize = 12.5, TextWrapping = TextWrapping.NoWrap };
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(4) };
 
     public WorldsView(World w)
@@ -89,12 +111,34 @@ public sealed class WorldsView : UserControl
         var g = PageGrid.Make(w.Title, w.Subtitle, Ui.Tag(w.Tag, w.TagBrush));
         _open = Ui.Button("Open " + w.Title, "", primary: true, click: (_, _) => Open());
         var top = new StackPanel();
+        if (w.Live is not null)
+        {
+            _hours.Margin = new Thickness(0, 0, 0, 8);
+            top.Children.Add(_hours);
+        }
         top.Children.Add(_status);
         _open.Margin = new Thickness(0, 12, 0, 0);
         _open.HorizontalAlignment = HorizontalAlignment.Left;
-        top.Children.Add(_open);
+        if (w.Live is not null)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            top.Children.Add(row);
+            top.Children.Remove(_open);
+            row.Children.Add(_open);
+            var charts = Ui.Button("All charts", "\uE9D9", click: async (_, _) => await OpenCharts());
+            charts.Margin = new Thickness(8, 12, 0, 0);
+            row.Children.Add(charts);
+        }
+        else top.Children.Add(_open);
         _where.Margin = new Thickness(0, 10, 0, 0);
         top.Children.Add(_where);
+        if (w.Live is not null)
+        {
+            var auto = new CheckBox { Content = "Start NEXORA with JARVIS (it paper trades by itself when the market opens)", Margin = new Thickness(0, 10, 0, 0),
+                                      IsChecked = Services.PrefsStore.Bool("nexora_autostart", true) };
+            auto.Click += (_, _) => Services.PrefsStore.Write("nexora_autostart", auto.IsChecked == true);
+            top.Children.Add(auto);
+        }
 
         var facts = new StackPanel();
         foreach (var f in w.Facts)
@@ -106,11 +150,20 @@ public sealed class WorldsView : UserControl
 
         var body = new Grid();
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition());
         body.Children.Add(Ui.Section("Status", top, glyph: ""));
+        if (w.Live is not null)
+        {
+            _live.Foreground = Ui.B("Text");
+            var live = Ui.Section("Watchlist (paper money)", Ui.Scroll(_live), glyph: "\uE9D2");
+            live.Margin = new Thickness(0, 12, 0, 0);
+            Grid.SetRow(live, 1);
+            body.Children.Add(live);
+        }
         var about = Ui.Section("How it works", Ui.Scroll(facts), glyph: "");
         about.Margin = new Thickness(0, 12, 0, 0);
-        Grid.SetRow(about, 1);
+        Grid.SetRow(about, 2);
         body.Children.Add(about);
         PageGrid.Put(g, body, 2);
         Content = g;
@@ -122,14 +175,65 @@ public sealed class WorldsView : UserControl
 
     private string? Exe => _w.Exes.FirstOrDefault(File.Exists);
 
+    /// <summary>When JARVIS starts: start NEXORA in the background (no window) if it isn't running and
+    /// "Start with JARVIS" is on. NEXORA's own Auto paper setting then starts the SPY paper session and
+    /// the watchlist; they wait for the open and trade on the Alpaca PAPER account only. The updated
+    /// source copy (NEXORA-Source) is preferred over the older installed exe.</summary>
+    public static async Task AutoStartStockAsync()
+    {
+        if (!Services.PrefsStore.Bool("nexora_autostart", true)) return;
+        var w = Stock;
+        try { if (await w.IsUp(w.DataDir)) return; } catch (Exception) { }
+        var src = Path.Combine(Docs, "NEXORA-Source");
+        try
+        {
+            if (File.Exists(Path.Combine(src, "nexora", "__main__.py")))
+                Process.Start(new ProcessStartInfo("python", "-m nexora --no-browser") { WorkingDirectory = src, CreateNoWindow = true, UseShellExecute = false });
+            else if (w.Exes.FirstOrDefault(File.Exists) is { } exe)
+                Process.Start(new ProcessStartInfo(exe, "--no-browser") { WorkingDirectory = Path.GetDirectoryName(exe)!, UseShellExecute = false });
+        }
+        catch (Exception) { }  // no Python / no NEXORA: the page says so
+    }
+
     private async Task<bool> Up()
     {
         try { return await _w.IsUp(_w.DataDir); }
         catch (Exception) { return false; }   // not running, no info file yet, or not answering
     }
 
+    /// <summary>US stock market hours (9:30-16:00 New York) in this PC's own time zone, whether it is open
+    /// now, and how long until it opens or closes. Weekends are closed; exchange holidays aren't known here.</summary>
+    public static string MarketHours(DateTime utcNow)
+    {
+        var ny = TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time");
+        var me = TimeZoneInfo.Local;
+        var nyNow = TimeZoneInfo.ConvertTimeFromUtc(utcNow, ny);
+        DateTime Local(DateTime nyDay, int h, int m) =>
+            TimeZoneInfo.ConvertTimeToUtc(nyDay.Date.AddHours(h).AddMinutes(m), ny).ToLocalTime();
+        var day = nyNow.Date;
+        var open = Local(day, 9, 30);
+        var close = Local(day, 16, 0);
+        var nowLocal = utcNow.ToLocalTime();
+        var zone = me.IsDaylightSavingTime(nowLocal) ? me.DaylightName : me.StandardName;
+        var abbr = string.Concat(zone.Split(' ').Where(x => x.Length > 0).Select(x => x[0]));
+        string T(DateTime t) => t.ToString("h:mm tt");
+        string Left(TimeSpan d) => d.TotalHours >= 1 ? $"{(int)d.TotalHours}h {d.Minutes}m" : $"{Math.Max(0, d.Minutes)}m";
+        bool weekday = nyNow.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday);
+        string state;
+        if (weekday && nowLocal >= open && nowLocal < close) state = $"OPEN now: closes in {Left(close - nowLocal)}";
+        else if (weekday && nowLocal < open) state = $"Closed: opens in {Left(open - nowLocal)}";
+        else
+        {
+            var next = day.AddDays(1);
+            while (next.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) next = next.AddDays(1);
+            state = $"Closed: next open {Local(next, 9, 30):ddd} {T(Local(next, 9, 30))}";
+        }
+        return $"Market hours today: opens {T(open)}, closes {T(close)} ({abbr}, your time).   {state}";
+    }
+
     private async Task Refresh()
     {
+        if (_w.Live is not null) _hours.Text = MarketHours(DateTime.UtcNow);
         var exe = Exe;
         var up = await Up();
         _status.Text = up ? $"{_w.Title} is running. Open brings its window to the front."
@@ -137,6 +241,23 @@ public sealed class WorldsView : UserControl
             : $"{_w.Title} is not running. Open starts it.";
         _open.IsEnabled = exe is not null;
         _where.Text = exe is null ? "Looked in:\n" + string.Join("\n", _w.Exes) : "App: " + exe;
+        if (_w.Live is not null)
+        {
+            try { _live.Text = up ? await _w.Live(_w.DataDir) : $"Start {_w.Title} to see the watchlist."; }
+            catch (Exception) { _live.Text = "The watchlist needs the newer NEXORA (run from NEXORA-Source)."; }
+        }
+    }
+
+    /// <summary>The big screen: every symbol's live chart and what each bot is doing (NEXORA's charts.html).</summary>
+    private async Task OpenCharts()
+    {
+        try
+        {
+            var info = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(_w.DataDir, "service.json")));
+            var url = $"http://127.0.0.1:{(int)info!["port"]!}/charts.html#{(string)info["token"]!}";
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception) { _status.Text = "Start Stock World first, then open All charts."; }
     }
 
     private void Open()

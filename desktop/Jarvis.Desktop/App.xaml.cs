@@ -65,6 +65,7 @@ public partial class App : Application
         try
         {
             Engine.Start();
+            if (Snapshot.Folder is null) _ = Views.WorldsView.AutoStartStockAsync(); // NEXORA paper trades at the open
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
