@@ -890,3 +890,14 @@
 - Mac/Linux app (qtapp): your own name everywhere (brand.py), NEXORA page, Name step in setup, How JARVIS shows up (window + dock, just the window, web panel), quit on close (option to keep in the menu bar), dock hides while the web panel is open. Checked with snapshots named "Friday".
 - Release: D:\JARVIS Build\release\JARVIS-Setup-0.3.17.exe, SHA-256 4349ddc34f21d8baefd75458d51f0eff5ddbaad9cff1b8e45b73d3fe00c7e2cc. Installed over 0.3.16. 554 tests pass, ruff + mypy clean.
 - Notices: docs/release/DISCORD_ANNOUNCEMENT_v0.3.17.md (3 posts) and GITHUB_RELEASE_v0.3.17.md. Public repo README updated (JARVIS-Releases); installer staged in its release-files. Not pushed or published; the Mac .dmg needs a push to main (GitHub Actions).
+
+## 2026-12-16: webcam features (for 0.3.18; the user has no webcam yet)
+- src/jarvis/camera: off by default, all local, frames never saved; only face numbers (data/camera/owner.npy). Models download once into data/camera/models and are checked by SHA-256 (MediaPipe face landmarker + gestures, OpenCV YuNet + SFace).
+- Knows the owner in any outfit (SFace face numbers, learns new looks while sure; checked on photos: same face 0.88-1.00 through light/colour/hat changes, other person 0.13).
+- Advanced expressions: 52 face muscle scores vs the owner's own resting face (happy, sad, angry, surprised, scared, disgusted, confused) plus tired (eyes closing share, yawns), stressed (brows down + pressed lips over a minute) and focused; a mood note goes into chat so he adapts.
+- Away/back + double clap (mic, numpy): "Welcome back, boss", how long you were gone, NEXORA paper results (weekdays), what the agents did (Agent World's jobs.sqlite, read-only), what JARVIS did (audit log) and notices. Without a webcam: a double clap after 10 quiet minutes.
+- Hand signs: thumbs up/down answer a single safe approval (never a risky one, never guesses between two), open palm stops him talking.
+- Tools: camera_look (what's this, labels, receipt), camera_measure (coin/card/ruler scale), camera_model (for model_make), camera_status. Printer watch: warns after two failing looks 3 min apart (can't pause the printer).
+- Settings > Camera on Windows, the web panel and the Mac app, with a red CAMERA ON light (and a tray notice on Windows).
+- Installer ships mediapipe + cv2 (matplotlib no longer excluded: mediapipe imports it). 575 tests pass, ruff + mypy clean.
+- Not tested with a real webcam (none on this PC). Next: test when the user plugs one in; release as 0.3.18.

@@ -771,6 +771,11 @@ class SettingsPage(Page):
         self.cloud = CloudPanel(bridge, self.toast)
         right.addWidget(self.cloud)
 
+        from jarvis.qtapp.camerapanel import CameraPanel
+
+        self.camera = CameraPanel(bridge, self.toast)
+        right.addWidget(self.camera)
+
         about = Panel("About")
         about.body.addWidget(label(f"J.A.R.V.I.S. v{__version__} · Made by XotiicTech · "
                                    "xotiictech.net"))
@@ -786,6 +791,7 @@ class SettingsPage(Page):
         self.bridge.call("models.list", done=self._models)
         self.bridge.call("persona.get", done=self._show_persona)
         self.bridge.call("voice.status", done=self._voice)
+        self.camera.refresh()
         self.bridge.call("pc.full_control", done=lambda r, e: self.full.setChecked(
             bool(isinstance(r, dict) and r.get("on"))))
         self.bridge.call("game.status", done=self._game)
