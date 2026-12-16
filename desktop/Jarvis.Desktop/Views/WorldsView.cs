@@ -187,10 +187,11 @@ public sealed class WorldsView : UserControl
         var src = Path.Combine(Docs, "NEXORA-Source");
         try
         {
-            if (File.Exists(Path.Combine(src, "nexora", "__main__.py")))
-                Process.Start(new ProcessStartInfo("python", "-m nexora --no-browser") { WorkingDirectory = src, CreateNoWindow = true, UseShellExecute = false });
-            else if (w.Exes.FirstOrDefault(File.Exists) is { } exe)
+            // the installed NEXORA first (it is rebuilt with each release); the source folder only as a fallback
+            if (w.Exes.FirstOrDefault(File.Exists) is { } exe)
                 Process.Start(new ProcessStartInfo(exe, "--no-browser") { WorkingDirectory = Path.GetDirectoryName(exe)!, UseShellExecute = false });
+            else if (File.Exists(Path.Combine(src, "nexora", "__main__.py")))
+                Process.Start(new ProcessStartInfo("python", "-m nexora --no-browser") { WorkingDirectory = src, CreateNoWindow = true, UseShellExecute = false });
         }
         catch (Exception) { }  // no Python / no NEXORA: the page says so
     }
