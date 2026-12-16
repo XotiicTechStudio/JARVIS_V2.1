@@ -35,6 +35,10 @@ dependencies = [
     "aiohttp>=3.9,<4",
     # screenshots on macOS/Linux and preparing the face picture
     "pillow>=10,<14",
+    # the webcam (opt-in, all local): face recognition (OpenCV contrib), expressions and hand
+    # signs (MediaPipe; it brings its own OpenCV contrib build and needs matplotlib)
+    "opencv-contrib-python>=4.10,<6",
+    "mediapipe>=0.10.14,<2",
 ]
 
 [project.optional-dependencies]

@@ -13,7 +13,7 @@ MAC = sys.platform == "darwin"
 datas, binaries, hidden = [], [], []
 pkgs = ["faster_whisper", "ctranslate2", "piper", "piper_tts", "openwakeword", "soundcard",
         "sounddevice", "onnxruntime", "tokenizers", "alembic", "jarvis", "discord", "davey",
-        "nacl", "aiohttp"]
+        "nacl", "aiohttp", "mediapipe", "cv2"]  # webcam: face, hands, expressions
 for pkg in pkgs:
     try:
         d, b, h = collect_all(pkg)
@@ -41,7 +41,7 @@ a = Analysis(
                "PySide6.QtMultimedia", "PySide6.QtQuick", "PySide6.QtQml", "PySide6.QtPdf",
                "PySide6.QtCharts", "PySide6.QtDataVisualization", "webview"] if MAC
               else ["PySide6", "shiboken6"])
-    + ["pyqtgraph", "qasync", "tkinter", "matplotlib", "IPython", "pytest", "mypy", "ruff",
+    + ["pyqtgraph", "qasync", "tkinter", "IPython", "pytest", "mypy", "ruff",
        "jarvis.ui.main_window", "jarvis.app"],
     noarchive=False,
 )
