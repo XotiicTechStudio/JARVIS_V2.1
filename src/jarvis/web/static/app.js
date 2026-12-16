@@ -75,8 +75,53 @@ function show(name) {
      assistant: loadPersona, system: loadSystem, setup: loadSetup, nexora: loadNexora, whatsnew: loadWhatsNew })[name]?.();
 }
 
+// --- the assistant's name: J.A.R.V.I.S. unless the user chose another (Settings or first setup).
+// With another name, every "JARVIS" / "J.A.R.V.I.S." shown on the page uses it instead.
+const brand = { display: "J.A.R.V.I.S.", name: "JARVIS", observer: null };
+const BRAND_WORD = /(^|[^\w\\/.-])JARVIS(?![\w\\/]| Files| Build| Code|\.exe)/g;
+function brandSay(text) {
+  if (brand.display === "J.A.R.V.I.S." || !text || text.indexOf("J") < 0) return text;
+  return text.split("J.A.R.V.I.S.").join(brand.display).replace(BRAND_WORD, (_m, pre) => pre + brand.name);
+}
+function brandWalk(root) {
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const t = brandSay(n.nodeValue);
+    if (t !== n.nodeValue) n.nodeValue = t;
+  }
+  if (root.querySelectorAll) {
+    root.querySelectorAll("[placeholder],[title]").forEach((el) => {
+      for (const a of ["placeholder", "title"]) {
+        const v = el.getAttribute(a);
+        if (v && brandSay(v) !== v) el.setAttribute(a, brandSay(v));
+      }
+    });
+  }
+}
+function loadBrand() {
+  call("persona.get").then((r) => {
+    const d = String((r.persona && r.persona.name) || "J.A.R.V.I.S.");
+    brand.display = d;
+    brand.name = /^([A-Za-z]\.)+[A-Za-z]?\.?$/.test(d) ? d.replace(/\./g, "").toUpperCase() : d;
+    if (d === "J.A.R.V.I.S.") return;
+    document.title = brandSay(document.title);
+    brandWalk(document.body);
+    if (!brand.observer) {
+      brand.observer = new MutationObserver((list) => {
+        for (const m of list) {
+          if (m.type === "characterData") { const t = brandSay(m.target.nodeValue); if (t !== m.target.nodeValue) m.target.nodeValue = t; }
+          m.addedNodes.forEach((n) => { if (n.nodeType === 3) { const t = brandSay(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; } else if (n.nodeType === 1) brandWalk(n); });
+        }
+      });
+      brand.observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    }
+  }).catch(() => {});
+}
+on("changed", (d) => { if (d && d.method === "persona.set") location.reload(); });
+
 function refreshAll() {
-  call("hello").then((h) => { $("version").textContent = "v" + h.version; document.title = h.name; }).catch(() => {});
+  loadBrand();
+  call("hello").then((h) => { $("version").textContent = "v" + h.version; document.title = brandSay(h.name); }).catch(() => {});
   call("metrics").then(showMetrics).catch(() => {});
   call("avatar.info").then(loadPhotoFace).catch(() => {});
   call("voice.status").then((v) => { showVoiceState(v.state, v.error); showMute(!!v.muted, false); showSound(!!v.speaker_muted); }).catch(() => {});

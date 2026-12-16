@@ -66,7 +66,8 @@ def test_he_knows_his_app_features_and_whats_new_in_this_version():
 
     t = system_prompt("m")
     for feature in ("Linked PCs", "Send JARVIS to another PC", "Call JARVIS back", "Live view",
-                    "Stock World", "Agent World", "NEXORA", "stock_world", "Approvals", f"version {__version__}"):
+                    "Stock World", "Agent World", "NEXORA", "stock_world", "Approvals",
+                    f"version {__version__}"):
         assert feature in t, feature
     # bumping the version without telling him what's new fails here
     assert f"New in {__version__}:" in WHATS_NEW

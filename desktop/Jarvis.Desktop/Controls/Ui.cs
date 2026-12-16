@@ -31,7 +31,7 @@ public static class Ui
 
     public static TextBlock Text(string text, string style = "Body", double? size = null, string? brush = null, bool wrap = false, FontWeight? weight = null)
     {
-        var t = new TextBlock { Text = text, Style = R<Style>(style) };
+        var t = new TextBlock { Text = Services.Brand.Say(text), Style = R<Style>(style) };
         if (size is double s) t.FontSize = s;
         if (brush is not null) t.Foreground = B(brush);
         if (wrap) { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; }

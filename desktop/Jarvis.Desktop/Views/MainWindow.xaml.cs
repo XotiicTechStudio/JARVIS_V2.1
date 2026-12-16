@@ -43,6 +43,13 @@ public partial class MainWindow : Window
         App.Engine.Exited += _ => SetOnline(false, "Engine stopped");
         Shell.OnlineChanged += SetOnline;
         Closed += (_, _) => Shell.OnlineChanged -= SetOnline;
+        // Closing the window quits JARVIS completely (engine, voice, hub, orb), so nothing keeps
+        // running in the background, unless "keep running in the tray" is on in Settings.
+        Closing += (_, _) =>
+        {
+            if (!Shell.Exiting && !PrefsStore.Bool("keep_in_tray", false))
+                Dispatcher.BeginInvoke(Shell.Exit);
+        };
         SetMode(false);
         App.Engine.EventReceived += OnModeEvent;
         Closed += (_, _) => App.Engine.EventReceived -= OnModeEvent;

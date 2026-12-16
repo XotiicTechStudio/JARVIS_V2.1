@@ -172,7 +172,11 @@ async def start_services(settings: Settings, progress: Progress | None = None) -
     models.starter = ollama_starter(settings.ollama_url)
     await models.load()  # never fails start-up: an offline Ollama is shown as a status
     if not models.status.online and models.starter is not None:
-        models.wake_task = asyncio.get_running_loop().create_task(models.wake())
+        # Ollama is installed but not running: start it and wait (about 5 s) so JARVIS is
+        # ready when the window opens, instead of starting with "Ollama offline".
+        step("ai", "Starting Ollama...")
+        if not await models.wake():
+            models.wake_task = asyncio.get_running_loop().create_task(models.wake())
     models.start()
     st = models.status
     step("ai", f"AI model {st.model} connected" if st.ready

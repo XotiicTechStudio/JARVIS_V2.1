@@ -867,3 +867,19 @@
 - printer.connect() finds the eufyMake sign-in file itself (checks for the marker only) and passes it to ankerctl; nothing of it is shown or kept by JARVIS.
 - Live: imported 1 printer ("printer1"); `pppp lan-search` found it online on the LAN. XPRINT's start-up check now shows it set up.
 - Tests: tests/test_printer_signin.py (5).
+
+## 2026-12-16: v0.3.16 released and installed (NEXORA inside JARVIS, web panel as one app)
+- JARVIS reads NEXORA (read-only `stock_world` tool: today's bots, past days, market hours in your time, open NEXORA / All charts; it cannot trade). The Stock World page is now called NEXORA and shows past days.
+- Web panel caught up: NEXORA page, What's new page with every version, and the full Discord setup (servers, where he may talk, what he may do, join any call, answer messages that say jarvis).
+- How JARVIS shows up (Settings and tray): reactor hub, hologram face, just the orb, or one app with everything (the web panel). While the web panel is open, the hologram and orb hide and come back 4 s after the last page closes (engine event `web.clients`).
+- Release: `D:\JARVIS Build\release\JARVIS-Setup-0.3.16.exe` (191 MB), SHA-256 0d34c2daded0f9bfade1f1e9fb0bf28d51025bb5c85f8ca7bf2ddefebbfce61c. Installed over 0.3.15 (Windows lists 0.3.16); installed-app snapshot rendered all 40 screens.
+- Standalone NEXORA 1.4.1 release folder: `OneDrive\Documents\NEXORA-Releases\v1.4.1` (setup, portable zip, checksums, notes).
+- Note: the earlier "--snapshot hangs" was the test command splitting a path with a space; quote the folder.
+- Not pushed or published.
+
+## 2026-12-16: your own assistant name, X quits, Ollama start-up, NEXORA 1.4.2
+- The assistant's name is the user's choice: Settings → Assistant (already there) and a new "Name" step in the first setup (keep J.A.R.V.I.S., Nova, Atlas, Echo, or your own). With another name, every JARVIS / J.A.R.V.I.S. shown in the Windows app (titles, pages, tray, widgets) and the web panel uses it; program names and paths stay JARVIS. Default stays J.A.R.V.I.S. (Services/Brand.cs). Checked with a test copy named "Friday": all 40 snapshot screens.
+- Closing the main window now quits JARVIS completely (engine, voice, hub, orb), so nothing runs in the background; Settings has "Keep JARVIS running in the tray" for those who want it.
+- Start-up: if Ollama is installed but not running, JARVIS starts it and waits (about 4 s) before the window opens. Ollama is launched on its own (through `cmd /c start`), so closing or force-stopping JARVIS never closes Ollama.
+- NEXORA 1.4.2 (installed): each symbol trades only the bots that passed the 12-15 exam on it (others: the video ORB only), and an "Are the bots worth it?" scorecard (per bot, after fees, verdict after 20 market days) on All charts.
+- Tests: JARVIS 550 passed, ruff + mypy clean; NEXORA 157 run, 0 failures.

@@ -21,13 +21,13 @@ public sealed class Tray : IDisposable
     {
         _image = MakeIcon(64);
         SaveIconFile();
-        _icon = new Forms.NotifyIcon { Icon = _image, Text = "J.A.R.V.I.S. (click to show the reactor)", Visible = true };
+        _icon = new Forms.NotifyIcon { Icon = _image, Text = Brand.Say("J.A.R.V.I.S. (click to show the reactor)"), Visible = true };
         _icon.MouseClick += (_, e) =>
         {
             if (e.Button == Forms.MouseButtons.Left) Application.Current.Dispatcher.Invoke(Shell.ShowReactor);
         };
         var menu = new Forms.ContextMenuStrip();
-        void Add(string text, Action a) => menu.Items.Add(text, null, (_, _) => Application.Current.Dispatcher.Invoke(a));
+        void Add(string text, Action a) => menu.Items.Add(Brand.Say(text), null, (_, _) => Application.Current.Dispatcher.Invoke(a));
         Add("Show JARVIS reactor", Shell.ShowReactor);
         Add("Show floating orb", () => Shell.SetOrb(true));
         Add("Call JARVIS back to this PC", () => _ = Views.Transfer.Recall());

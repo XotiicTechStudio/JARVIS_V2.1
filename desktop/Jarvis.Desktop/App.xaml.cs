@@ -49,6 +49,8 @@ public partial class App : Application
         var snap = Array.IndexOf(e.Args, "--snapshot");
         if (snap >= 0 && snap + 1 < e.Args.Length) Snapshot.Folder = e.Args[snap + 1];
         Prefs = Prefs.Load(home);
+        Brand.Load();             // the assistant's name (J.A.R.V.I.S. unless the user chose another)
+        Brand.Hook();
         Th.Load();                // the colour theme (crimson by default), before any window
         Th.ApplyThemeFile(Resources);
         Reactor.ReducedMotion = Prefs.ReducedMotion;
@@ -86,6 +88,7 @@ public partial class App : Application
                 break;
             case "ready" when Snapshot.Folder is not null:
                 Info = data?.DeepClone();
+                await SyncName();
                 await TakeSnapshots();
                 break;
             case "approval.needed" when _started:
@@ -98,13 +101,28 @@ public partial class App : Application
             case "link.handoff" when _started:
                 Shell.Tray?.Notify($"Chat from {data?["from"]}", $"\"{data?["title"]}\" is waiting in Chat.");
                 break;
+            case "changed" when (data?["method"]?.ToString() == "persona.set"):
+                _ = SyncName();
+                break;
             case "ready":
                 Info = data?.DeepClone();
+                _ = SyncName();
                 if (_boot is not null) await _boot.FinishAsync();
                 _boot = null;
                 ShowMain();
                 break;
         }
+    }
+
+    /// <summary>Takes the assistant's name from the engine (it may change in the web panel too).</summary>
+    private static async Task SyncName()
+    {
+        try
+        {
+            var p = await Engine.Call("persona.get");
+            if (p?["persona"]?["name"]?.ToString() is { Length: > 0 } name) Brand.Set(name);
+        }
+        catch (Exception) { }
     }
 
     private async Task TakeSnapshots()

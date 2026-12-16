@@ -14,7 +14,7 @@ namespace Jarvis.Desktop.Views;
 /// <summary>First-run Setup Guide: Welcome, AI setup (real scan + downloads), Voice, Agents, Finish.</summary>
 public sealed class SetupGuide : Window
 {
-    private static readonly string[] StepNames = { "Welcome", "AI Setup", "Voice", "Agents", "Finish" };
+    private static readonly string[] StepNames = { "Welcome", "Name", "AI Setup", "Voice", "Agents", "Finish" };
     private readonly ContentControl _body = new();
     private readonly StackPanel _stepper = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Button _back;
@@ -131,9 +131,10 @@ public sealed class SetupGuide : Window
         _body.Content = _step switch
         {
             0 => Welcome(),
-            1 => AiSetup(),
-            2 => Voice(),
-            3 => Agents(),
+            1 => NameStep(),
+            2 => AiSetup(),
+            3 => Voice(),
+            4 => Agents(),
             _ => FinishStep(),
         };
     }
@@ -202,6 +203,66 @@ public sealed class SetupGuide : Window
         checks.Children.Add(Check("Customize your experience", "warn", "Start-up, sounds and desktop widgets: last step."));
     }
 
+    // ---- 1b. the assistant's name: keep J.A.R.V.I.S. (default) or choose your own ------------
+    private static UIElement NameStep()
+    {
+        var st = Page("Name your assistant", "Keep J.A.R.V.I.S., pick another ready-made assistant, or give him a name of your own. The name shows everywhere in the app and is the word you say to talk to him. You can change it any time in Settings.");
+        var status = Ui.Text("", "Small", 12, "Muted", wrap: true);
+        var own = Ui.Input("Your assistant's name, e.g. Friday", 20);
+        own.IsEnabled = false;
+        own.Margin = new Thickness(26, 2, 0, 6);
+        own.Width = 260;
+        own.HorizontalAlignment = HorizontalAlignment.Left;
+        async Task Save(JsonObject body)
+        {
+            try
+            {
+                var r = await App.Engine.Call("persona.set", body);
+                var name = r?["persona"]?["name"]?.ToString() ?? "";
+                Brand.Set(name);
+                status.Text = $"Saved: he is {name}. Say \"{r?["persona"]?["call_name"]}\" to talk to him.";
+            }
+            catch (EngineException ex) { status.Text = ex.Message; }
+        }
+        string current = Brand.Display;
+        var choices = new (string key, string label)[]
+        {
+            ("jarvis", "Keep J.A.R.V.I.S. (default)"),
+            ("friendly", "Nova: a friendly buddy"),
+            ("pro", "Atlas: straight to the point"),
+            ("chill", "Echo: a chill gamer"),
+        };
+        foreach (var (key, label) in choices)
+        {
+            var rb = new RadioButton { Content = label, GroupName = "assistant_name", Margin = new Thickness(0, 4, 0, 4), FontSize = 14,
+                                       IsChecked = key == "jarvis" ? Brand.IsDefault : current == label.Split(':')[0] };
+            rb.Checked += async (_, _) => { own.IsEnabled = false; await Save(new JsonObject { ["template"] = key }); };
+            st.Children.Add(rb);
+        }
+        bool custom = !Brand.IsDefault && choices.All(c => c.label.Split(':')[0] != current);
+        var mine = new RadioButton { Content = "My own name:", GroupName = "assistant_name", Margin = new Thickness(0, 4, 0, 0), FontSize = 14, IsChecked = custom };
+        if (custom) { own.Text = current; own.IsEnabled = true; }
+        mine.Checked += (_, _) => { own.IsEnabled = true; own.Focus(); };
+        st.Children.Add(mine);
+        st.Children.Add(own);
+        var use = Ui.Button("Use this name", "", click: async (_, _) =>
+        {
+            var name = own.Text.Trim();
+            if (!System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z][A-Za-z'-]{1,19}$"))
+            {
+                status.Text = "Use one word of 2-20 letters, like Friday.";
+                return;
+            }
+            await Save(new JsonObject { ["custom"] = true, ["name"] = name, ["call_name"] = name });
+        });
+        use.HorizontalAlignment = HorizontalAlignment.Left;
+        use.Margin = new Thickness(26, 0, 0, 8);
+        use.SetBinding(UIElement.IsEnabledProperty, new System.Windows.Data.Binding("IsEnabled") { Source = own });
+        st.Children.Add(use);
+        st.Children.Add(status);
+        return st;
+    }
+
     // ---- 2. AI setup (real scan, downloads ask first) -----------------------------------------
     private UIElement AiSetup()
     {
@@ -225,7 +286,7 @@ public sealed class SetupGuide : Window
         bool installed = o?["installed"]?.GetValue<bool>() ?? false, online = o?["online"]?.GetValue<bool>() ?? false;
         var ol = new StackPanel { Orientation = Orientation.Horizontal };
         ol.Children.Add(Check(online ? $"Ollama {o?["version"]} is running" : installed ? "Ollama is installed but not running" : "Ollama is not installed", online ? "ok" : "bad"));
-        if (!online && installed) ol.Children.Add(Ui.Button("Start Ollama", "", click: async (_, _) => { try { await App.Engine.Call("ollama.start"); await Task.Delay(3000); Go(1); } catch (EngineException ex) { MessageBox.Show(ex.Message); } }));
+        if (!online && installed) ol.Children.Add(Ui.Button("Start Ollama", "", click: async (_, _) => { try { await App.Engine.Call("ollama.start"); await Task.Delay(3000); Go(2); } catch (EngineException ex) { MessageBox.Show(ex.Message); } }));
         if (!installed) ol.Children.Add(Ui.Button("Get Ollama", "", click: (_, _) => Process.Start(new ProcessStartInfo("https://ollama.com/download") { UseShellExecute = true })));
         area.Children.Add(ol);
         var hw = r?["hardware"];
@@ -305,7 +366,7 @@ public sealed class SetupGuide : Window
             if (_pullBar is not null && f is double ff) _pullBar.Value = ff;
             if (_pullText is not null) _pullText.Text = $"{data["status"]}{(f is double p ? $" · {p:P0}" : "")}";
         }
-        else if (name == "pull.done") { if (_pullText is not null) _pullText.Text = $"{data["name"]} is installed. Choose it as a brain in Settings."; Go(1); }
+        else if (name == "pull.done") { if (_pullText is not null) _pullText.Text = $"{data["name"]} is installed. Choose it as a brain in Settings."; Go(2); }
         else if (name == "pull.error" && _pullText is not null) { _pullText.Text = "Download failed: " + data["message"]; _pullText.Foreground = Ui.B("Bad"); }
     }
 
