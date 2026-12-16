@@ -92,6 +92,9 @@ public partial class App : Application
                 Shell.Open("approvals"); // JARVIS asked to do something risky: put the decision in front
                 Shell.Tray?.Notify("Approval needed", data?["summary"]?.ToString() ?? "JARVIS is waiting for your OK.");
                 break;
+            case "web.clients" when _started:
+                Shell.WebClients(data?["count"]?.GetValue<int>() ?? 0);
+                break;
             case "link.handoff" when _started:
                 Shell.Tray?.Notify($"Chat from {data?["from"]}", $"\"{data?["title"]}\" is waiting in Chat.");
                 break;

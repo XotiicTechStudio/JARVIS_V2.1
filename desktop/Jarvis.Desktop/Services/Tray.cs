@@ -40,6 +40,9 @@ public sealed class Tray : IDisposable
         Add("Mute / unmute his voice on this PC", () => _ = Quiet("voice.speaker_mute"));
         Add("Mute / unmute him in Discord", () => _ = Quiet("discord.mute"));
         Add("Open web command center", Shell.OpenWeb);
+        Add("Use JARVIS as one web app", () => Shell.SetAppStyle("web"));
+        Add("Use the hologram", () => Shell.SetAppStyle("hologram"));
+        Add("Use just the orb", () => Shell.SetAppStyle("orb"));
         Add("Switch reactor / talking face", () => { Shell.ShowReactor(); Shell.Dock?.ToggleFace(); });
         menu.Items.Add(new Forms.ToolStripSeparator());
         Add("Exit JARVIS", Shell.Exit);

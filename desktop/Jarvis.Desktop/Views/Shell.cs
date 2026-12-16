@@ -98,7 +98,12 @@ public static class Shell
         Tray = new Tray();
         Dock = new DockWindow();
         Application.Current.MainWindow = Dock;
-        if (!PrefsStore.Bool("reactor_hidden", false)) Dock.Show();
+        // how JARVIS shows up (Settings > How JARVIS shows up): the hub (reactor or hologram face),
+        // only the floating orb, or one web app with everything (the web command center)
+        var style = AppStyle;
+        if (style == "hologram") Dock.SetFace(true, save: false);
+        if (style is "hub" or "hologram" && !PrefsStore.Bool("reactor_hidden", false)) Dock.Show();
+        if (style == "web" && Snapshot.Folder is null) OpenWeb();
         // JARVIS starts as just the arc reactor: modules open from its right-click menu or ring
         if (Snapshot.Folder is not null) Open("home", save: false);
         ApplyWidgetPrefs();
@@ -134,7 +139,8 @@ public static class Shell
     /// <summary>The orb is shown only when it's enabled and the hub is hidden (never two orbs).</summary>
     public static void SyncOrb()
     {
-        var want = PrefsStore.Bool("pet_enabled", true) && (Dock is null || !Dock.IsVisible);
+        var want = (AppStyle == "orb" || (AppStyle != "web" && PrefsStore.Bool("pet_enabled", true)))
+                   && !WebHidden && (Dock is null || !Dock.IsVisible);
         if (want)
         {
             Orb ??= new OrbWindow();
@@ -144,6 +150,68 @@ public static class Shell
         {
             Orb?.Close();
             Orb = null;
+        }
+    }
+
+    /// <summary>"hub" (reactor/face as before), "hologram", "orb" or "web" (one app: the web panel).</summary>
+    public static string AppStyle
+    {
+        get
+        {
+            var v = PrefsStore.Str("app_style", "hub");
+            return v is "hub" or "hologram" or "orb" or "web" ? v : "hub";
+        }
+    }
+
+    /// <summary>Saves and applies the choice right away.</summary>
+    public static void SetAppStyle(string style)
+    {
+        if (style is not ("hub" or "hologram" or "orb" or "web")) return;
+        PrefsStore.Write("app_style", style);
+        switch (style)
+        {
+            case "hub":
+            case "hologram":
+                if (style == "hologram") Dock?.SetFace(true);
+                ShowReactor();
+                break;
+            case "orb":
+                Dock?.Hide();
+                PrefsStore.Write("reactor_hidden", true);
+                SyncOrb();
+                break;
+            case "web":
+                Dock?.Hide();
+                PrefsStore.Write("reactor_hidden", true);
+                SyncOrb();
+                OpenWeb();
+                break;
+        }
+    }
+
+    // --- the web panel in use: hide the hologram/orb until its last page closes ---------------
+    public static bool WebHidden { get; private set; }
+    private static bool _dockBeforeWeb;
+    private static int _webPages;
+
+    public static async void WebClients(int count)
+    {
+        _webPages = Math.Max(0, count);
+        if (_webPages > 0 && !WebHidden)
+        {
+            WebHidden = true;
+            _dockBeforeWeb = Dock?.IsVisible == true;
+            Dock?.Hide();
+            SyncOrb();
+            return;
+        }
+        if (_webPages == 0 && WebHidden)
+        {
+            await Task.Delay(4000);  // a page reload reconnects within a moment: don't flicker
+            if (_webPages > 0 || !WebHidden) return;
+            WebHidden = false;
+            if (_dockBeforeWeb && AppStyle is "hub" or "hologram") Dock?.Show();
+            SyncOrb();
         }
     }
 

@@ -276,6 +276,21 @@ public sealed class SettingsView : UserControl
             };
             st.Children.Add(cb);
         }
+        st.Children.Add(Ui.Text("How JARVIS shows up", "Body", 13.5, wrap: true));
+        var styles = new[]
+        {
+            ("hub", "Reactor hub (as before)"),
+            ("hologram", "Hologram face"),
+            ("orb", "Just the floating orb"),
+            ("web", "One app with everything (the web panel)"),
+        };
+        foreach (var (key, label) in styles)
+        {
+            var rb = new RadioButton { Content = label, GroupName = "app_style", IsChecked = Shell.AppStyle == key, Margin = new Thickness(0, 3, 0, 3) };
+            rb.Checked += (_, _) => Shell.SetAppStyle(key);
+            st.Children.Add(rb);
+        }
+        st.Children.Add(Ui.Text("While the web panel is open, the hologram and orb hide; they come back when you close it.", "Small", 11.5, "Muted", wrap: true));
         var guide = Ui.Button("Open Setup Guide", "", click: (_, _) => Shell.OpenSetupGuide());
         guide.HorizontalAlignment = HorizontalAlignment.Left;
         guide.Margin = new Thickness(0, 10, 0, 0);
