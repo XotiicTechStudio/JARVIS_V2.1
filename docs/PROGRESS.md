@@ -883,3 +883,10 @@
 - Start-up: if Ollama is installed but not running, JARVIS starts it and waits (about 4 s) before the window opens. Ollama is launched on its own (through `cmd /c start`), so closing or force-stopping JARVIS never closes Ollama.
 - NEXORA 1.4.2 (installed): each symbol trades only the bots that passed the 12-15 exam on it (others: the video ORB only), and an "Are the bots worth it?" scorecard (per bot, after fees, verdict after 20 market days) on All charts.
 - Tests: JARVIS 550 passed, ruff + mypy clean; NEXORA 157 run, 0 failures.
+
+## 2026-12-16: v0.3.17 released locally and installed (name, X quits, Ollama, blue hologram, Mac parity)
+- Blue hologram face is the default style for every install (it ships in jarvis/assets/avatar); the reactor hub stays a choice. A user who had turned the face off keeps the hub.
+- Name choice labels ("Keep J.A.R.V.I.S. (default)") are never renamed (Windows, Mac, web).
+- Mac/Linux app (qtapp): your own name everywhere (brand.py), NEXORA page, Name step in setup, How JARVIS shows up (window + dock, just the window, web panel), quit on close (option to keep in the menu bar), dock hides while the web panel is open. Checked with snapshots named "Friday".
+- Release: D:\JARVIS Build\release\JARVIS-Setup-0.3.17.exe, SHA-256 4349ddc34f21d8baefd75458d51f0eff5ddbaad9cff1b8e45b73d3fe00c7e2cc. Installed over 0.3.16. 554 tests pass, ruff + mypy clean.
+- Notices: docs/release/DISCORD_ANNOUNCEMENT_v0.3.17.md (3 posts) and GITHUB_RELEASE_v0.3.17.md. Public repo README updated (JARVIS-Releases); installer staged in its release-files. Not pushed or published; the Mac .dmg needs a push to main (GitHub Actions).

@@ -58,7 +58,7 @@ Everything since 0.3.10 in one release. Free, runs locally on your PC, by Xotiic
 - Needs [Ollama](https://ollama.com) for the AI brain. The first setup helps you pick a model your PC can run.
 
 **SHA-256**
-- `JARVIS-Setup-0.3.17.exe`: `SHA256_WINDOWS`
+- `JARVIS-Setup-0.3.17.exe`: `4349ddc34f21d8baefd75458d51f0eff5ddbaad9cff1b8e45b73d3fe00c7e2cc`
 - `JARVIS-0.3.17-macOS-arm64.dmg`: `SHA256_MAC` (from the Mac build)
 
 By XotiicTech · https://xotiictech.net
