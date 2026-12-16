@@ -401,6 +401,8 @@ class Listener:
         self.on_heard_pc = on_heard_pc
         self.on_barge_pc: Callable[[str], None] | None = None  # a request that cut him off
         self.on_pc_level = on_pc_level  # (ear on?, loudness 0-1) about twice a second
+        # every raw mic block (int16), for the double-clap detector; never kept
+        self.on_block: Callable[[np.ndarray], None] | None = None
         self.hear_pc = threading.Event()  # also listen to what the PC plays (opt-in)
         self.mic_muted = threading.Event()  # muted: mic audio is read and thrown away
         self._follow_pc = threading.Event()
@@ -510,7 +512,13 @@ class Listener:
                         while not self._stop.is_set():
                             data, _ = mic.read(BLOCK)  # still read: it paces this loop
                             if not self.mic_muted.is_set():  # muted: never processed or kept
-                                self._step(mic_ch, self.gain(data[:, 0].copy()))
+                                raw = data[:, 0].copy()
+                                if self.on_block is not None:
+                                    try:
+                                        self.on_block(raw)
+                                    except Exception:  # a clap check must never stop hearing
+                                        log.exception("mic block hook failed")
+                                self._step(mic_ch, self.gain(raw))
                             now = time.monotonic()
                             if self.hear_pc.is_set() and pc is None and now >= pc_retry_at:
                                 pc = PcAudio()
