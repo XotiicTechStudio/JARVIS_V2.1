@@ -17,10 +17,30 @@ Everything since 0.3.10 in one release. Free, runs locally on your PC, by Xotiic
 - **How JARVIS shows up:** the reactor hub, the hologram face, just the floating orb, or one app with everything (the web panel). While the web panel is open, the hologram and orb hide, and they come back when you close it.
 - The web panel caught up: a NEXORA page, a What's new page with every version, and the full Discord setup (servers, where he may talk, what he may do, joining any call).
 
-## 0.3.11 – 0.3.15: making, printing and using the PC
-- **3D models in Blender**, with previews. Real things use real measurements looked up on the web first, and he can model from a picture you show him in chat.
-- **Slicing** with your own eufyMake (AnkerMake) presets. He checks that every model fits the M5, and adds supports and a brim only when they're needed. Printer page with a Slicer settings screen.
-- **Printing** through your own signed-in eufyMake app, only after you confirm.
+## 3D printing (AnkerMake M5)
+**Making models**
+- Ask for a model and JARVIS builds it in **Blender**, with a preview in chat.
+- Real things use **real measurements**: he looks up the size on the web first (for example a Raspberry Pi 4 case for 85.6 × 56.5 mm).
+- Show him a **picture** in chat (Picture button, paste or drop it) and he can model it.
+
+**Slicing**
+- Uses **your own eufyMake Studio presets** (your selected printer, process and filament), with HS PLA at 200 °C nozzle / 65 °C bed.
+- Checks that every model **fits the M5** before slicing. If it doesn't, he says by how much and whether lying it down or scaling it would fit.
+- The whole **235 × 235 mm bed** counts, and a brim only takes the room that's left.
+- **Supports** only for real overhangs and a **brim** only for small or tall parts, both set to snap off by hand. Supports and Brim can be Auto, On or Off.
+- Reads the slicer's warnings out in plain words.
+- **Slicer settings** screen on the Printer page: every setting of your presets, grouped and searchable. Your own values are saved and used for every slice, and eufyMake's own files never change.
+
+**Printing**
+- **Printer** page: your saved models with previews, your presets, Slice, Print and Connect.
+- Prints through **your own signed-in eufyMake app**: he opens the file there and presses Print, **only after you confirm**.
+- **Connect** finds your eufyMake sign-in by itself and links the M5 over your local network. JARVIS never touches the printer's firmware, so Anker updates and the printer's own features keep working.
+
+**Coming soon**
+- **More printers:** support for other 3D printers besides the AnkerMake M5 is on the way.
+- **XPRINT:** his own slicer app with a 3D build plate. It isn't in this release yet.
+
+## Using the PC, Learn and Discord (0.3.11 – 0.3.15)
 - **Using the PC step by step** ("open notepad and type hello"). Esc stops him, and risky steps need your approval.
 - Drawing in Paint, free pictures, focus mode, reminders, skills, and pointing at things on screen.
 - **Learn** page (he studies on the web, with a 50 MB cap and notes you can read and delete) and a **Logs** page.
