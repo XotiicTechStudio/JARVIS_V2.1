@@ -34,7 +34,8 @@ from jarvis.qtapp.pages import STATE_TEXT, Page, button, label
 from jarvis.qtapp.theme import W_ICON, W_TEXT2, W, q, rgb
 from jarvis.qtapp.widgets import GLOW_PAD, HoloView, paint_hud
 
-NAV_ICONS = {"home": "home", "chat": "chat", "approvals": "shield", "agents": "people",
+NAV_ICONS = {"nexora": "chart", "home": "home",
+             "chat": "chat", "approvals": "shield", "agents": "people",
              "stocks": "chart",
              "tasks": "tasks", "research": "search", "discord": "discord",
              "automations": "bolt", "system": "monitor", "files": "folder", "memory": "books",
@@ -298,6 +299,10 @@ class MainWindow(QWidget):
         self.nav[key].setChecked(True)
         self.stack.setCurrentWidget(page)
         page.shown()
+        from jarvis.qtapp import brand
+
+        if (b := brand.get()) is not None:
+            b.refresh_soon(page)  # text that arrives after the page opens
 
     def toast(self, text: str) -> None:
         self._toast.setText(text)

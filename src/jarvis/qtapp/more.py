@@ -12,6 +12,7 @@ from typing import Any
 from PySide6.QtCore import QPointF, QProcess, QRectF, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QPainter, QPainterPath, QPaintEvent, QPen
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QGridLayout,
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QRadioButton,
     QScrollArea,
     QSlider,
     QVBoxLayout,
@@ -667,6 +669,28 @@ class SettingsPage(Page):
         per.body.addLayout(row(psave, pget))
         left.addWidget(per)
 
+        # how JARVIS shows up, and what closing the window does (same choices as Windows)
+        looks = Panel("How JARVIS shows up")
+        cur = str(theme.settings().value("app_style", "hub") or "hub")
+        group = QButtonGroup(looks)
+        for key, text in (("hub", "Window and the hologram dock (as before)"),
+                          ("window", "Just the window"),
+                          ("web", "One app with everything (the web panel)")):
+            rb = QRadioButton(text)
+            rb.setChecked(cur == key)
+            rb.toggled.connect(lambda on, k=key: self._set_style(k) if on else None)
+            group.addButton(rb)
+            looks.body.addWidget(rb)
+        keep = QCheckBox("Keep JARVIS running in the menu bar when I close the window")
+        keep.setChecked(theme.settings().value("keep_in_tray", False) in (True, "true", "1", 1))
+        keep.clicked.connect(lambda on: theme.settings().setValue("keep_in_tray", bool(on)))
+        looks.body.addWidget(keep)
+        looks.body.addWidget(label("Off: closing the window quits JARVIS completely, so nothing "
+                                   "runs in the background. While the web panel is open the "
+                                   "hologram dock hides. The style applies next time JARVIS "
+                                   "starts.", muted=True))
+        left.addWidget(looks)
+
         # voice
         voice = Panel("Voice")
         self.v_state = label("", muted=True)
@@ -824,6 +848,12 @@ class SettingsPage(Page):
             self.p_manner.setPlainText(str(t.get("manner", "")))
             self.p_voice.setCurrentIndex(max(0, self.p_voice.findData(t.get("voice"))))
 
+    def _set_style(self, key: str) -> None:
+        theme.settings().setValue("app_style", key)
+        if key == "web":
+            self.bridge.call("web.open")
+        self.toast("Saved. It applies fully the next time JARVIS starts.")
+
     def _save_persona(self) -> None:
         key = self.template.currentData()
         params: dict[str, Any] = {"template": key, "custom": True, "name": self.p_name.text(),
@@ -899,11 +929,13 @@ class SettingsPage(Page):
 from jarvis.qtapp.chat import ChatPage  # noqa: E402
 from jarvis.qtapp.home import HomePage  # noqa: E402 (home imports pages)
 from jarvis.qtapp.memory import MemoryPage  # noqa: E402
+from jarvis.qtapp.nexora import NexoraPage  # noqa: E402
 
 PAGES: list[tuple[str, str, type[Page]]] = [
     ("home", "Home", HomePage), ("chat", "Chat", ChatPage),
     ("approvals", "Approvals", ApprovalsPage),
-    ("tasks", "Tasks", TasksPage), ("research", "Research", ResearchPage),
+    ("tasks", "Tasks", TasksPage), ("nexora", "NEXORA", NexoraPage),
+    ("research", "Research", ResearchPage),
     ("discord", "Discord", DiscordPage), ("automations", "Automations", AutomationsPage),
     ("system", "System Monitor", MonitorPage), ("files", "File Manager", FilesPage),
     ("memory", "Memory", MemoryPage), ("activity", "Activity Log", ActivityPage),

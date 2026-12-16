@@ -283,8 +283,8 @@ public sealed class SettingsView : UserControl
         st.Children.Add(Ui.Text("How JARVIS shows up", "Body", 13.5, wrap: true));
         var styles = new[]
         {
-            ("hub", "Reactor hub (as before)"),
-            ("hologram", "Hologram face"),
+            ("hub", "Reactor hub"),
+            ("hologram", "Blue hologram face (default)"),
             ("orb", "Just the floating orb"),
             ("web", "One app with everything (the web panel)"),
         };

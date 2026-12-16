@@ -3,15 +3,19 @@ native (Mac) app: the same as the Windows app's SetupGuide, Widgets and tray."""
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QColor, QIcon, QMouseEvent, QPainter, QPaintEvent, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QCheckBox,
     QHBoxLayout,
+    QLineEdit,
     QMenu,
+    QRadioButton,
     QStackedWidget,
     QSystemTrayIcon,
     QVBoxLayout,
@@ -24,7 +28,7 @@ from jarvis.qtapp.holo import Life, draw_reactor
 from jarvis.qtapp.pages import SetupPage, button, row
 from jarvis.qtapp.widgets import Panel, Stat, label, paint_frame
 
-STEPS = ["Welcome", "AI Setup", "Agents", "Finish"]
+STEPS = ["Welcome", "Name", "AI Setup", "Agents", "Finish"]
 RULES = ["Delete files", "Install software or change system settings", "Run unknown scripts",
          "Send messages or upload private files",
          "Do anything financially sensitive (trading is paper-only, J-COINS are simulated)"]
@@ -66,6 +70,8 @@ class SetupWindow(QWidget):
         wl.addWidget(self.checks)
         wl.addStretch(1)
         self.stack.addWidget(w)
+        # 1b. the assistant's name: keep J.A.R.V.I.S. (default) or choose your own
+        self.stack.addWidget(self._name_step())
         # 2. AI + voice (the Setup Guide page: Ollama, his brain, voice files)
         self.ai = SetupPage(bridge)
         self.stack.addWidget(self.ai)
@@ -114,10 +120,67 @@ class SetupWindow(QWidget):
         self.back.setVisible(i > 0)
         self.next.setText("Let's Begin" if i == 0 else "Finish" if i == len(STEPS) - 1
                           else "Next")
-        if i == 1:
+        if i == 2:
             self.ai.shown()
         elif i == 0:
             self._scan()
+
+    def _name_step(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.addWidget(label("Name your assistant", "title"))
+        lay.addWidget(label("Keep J.A.R.V.I.S., pick another ready-made assistant, or give him a "
+                            "name of your own. The name shows everywhere in the app and is the "
+                            "word you say to talk to him. You can change it any time in Settings.",
+                            muted=True))
+        status = label("", muted=True)
+        own = QLineEdit()
+        own.setPlaceholderText("Your assistant's name, e.g. Friday")
+        own.setMaxLength(20)
+        own.setMinimumWidth(260)
+        own.setEnabled(False)
+        group = QButtonGroup(w)
+
+        def save(params: dict[str, Any]) -> None:
+            def done(r: Any, e: str | None) -> None:
+                p = (r or {}).get("persona") or {} if isinstance(r, dict) else {}
+                status.setText(e or f"Saved: he is {p.get('name')}. Say \"{p.get('call_name')}\" "
+                               "to talk to him.")
+            self.bridge.call("persona.set", params, done=done)
+
+        for key, text in (("jarvis", "Keep J.A.R.V.I.S. (default)"),
+                          ("friendly", "Nova: a friendly buddy"),
+                          ("pro", "Atlas: straight to the point"),
+                          ("chill", "Echo: a chill gamer")):
+            rb = QRadioButton(text)
+            rb.setChecked(key == "jarvis")
+            def pick(on: bool, k: str = key) -> None:
+                if on:
+                    own.setEnabled(False)
+                    save({"template": k})
+            rb.toggled.connect(pick)
+            group.addButton(rb)
+            lay.addWidget(rb)
+        mine = QRadioButton("My own name:")
+        mine.toggled.connect(own.setEnabled)
+        group.addButton(mine)
+        lay.addWidget(mine)
+        use = button("Use this name")
+        use.setEnabled(False)
+        own.textChanged.connect(lambda _t: use.setEnabled(own.isEnabled()))
+        mine.toggled.connect(use.setEnabled)
+
+        def use_name() -> None:
+            name = own.text().strip()
+            if not re.fullmatch(r"[A-Za-z][A-Za-z'-]{1,19}", name):
+                status.setText("Use one word of 2-20 letters, like Friday.")
+                return
+            save({"custom": True, "name": name, "call_name": name})
+        use.clicked.connect(use_name)
+        lay.addLayout(row(own, use))
+        lay.addWidget(status)
+        lay.addStretch(1)
+        return w
 
     def _next(self) -> None:
         i = self.stack.currentIndex()

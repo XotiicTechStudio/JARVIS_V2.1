@@ -81,6 +81,7 @@ const brand = { display: "J.A.R.V.I.S.", name: "JARVIS", observer: null };
 const BRAND_WORD = /(^|[^\w\\/.-])JARVIS(?![\w\\/]| Files| Build| Code|\.exe)/g;
 function brandSay(text) {
   if (brand.display === "J.A.R.V.I.S." || !text || text.indexOf("J") < 0) return text;
+  if (text.indexOf("J.A.R.V.I.S. (") >= 0 || text.startsWith("Keep J.A.R.V.I.S.")) return text; // a choice label
   return text.split("J.A.R.V.I.S.").join(brand.display).replace(BRAND_WORD, (_m, pre) => pre + brand.name);
 }
 function brandWalk(root) {

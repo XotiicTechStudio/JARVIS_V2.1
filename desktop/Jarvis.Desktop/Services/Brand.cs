@@ -58,13 +58,17 @@ public static class Brand
     /// <summary>The text with the default name swapped for the chosen one.</summary>
     public static string Say(string text)
     {
-        if (IsDefault || string.IsNullOrEmpty(text)) return text;
+        if (IsDefault || string.IsNullOrEmpty(text) || IsChoiceLabel(text)) return text;
         return Word.Replace(text.Replace(DefaultDisplay, Display), Name);
     }
 
+    /// <summary>Labels that name the original J.A.R.V.I.S. as a choice ("Keep J.A.R.V.I.S.
+    /// (default)", "J.A.R.V.I.S. (the original)") stay as they are.</summary>
+    private static bool IsChoiceLabel(string text) => text.Contains("J.A.R.V.I.S. (") || text.StartsWith("Keep J.A.R.V.I.S.");
+
     private static string Swap(string text, string oldDisplay, string oldName)
     {
-        if (string.IsNullOrEmpty(text)) return text;
+        if (string.IsNullOrEmpty(text) || IsChoiceLabel(text)) return text;
         if (oldDisplay == DefaultDisplay) return Say(text);
         var t = text.Replace(oldDisplay, Display);
         return oldName.Length > 1 ? Regex.Replace(t, $@"\b{Regex.Escape(oldName)}\b", Name) : t;

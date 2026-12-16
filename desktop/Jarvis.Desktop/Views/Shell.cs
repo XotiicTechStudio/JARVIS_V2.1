@@ -158,8 +158,12 @@ public static class Shell
     {
         get
         {
-            var v = PrefsStore.Str("app_style", "hub");
-            return v is "hub" or "hologram" or "orb" or "web" ? v : "hub";
+            // Nothing chosen yet: the blue hologram face (it ships with every install), unless the
+            // user turned the face off before this choice existed.
+            var prefs = PrefsStore.Read();
+            var fallback = prefs.ContainsKey("dock_face") && !PrefsStore.Bool("dock_face", true) ? "hub" : "hologram";
+            var v = PrefsStore.Str("app_style", fallback);
+            return v is "hub" or "hologram" or "orb" or "web" ? v : fallback;
         }
     }
 
@@ -441,7 +445,7 @@ public sealed class DockWindow : Window
     private readonly GlowReactor _core = new() { Width = CoreSize, Height = CoreSize, Sparks = true };
     private const double FaceSize = 300;
     private readonly GlowFace _face = new() { Width = FaceSize, Height = FaceSize };
-    private bool _showFace = PrefsStore.Bool("dock_face", false);
+    private bool _showFace = PrefsStore.Bool("dock_face", true); // the blue face by default
     private readonly System.Windows.Shapes.Ellipse _halo = new() { Width = 250, Height = 250, IsHitTestVisible = false };
     private readonly ScaleTransform _haloScale = new(1, 1, 125, 125);
     private readonly TextBlock _status = new() { FontSize = 12.5, Foreground = Brushes.White, Opacity = 0, IsHitTestVisible = false, TextAlignment = TextAlignment.Center, Width = 220 };
