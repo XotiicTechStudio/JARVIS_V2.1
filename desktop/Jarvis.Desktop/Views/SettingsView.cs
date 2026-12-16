@@ -276,6 +276,25 @@ public sealed class SettingsView : UserControl
             };
             st.Children.Add(cb);
         }
+        var tray = new CheckBox { Content = "Keep JARVIS running in the tray when I close the window", IsChecked = PrefsStore.Bool("keep_in_tray", false), Margin = new Thickness(0, 4, 0, 4) };
+        tray.Click += (_, _) => PrefsStore.Write("keep_in_tray", tray.IsChecked == true);
+        st.Children.Add(tray);
+        st.Children.Add(Ui.Text("Off: closing the window quits JARVIS completely (voice, hub, orb and engine), so nothing runs in the background.", "Small", 11.5, "Muted", wrap: true));
+        st.Children.Add(Ui.Text("How JARVIS shows up", "Body", 13.5, wrap: true));
+        var styles = new[]
+        {
+            ("hub", "Reactor hub"),
+            ("hologram", "Blue hologram face (default)"),
+            ("orb", "Just the floating orb"),
+            ("web", "One app with everything (the web panel)"),
+        };
+        foreach (var (key, label) in styles)
+        {
+            var rb = new RadioButton { Content = label, GroupName = "app_style", IsChecked = Shell.AppStyle == key, Margin = new Thickness(0, 3, 0, 3) };
+            rb.Checked += (_, _) => Shell.SetAppStyle(key);
+            st.Children.Add(rb);
+        }
+        st.Children.Add(Ui.Text("While the web panel is open, the hologram and orb hide; they come back when you close it.", "Small", 11.5, "Muted", wrap: true));
         var guide = Ui.Button("Open Setup Guide", "", click: (_, _) => Shell.OpenSetupGuide());
         guide.HorizontalAlignment = HorizontalAlignment.Left;
         guide.Margin = new Thickness(0, 10, 0, 0);

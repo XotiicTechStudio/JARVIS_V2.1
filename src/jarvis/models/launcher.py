@@ -1,4 +1,5 @@
-"""Start a locally installed Ollama (the user clicks the button; nothing starts by itself)."""
+"""Start a locally installed Ollama: the Setup button, or by itself when JARVIS needs it and
+it's down (start-up, or the user talking to him). JARVIS never stops it."""
 
 from __future__ import annotations
 
@@ -16,7 +17,11 @@ def start_ollama(exe: Path) -> None:
             return
     app = exe.with_name("ollama app.exe")
     args = [str(app)] if app.exists() else [str(exe), "serve"]
-    flags = 0
     if sys.platform == "win32":
-        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
-    subprocess.Popen(args, creationflags=flags, close_fds=True)  # noqa: S603
+        # Started through `cmd /c start`, which exits at once: Ollama then belongs to nobody, so
+        # closing JARVIS (even force-stopping its engine) can never close Ollama with it.
+        flags = subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
+        subprocess.Popen(["cmd.exe", "/d", "/c", "start", "", "/b", *args],  # noqa: S603, S607
+                         creationflags=flags, close_fds=True)
+        return
+    subprocess.Popen(args, close_fds=True, start_new_session=True)  # noqa: S603

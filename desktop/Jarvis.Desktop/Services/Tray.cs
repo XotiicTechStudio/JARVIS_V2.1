@@ -21,13 +21,13 @@ public sealed class Tray : IDisposable
     {
         _image = MakeIcon(64);
         SaveIconFile();
-        _icon = new Forms.NotifyIcon { Icon = _image, Text = "J.A.R.V.I.S. (click to show the reactor)", Visible = true };
+        _icon = new Forms.NotifyIcon { Icon = _image, Text = Brand.Say("J.A.R.V.I.S. (click to show the reactor)"), Visible = true };
         _icon.MouseClick += (_, e) =>
         {
             if (e.Button == Forms.MouseButtons.Left) Application.Current.Dispatcher.Invoke(Shell.ShowReactor);
         };
         var menu = new Forms.ContextMenuStrip();
-        void Add(string text, Action a) => menu.Items.Add(text, null, (_, _) => Application.Current.Dispatcher.Invoke(a));
+        void Add(string text, Action a) => menu.Items.Add(Brand.Say(text), null, (_, _) => Application.Current.Dispatcher.Invoke(a));
         Add("Show JARVIS reactor", Shell.ShowReactor);
         Add("Show floating orb", () => Shell.SetOrb(true));
         Add("Call JARVIS back to this PC", () => _ = Views.Transfer.Recall());
@@ -40,6 +40,9 @@ public sealed class Tray : IDisposable
         Add("Mute / unmute his voice on this PC", () => _ = Quiet("voice.speaker_mute"));
         Add("Mute / unmute him in Discord", () => _ = Quiet("discord.mute"));
         Add("Open web command center", Shell.OpenWeb);
+        Add("Use JARVIS as one web app", () => Shell.SetAppStyle("web"));
+        Add("Use the hologram", () => Shell.SetAppStyle("hologram"));
+        Add("Use just the orb", () => Shell.SetAppStyle("orb"));
         Add("Switch reactor / talking face", () => { Shell.ShowReactor(); Shell.Dock?.ToggleFace(); });
         menu.Items.Add(new Forms.ToolStripSeparator());
         Add("Exit JARVIS", Shell.Exit);
@@ -57,6 +60,17 @@ public sealed class Tray : IDisposable
 
     private static System.Drawing.Icon MakeIcon(int size)
     {
+        // the app's own icon (the XotiicTech X, built into JARVIS.exe); the reactor if missing
+        var exe = Environment.ProcessPath;
+        if (exe is not null)
+        {
+            try
+            {
+                using var own = System.Drawing.Icon.ExtractAssociatedIcon(exe);
+                if (own is not null) return new System.Drawing.Icon(own, size, size);
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException) { App.Log("icon: " + ex.Message); }
+        }
         var png = RenderPng(size);
         using var ms = new MemoryStream(png);
         using var bmp = new System.Drawing.Bitmap(ms);
@@ -83,6 +97,17 @@ public sealed class Tray : IDisposable
         try
         {
             var path = Path.Combine(App.Home, "data", "jarvis.ico");
+            var exe = Environment.ProcessPath;
+            if (exe is not null && File.Exists(exe))   // same icon as JARVIS.exe
+            {
+                using var own = System.Drawing.Icon.ExtractAssociatedIcon(exe);
+                if (own is not null)
+                {
+                    using var fs = File.Create(path);
+                    own.Save(fs);
+                    return;
+                }
+            }
             if (File.Exists(path)) return;
             var sizes = new[] { 16, 32, 48, 256 };
             var images = sizes.Select(RenderPng).ToArray();

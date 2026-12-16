@@ -4,7 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jarvis"
-version = "0.3.9"
+version = "0.3.17"
+license = { text = "AGPL-3.0-only" }
 description = "J.A.R.V.I.S. - local-first personal AI command center"
 requires-python = ">=3.11,<3.12"
 dependencies = [
@@ -56,7 +57,9 @@ jarvis = "jarvis.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-jarvis = ["db/migrations/*", "db/migrations/versions/*", "ui/qml/*", "assets/avatar/*"]
+jarvis = ["db/migrations/*", "db/migrations/versions/*", "ui/qml/*", "assets/avatar/*",
+          "visuals/fonts/*"]
+xprint = ["qml/*", "assets/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -76,10 +79,11 @@ ignore = ["S101"]  # assert is fine in tests
 [tool.ruff.lint.per-file-ignores]
 "src/jarvis/ui/theme.py" = ["E501"]  # one-line CSS rules read better
 "src/jarvis/core/persona.py" = ["E501"]  # prompt text: one instruction per line
+"packaging/blender/*.py" = ["E501"]  # Blender pose tables: one keyframe per line
 
 [tool.mypy]
 python_version = "3.11"
-packages = ["jarvis", "worlds"]
+packages = ["jarvis", "xprint"]
 mypy_path = "src"
 ignore_missing_imports = true
 check_untyped_defs = true

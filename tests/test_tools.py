@@ -173,6 +173,115 @@ async def test_chat_calls_a_tool_then_answers(tmp_path, services, monkeypatch) -
     db.close()
 
 
+async def test_an_empty_reply_is_asked_again_then_answered_without_tools(tmp_path,
+                                                                         services) -> None:
+    """A small model's tool call in broken JSON reaches JARVIS as nothing at all (Ollama drops
+    it): he asks once more, then answers in words without tools instead of saying nothing."""
+    bodies: list[dict] = []
+
+    def lines(body):
+        bodies.append(body)
+        if len(bodies) < 3:
+            return [{"message": {"content": ""}, "done": True, "done_reason": "stop"}]
+        return [{"message": {"content": "Here it is in words, sir."}, "done": True,
+                 "done_reason": "stop", "eval_count": 5, "eval_duration": 1_000_000}]
+
+    db = Database(tmp_path / "t.db")
+    db.migrate()
+    bus = EventBus()
+    audit = AuditLog(db, bus)
+    transport, _ = fake_ollama(lines)
+    router = ModelRouter(OllamaClient("http://x", transport=transport), bus, Prefs(db), audit,
+                         "qwen2.5:7b")
+    await router.load()
+    b = ToolBox(services.permissions)
+    pc.install(b, None, pc.Timers(lambda label: asyncio.sleep(0)), FakeOS())
+    chat = ChatService(db, router, audit, num_ctx=4096, tools=b)
+    cid = await chat.new_conversation()
+    text = "".join([c.content async for c in chat.send(cid, "what time is it")])
+    assert text == "Here it is in words, sir."
+    assert [bool(x.get("tools")) for x in bodies] == [True, True, False]
+    assert (await chat.messages(cid))[-1].content == "Here it is in words, sir."
+    await router.stop()
+    db.close()
+
+
+async def test_a_repeated_tool_call_isnt_run_again_and_he_always_answers(tmp_path,
+                                                                        services) -> None:
+    """qwen2.5 searched the same thing eight times and never answered: a repeat isn't run,
+    and after two repeats the tools go away so he answers with what he has."""
+    bodies: list[dict] = []
+    same = {"message": {"content": "", "tool_calls": [
+        {"function": {"name": "get_time", "arguments": {}}}]}, "done": True, "done_reason": "stop"}
+
+    def lines(body):
+        bodies.append(body)
+        if body.get("tools"):
+            return [same]
+        return [{"message": {"content": "It's teatime, sir."}, "done": True,
+                 "done_reason": "stop", "eval_count": 3, "eval_duration": 1_000_000}]
+
+    db = Database(tmp_path / "t.db")
+    db.migrate()
+    bus = EventBus()
+    audit = AuditLog(db, bus)
+    transport, _ = fake_ollama(lines)
+    router = ModelRouter(OllamaClient("http://x", transport=transport), bus, Prefs(db), audit,
+                         "qwen2.5:7b")
+    await router.load()
+    b = ToolBox(services.permissions)
+    pc.install(b, None, pc.Timers(lambda label: asyncio.sleep(0)), FakeOS())
+    chat = ChatService(db, router, audit, num_ctx=4096, tools=b)
+    cid = await chat.new_conversation()
+    chunks = [c async for c in chat.send(cid, "what time is it")]
+    assert "".join(c.content for c in chunks) == "It's teatime, sir."
+    results = [c.extra["result"] for c in chunks if c.extra.get("state") == "done"]
+    assert len(results) == 3 and not results[0].startswith("Already done")
+    assert all(r.startswith("Already done") for r in results[1:])  # run once only
+    assert [bool(x.get("tools")) for x in bodies] == [True, True, True, False]
+    await router.stop()
+    db.close()
+
+
+async def test_think_is_only_sent_to_models_that_can_think(tmp_path) -> None:
+    """qwen2.5 can't think and Ollama refused every message that asked it to (HTTP 400)."""
+    import httpx
+
+    sent: list[object] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        import json
+
+        body = json.loads(req.content) if req.content else {}
+        if req.url.path == "/api/show":
+            caps = ["completion", "tools", "thinking"] if "qwen3" in body["model"] else [
+                "completion", "tools"]
+            return httpx.Response(200, json={"capabilities": caps})
+        if req.url.path == "/api/chat":
+            sent.append(body.get("think", "left out"))
+            return httpx.Response(200, text=json.dumps(
+                {"message": {"content": "Yes."}, "done": True, "done_reason": "stop"}) + "\n")
+        models = [{"name": n, "size": 5_000_000_000, "details": {}}
+                  for n in ("qwen2.5:7b", "qwen3:8b")]
+        return httpx.Response(200, json={"version": "0.9", "models": models})
+
+    db = Database(tmp_path / "t.db")
+    db.migrate()
+    bus = EventBus()
+    router = ModelRouter(OllamaClient("http://x", transport=httpx.MockTransport(handler)), bus,
+                         Prefs(db), AuditLog(db, bus), "qwen2.5:7b")
+    await router.load()
+    chat = ChatService(db, router, AuditLog(db, bus), num_ctx=4096)
+    for model in ("qwen2.5:7b", "qwen3:8b"):
+        router.model = model
+        cid = await chat.new_conversation()
+        _ = [c async for c in chat.send(cid, "explain why the sky is blue")]
+    assert sent == ["left out", True]
+    assert await router.can_think("qwen2.5:7b") is False
+    await router.stop()
+    db.close()
+
+
 def test_power_only_when_the_user_says_it() -> None:
     ask = pc.asked_for_power
     for words in ("kill yourself", "shut up", "turn off the lights", "go to sleep jarvis",

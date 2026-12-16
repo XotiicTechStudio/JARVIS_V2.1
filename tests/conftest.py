@@ -13,6 +13,7 @@ def _clean_env(monkeypatch):
     """Tests never see the developer's real JARVIS environment variables."""
     for name in _ENV_VARS:
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("JARVIS_NO_OLLAMA_START", "1")   # tests never start the real Ollama
 
 
 @pytest.fixture

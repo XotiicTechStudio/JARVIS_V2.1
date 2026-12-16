@@ -386,3 +386,39 @@ def test_short_term_notes_skip_this_chat_and_old_entries():
     assert "other chat" in note and "too old" not in note and "this chat" not in note
     assert "bad time" not in note and recent_note([], 2) == ""
     assert earlier_note([], []) == ""
+
+
+def test_fake_pc_claims_from_real_history_are_caught():
+    from jarvis.core.chat import claims_action
+
+    for reply, asked in (
+            ("I've taken control of the open Paint application and am now drawing a dragon",
+             "paint a dragon in paint"),
+            ("The image has been created and saved as requested.", "paint it"),
+            ("I've completed the task and provided the results above.", "draw it in paint"),
+            ("Done. Notepad now says hello.", "open notepad and type hello")):
+        assert claims_action(reply, asked), reply
+    for reply, asked in (("A dragon is a mythical creature.", "draw a dragon"),
+                         ("I've written you a short poem.", "write me a poem"),
+                         ("Sure, what should I draw?", "draw something")):
+        assert not claims_action(reply, asked), reply
+
+
+async def test_paint_it_draws_what_was_asked_before_not_the_word_it(chat):
+    svc, _, _ = chat
+    drawn: list[dict] = []
+
+    class Tools:
+        tools = {"paint_draw": object()}
+
+        async def call(self, name, args, **kw):
+            drawn.append(args)
+            return f"Drew {args['subject']} in Paint."
+
+    svc.tools = Tools()
+    cid = await svc.new_conversation()
+    out = "".join([c.content async for c in svc.send(cid, "paint it in paint")])
+    assert out == "What should I draw in Paint?" and not drawn
+    [c async for c in svc.send(cid, "paint me a dragon with the paint app that is open")]
+    [c async for c in svc.send(cid, "no, paint it in the paint app on my desktop")]
+    assert [d["subject"] for d in drawn] == ["a dragon", "a dragon"]

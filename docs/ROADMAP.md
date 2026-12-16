@@ -60,19 +60,19 @@ original synthesized sounds.
 - [x] 5.3 openWakeWord "Jarvis" + VAD + conversation mode. Reactor reacts to the mic level.
 - [x] 5.4 Voice settings (voice, speed, wake word, threshold). Optional ElevenLabs (not done: all voices are local Piper).
 
-## M6. Agents + J-COINS
+## M6. Agents + J-COINS  [ON HOLD, user 2026-12-15]
 - [ ] 6.1 Task manager, structured messages, base agent, registry, supervisor limits.
 - [ ] 6.2 Wallets + hash-chained append-only ledger + rewards/spend rules (tests: no negative balances, chain verifies).
 - [ ] 6.3 Agents JARVIS, ATLAS (web/GitHub research with real citations), CRITIC, ARCHIVE. Research Center flow end-to-end.
 - [ ] 6.4 Agent HQ + Task Manager + Economy dashboard (live ledger feed, charts).
 - [ ] 6.5 Remaining agents (NOVA, ORACLE, SENTINEL, FORGE, SCOUT, OVERSEER) + create-agent form.
 
-## M7. Bot Lab
+## M7. Bot Lab  [ON HOLD, user 2026-12-15]
 - [ ] 7.1 Bot protocol, runner, process manager (Job Objects, timeouts), registry.
 - [ ] 7.2 Bot Lab page (start/stop/restart/edit, logs, errors, performance) + scheduler + Automations page.
 - [ ] 7.3 First bots: system/CPU-GPU/disk/process/network monitors, uptime, backup, folder watcher, file organizer (dry-run + approval), RSS, GitHub watcher, website change, weather, task reminder, daily report.
 
-## M8. Stock Lab (paper only)
+## M8. Stock Lab (paper only)  [ON HOLD, user 2026-12-15]
 - [ ] 8.1 Data adapter (yfinance → parquet cache, gap flags) + watchlists.
 - [ ] 8.2 Backtest engine (fees, slippage, no look-ahead, train/test + walk-forward, overfit warnings) with tests on known data.
 - [ ] 8.3 Strategies: MA crossover, RSI, MACD, Bollinger, mean reversion, breakout, momentum, volatility.

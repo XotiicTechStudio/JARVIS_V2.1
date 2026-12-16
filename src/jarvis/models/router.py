@@ -11,7 +11,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -81,12 +81,39 @@ class ModelRouter:
         self._health_interval = health_interval
         self._task: asyncio.Task[None] | None = None
         self.cloud: Cloud | None = None  # set by services: cloud brains (own API keys)
+        self._thinks: dict[str, bool] = {}  # model -> can it think first (Ollama's word)
+        # starts the user's installed Ollama when it's down and they talk to him (set by
+        # services; never stops it). At most once a minute.
+        self.starter: Callable[[], bool] | None = None
+        self._started_at = -1e9
+        self.start_wait_s = 20.0
+        self.wake_task: asyncio.Task[bool] | None = None
 
     async def load(self) -> None:
         self.model = str(await self.prefs.get(PREF_MODEL, self.model))
         fun = await self.prefs.get(PREF_FUN, None)
         self.fun_model = str(fun) if fun else None
         await self.refresh()
+
+    async def wake(self) -> bool:
+        """Ollama is down: start the installed one and wait for it (up to start_wait_s)."""
+        now = time.monotonic()
+        if self.starter is None or now - self._started_at < 60:
+            return self.status.online
+        self._started_at = now
+        try:
+            if not await asyncio.to_thread(self.starter):
+                return False
+        except OSError:
+            log.exception("couldn't start Ollama")
+            return False
+        log.info("Ollama was down: started it")
+        end = now + self.start_wait_s
+        while time.monotonic() < end:
+            await asyncio.sleep(1.0)
+            if (await self.refresh()).online:
+                return True
+        return False
 
     async def refresh(self) -> ModelStatus:
         try:
@@ -149,6 +176,20 @@ class ModelRouter:
             await self.audit.record(actor, "model.pull", outcome, {"model": name})
             await self.refresh()
 
+    async def can_think(self, model: str) -> bool:
+        """Whether this model can think before answering. A model that can't refuses the
+        switch (HTTP 400), so it isn't sent: one wasted request less on every message. Unknown
+        (an older Ollama, or it can't be asked): True, and the chat finds out itself."""
+        if is_cloud(model):
+            return True
+        if model not in self._thinks:
+            try:
+                caps = await self.client.capabilities(model)
+            except OllamaError:
+                return True
+            self._thinks[model] = "thinking" in caps if caps else True
+        return self._thinks[model]
+
     def installed(self, name: str) -> bool:
         if is_cloud(name):
             return self.cloud is not None and self.cloud.available(name)
@@ -168,6 +209,8 @@ class ModelRouter:
             return
         if not self.status.online or not self.installed(use):
             await self.refresh()
+            if not self.status.online:
+                await self.wake()
             if not self.status.online:
                 raise OllamaUnavailable(self.status.error or "Ollama is not running")
             if not self.installed(use):
@@ -225,11 +268,13 @@ class ModelRouter:
             log.warning("could not preload %s: %s", use, e)
             return False
 
-    async def unload(self) -> None:
-        """Frees the GPU now (game mode): every loaded model gets keep_alive 0."""
+    async def unload(self, only: set[str] | None = None) -> None:
+        """Frees the GPU now (game mode, closing): loaded models get keep_alive 0. only: just
+        these models (JARVIS's own), so other apps' models in Ollama stay loaded."""
         try:
             for m in await self.client.loaded():
-                await self.client.load(m.name, "0")
+                if only is None or m.name in only:
+                    await self.client.load(m.name, "0")
         except OllamaError as e:
             log.info("unload skipped: %s", e)
 

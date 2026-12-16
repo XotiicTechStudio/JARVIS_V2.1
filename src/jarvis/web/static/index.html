@@ -29,6 +29,8 @@
   <button data-page="approvals"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg><span>Approvals</span> <span id="badge-approvals" class="badge hidden">0</span></button>
   <button data-page="memory"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span>Memory</span></button>
   <button data-page="discord"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7c3-1.3 7-1.3 10 0l2 9c-1.6 1.4-3.3 2-5 2l-1-1.6M7 7L5 16c1.6 1.4 3.3 2 5 2l1-1.6"/><circle cx="9.5" cy="12.5" r="1"/><circle cx="14.5" cy="12.5" r="1"/></svg><span>Discord</span></button>
+  <button data-page="nexora"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18M6 15l4-5 4 3 7-8"/></svg><span>NEXORA</span></button>
+  <button data-page="whatsnew"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.3l6.1-.7z"/></svg><span>What's new</span></button>
   <button data-page="assistant"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg><span>Assistant</span></button>
   <button data-page="system"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>System</span></button>
   <button data-page="setup"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0-5.2 5.2L4 17v3h3l5.3-5.3a4 4 0 0 0 5.2-5.2l-2.5 2.5-2.5-.5-.5-2.5z"/></svg><span>Setup</span> <span id="badge-setup" class="badge hidden">!</span></button>
@@ -146,6 +148,24 @@
       </div>
     </div>
     <div class="cols3">
+      <div class="panel"><h3>Calls right now</h3>
+        <p class="small-text muted">Voice channels with people in them. Join one without being in it yourself.</p>
+        <ul id="d-calls" class="list small-text"></ul>
+        <label class="switch"><input type="checkbox" id="d-name"><span></span> Answer messages that say "jarvis"</label>
+        <p class="small-text muted">Needs Message Content Intent on in the Discord Developer Portal; the bot reconnects.</p>
+      </div>
+      <div class="panel"><h3>Servers</h3>
+        <p class="small-text muted">Tick the servers he works in (none ticked = all).</p>
+        <ul id="d-servers" class="list small-text"></ul>
+        <div class="row"><button type="button" id="d-auto">Auto setup</button><a id="d-invite" class="small-text" target="_blank" rel="noopener noreferrer" hidden>Add the bot to a server</a></div>
+      </div>
+      <div class="panel"><h3>What he may do</h3><ul id="d-flags" class="list small-text"></ul></div>
+    </div>
+    <div class="panel"><h3>Where he may talk</h3>
+      <p class="small-text muted">Talk = he chats there freely. When asked = only when you tell him or someone @mentions him. Never = he stays out.</p>
+      <div id="d-channels" class="small-text"></div>
+    </div>
+    <div class="cols3">
       <div class="panel"><h3>Bot setup</h3>
         <form id="d-setup" class="form" autocomplete="off">
           <label>Bot token <input id="d-token" type="password" maxlength="100" placeholder="Leave empty to keep the saved one"></label>
@@ -167,6 +187,23 @@
         <button type="button" id="d-forget" class="deny">Delete all Discord data</button>
       </div>
     </div>
+  </section>
+
+  <!-- NEXORA -->
+  <section id="page-nexora" class="page">
+    <div class="page-head"><h2>NEXORA</h2><p class="muted">Your paper-trading app. JARVIS only reads it: he can't trade, start or stop bots, or change broker settings.</p></div>
+    <div class="panel"><b id="nx-hours">…</b><p id="nx-state" class="muted"></p>
+      <div class="row"><a id="nx-charts" class="btn primary" target="_blank" rel="noopener" hidden>All charts</a></div></div>
+    <div class="cols3">
+      <div class="panel" style="grid-column: span 2"><h3>Today (paper money)</h3><div id="nx-today" class="small-text"></div></div>
+      <div class="panel"><h3>Past days</h3><p class="small-text muted">Closed trades only.</p><ul id="nx-days" class="list small-text"></ul></div>
+    </div>
+  </section>
+
+  <!-- WHAT'S NEW -->
+  <section id="page-whatsnew" class="page">
+    <div class="page-head"><h2>What's new</h2><p class="muted">Every update to JARVIS, newest first, including the Discord ones.</p></div>
+    <div id="wn-list"></div>
   </section>
 
   <!-- ASSISTANT -->
@@ -288,6 +325,7 @@
 
 <div id="toast" class="toast hidden"></div>
 <script src="/static/avatar.js"></script>
+<script src="/static/livecard.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

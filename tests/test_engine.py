@@ -371,6 +371,14 @@ async def test_discord_test_mode_pauses_mic(services):
     assert not e.voice.mic_paused_in_call
 
 
+async def test_discord_name_trigger_setting_is_saved_and_shown(services):
+    e, out = make(services)
+    assert (await e.discord_status({}))["name_trigger"] is False      # off by default
+    r = await e.discord_name_trigger({"on": True})
+    assert r["name_trigger"] is True and await services.prefs.get("discord.name_trigger") is True
+    assert (await e.discord_name_trigger({"on": False}))["name_trigger"] is False
+
+
 async def test_voice_mute_toggles_and_click_unmutes(services):
     e, out = make(services)
     r = await e.voice_mute({})
@@ -700,3 +708,62 @@ async def test_mode_switch_by_voice_or_chat_updates_every_window(services):
                for m in lines(out))
     await e.close()
     await services.chat.set_style(USER, "unfiltered", False)  # closed engine: no crash
+
+
+async def test_printer_page_lists_models_and_presets(services, monkeypatch):
+    from jarvis.making import printer, slicer
+
+    monkeypatch.setattr(printer, "installed", lambda: False)
+    monkeypatch.setattr(slicer, "find_engine", lambda: None)
+    d = services.settings.files_dir / "3D Models" / "2026-12-15-clip"
+    d.mkdir(parents=True)
+    (d / "model.stl").write_text("solid x\nendsolid x\n")
+    e, out = make(services)
+    r = (await call(e, out, "printer.screen"))["result"]
+    assert "isn't installed" in r["status"] and r["engine"] == ""
+    assert r["models"] == [{"name": "2026-12-15-clip", "preview": "", "sliced": False,
+                            "time": "", "grams": None}]
+    r = await call(e, out, "printer.slice", {"model": ""}, rid=2)
+    assert "error" in r      # a model name is required
+    await e.close()
+
+
+async def test_logs_page_reads_the_real_log_with_filters(services, tmp_path):
+    import logging
+    from logging.handlers import RotatingFileHandler
+
+    from jarvis.logging_setup import JsonFormatter
+
+    f = tmp_path / "jarvis.log"
+    h = RotatingFileHandler(f, encoding="utf-8")
+    h.setFormatter(JsonFormatter())
+    root = logging.getLogger()
+    root.addHandler(h)
+    try:
+        logging.getLogger("jarvis.test").warning("printer not connected")
+        logging.getLogger("jarvis.test").error("slice failed badly")
+        h.flush()
+        e, out = make(services)
+        r = (await call(e, out, "logs.recent", {"level": "errors"}))["result"]
+        assert r["file"] == str(f) and [x["text"] for x in r["lines"]] == ["slice failed badly"]
+        r = (await call(e, out, "logs.recent", {"search": "printer"}, rid=2))["result"]
+        assert [x["level"] for x in r["lines"]] == ["WARNING"]
+        await e.close()
+    finally:
+        root.removeHandler(h)
+        h.close()
+
+
+def test_speaker_note_names_who_is_talking_and_say_to_requests():
+    from jarvis.engine import speaker_note
+
+    n = speaker_note("Mochi", False, "what's the weather")
+    assert "Mochi, someone in the call (NOT the user" in n and "speak to" not in n
+    assert "your owner" in speaker_note("Xotiic", True, "hi")
+    n = speaker_note("Xotiic", True, "say something nice to Kaiden")
+    assert "speak to Kaiden" in n and "'Kaiden, ...'" in n
+    assert "speak to" not in speaker_note("Xotiic", True, "tell me a joke")
+    from jarvis.engine import say_target
+    assert say_target("tell Kaiden he's late") == "Kaiden"
+    assert say_target("can you say hi to @Mochi") == "Mochi"
+    assert say_target("what do you say") == ""

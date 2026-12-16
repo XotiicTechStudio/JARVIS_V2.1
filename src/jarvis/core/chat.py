@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import logging
 import re
 import unicodedata
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -24,7 +25,13 @@ from jarvis.core.actors import USER, Actor
 from jarvis.core.approvals import NotAllowed
 from jarvis.core.clock import utcnow
 from jarvis.core.memory import MemoryService, parse_remember, prompt_block
-from jarvis.core.persona import NO_TOOLS, system_prompt
+from jarvis.core.persona import (
+    ABOUT_APP,
+    NO_TOOLS,
+    asks_whats_new,
+    system_prompt,
+    whats_new_reply,
+)
 from jarvis.db.database import Database
 from jarvis.db.models import Conversation, Message
 from jarvis.models.ollama import ChatChunk, OllamaError, ToolCall
@@ -329,6 +336,42 @@ def _when(e: dict[str, Any]) -> datetime | None:
         return None
 
 
+# "open notepad and type hello": a job on the PC. It goes straight to the PC-use loop (pc_do)
+# instead of trusting a small model to call it (they often just claim they did it).
+_PC_JOB = re.compile(
+    r"^\s*(?:hey\s+)?(?:jarvis[,\s]+)?(?:please\s+|can you\s+|could you\s+)?"
+    r"(?:open|launch|start)\s+\S.{0,60}?\s(?:and\s+|then\s+|,\s*)?(?:then\s+)?"
+    r"(?:type|write|click|search|press|go to|find|paste)\b", re.I)
+# a reply that says something was done on the PC
+_CLAIM = re.compile(
+    r"\b(i(?:'ve| have)?\s+(?:just\s+|now\s+|already\s+)?(?:opened|typed|clicked|launched|"
+    r"closed|saved|pressed|cleared|deleted|moved|drawn|drew|painted|sketched|"
+    r"completed|finished|sent|taken control)|"
+    r"i(?:'m| am) now (?:drawing|painting|typing|opening|clicking|writing)|"
+    r"(?:has|have) been (?:created|saved|drawn|painted|sent|typed|done|completed)|"
+    r"^\s*done\b|\bnow says\b|"
+    r"\w+ is (?:now )?(?:open|opened|running|closed|saved)\b)", re.I | re.M)
+NOTHING_RAN = ("\n\n(Correction: no tool ran for that, so nothing was actually done on the PC. "
+               "Check that Full PC control is on in Settings > PC control and ask again.)")
+
+
+_HOWTO = re.compile(r"\b(how|why|what('?s| is| are)|best|tips?|settings?|model|print|slice|"
+                    r"draw|sketch|design|prompt|picture|image|blender|filament|layer)\b", re.I)
+
+
+def pc_job(text: str) -> bool:
+    return bool(_PC_JOB.search(text))
+
+
+_ASKS_PC = re.compile(r"\b(open|type|click|close|save|delete|clear|launch|press|move|draw|"
+                      r"paint|sketch|send)\b", re.I)
+
+
+def claims_action(reply: str, asked: str = "open it") -> bool:
+    """He says he did a PC action the user asked for (checked when no tool ran)."""
+    return bool(_ASKS_PC.search(asked)) and bool(_CLAIM.search(reply))
+
+
 _PERSONAL = re.compile(r"\b(i|i'm|im|i've|ive|i'd|my|mine|me|we|our|us)\b", re.I)
 _SKIP = re.compile(r"^\s*(?:skip|next|pass|next question|i'?d rather not( say)?)\W*$", re.I)
 _STOP_ASKING = re.compile(r"^\s*(?:stop|no more)( asking| questions)?\W*$|"
@@ -418,9 +461,17 @@ class ChatService:
         # tool groups offered only when the talk is about them (keeps the small model's
         # prompt short): (name prefix, words that switch them on)
         self.gates: list[tuple[str, re.Pattern[str]]] = []
+        # learn mode's notes: (question) -> best matching notes, added to how-to answers
+        self.knowledge: Callable[[str], list[Any]] | None = None
+        # real measurements from the web before a 3D model of a real thing: (text) -> note
+        self.reference: Callable[[str], Awaitable[str]] | None = None
+        # the owner's direct routes, tried in order before the model: (text) -> reply or None
+        # (e.g. "say hi to Kaiden" goes to the Discord call, never the owner's own account)
+        self.routes: list[tuple[str, Callable[[str], Awaitable[str | None]]]] = []
         # Rough budget: ~3 characters per token, keeping room for the system prompt and reply.
         self.history_chars = max(2000, (num_ctx - 1500) * 3)
         self._learning: set[asyncio.Task[list[str]]] = set()
+        self._paint_subject: dict[int, str] = {}   # what "paint it" means, per conversation
 
     async def conversations(self, limit: int = 200) -> list[ConversationView]:
         return await self.db.read(lambda s: [
@@ -571,6 +622,7 @@ class ChatService:
             {"role": "system", "content": system_prompt(
                 model or self.router.model, extra=extra, unfiltered=style["unfiltered"],
                 funny=style["funny"], persona=persona,
+                about_app=not query or bool(ABOUT_APP.search(query)),
                 abilities=self.tools.abilities() if self.tools and self.tools.tools else NO_TOOLS)}]
         msgs += [{"role": m.role, "content": m.content} for m in history]
         return msgs
@@ -646,6 +698,81 @@ class ChatService:
                         f'"{fact}". Confirm it in one short line.')
             except ValueError as e:
                 note = f"Saving that to memory failed ({e}). Tell the user briefly."
+        if asks_whats_new(text):   # the real list, not the model's guess (public: no secrets)
+            from jarvis import __version__
+
+            reply = whats_new_reply(__version__)
+            yield ChatChunk(content=reply)
+            yield ChatChunk(done=True, done_reason="stop")
+            await self._add(conversation_id, "assistant", reply, model="", status="ok")
+            return
+        for name, route in ([] if guest or only_tools is not None else self.routes):
+            try:
+                routed = await route(text)
+            except Exception as e:  # noqa: BLE001 - a broken route must not break chat
+                log.exception("route %s failed", name)
+                routed = f"That didn't work ({e})."
+            if routed is not None:
+                yield ChatChunk(extra={"tool": name, "state": "done", "result": routed})
+                yield ChatChunk(content=routed)
+                yield ChatChunk(done=True, done_reason="stop")
+                await self._add(conversation_id, "assistant", routed, model="", status="ok")
+                return
+        if (not guest and self.tools is not None and "paint_draw" in self.tools.tools
+                and only_tools is None):
+            from jarvis.screen import painter
+
+            if painter.paint_job(text):   # "draw a cat in paint": draw it, don't make a picture
+                subject = painter.subject_of(text)
+                if subject.lower() in ("it", "that", "this", "one", "that one", "it again"):
+                    subject = self._paint_subject.get(conversation_id, "")   # "paint it"
+                if not subject:
+                    reply = "What should I draw in Paint?"
+                    yield ChatChunk(content=reply)
+                    yield ChatChunk(done=True, done_reason="stop")
+                    await self._add(conversation_id, "assistant", reply, model="",
+                                    status="ok")
+                    return
+                self._paint_subject[conversation_id] = subject
+                yield ChatChunk(extra={"tool": "paint_draw", "state": "running",
+                                       "args": {"subject": subject}})
+                result = await self.tools.call("paint_draw", {"subject": subject})
+                yield ChatChunk(extra={"tool": "paint_draw", "state": "done", "result": result})
+                yield ChatChunk(content=result)
+                yield ChatChunk(done=True, done_reason="stop")
+                await self._add(conversation_id, "assistant", result, model="", status="ok")
+                return
+        if (not guest and self.tools is not None and "pc_do" in self.tools.tools
+                and only_tools is None and pc_job(text)):
+            yield ChatChunk(extra={"tool": "pc_do", "state": "running", "args": {"goal": text}})
+            result = await self.tools.call("pc_do", {"goal": text})
+            yield ChatChunk(extra={"tool": "pc_do", "state": "done", "result": result})
+            lines = result.splitlines()
+            reply = (lines[1] if len(lines) > 1 and result.startswith("PC task:") else result)
+            reply = reply.strip() or "That didn't work."
+            yield ChatChunk(content=reply)
+            yield ChatChunk(done=True, done_reason="stop")
+            await self._add(conversation_id, "assistant", reply, model="", status="ok")
+            return
+        # learned notes are general web facts (nothing private): Discord gets them too
+        if self.reference is not None and not guest:
+            try:
+                ref = await self.reference(text)
+            except Exception:  # noqa: BLE001 - a lookup never stops the answer
+                log.exception("measurement lookup failed")
+                ref = ""
+            if ref:
+                note = (note + "\n" if note else "") + ref
+        if self.knowledge is not None and _HOWTO.search(text):
+            try:
+                found = await asyncio.to_thread(self.knowledge, text)
+            except OSError:
+                found = []
+            if found:
+                best = found[0][1][:1200]
+                note = (note + "\n" if note else "") + (
+                    "From your own learned notes (use if it helps, say it's from your notes):\n"
+                    + best)
         model = await self.brain()
         messages = await self.build_messages(conversation_id, model, query=text, note=note,
                                              recall=remember and not guest)
@@ -669,8 +796,16 @@ class ChatService:
         # False must be sent, not left out: qwen3 and other thinking models otherwise
         # reason silently first (about 10x slower for a one-line answer)
         think: bool | None = wants_thinking(text, voice) and await self.thinking_on()
+        if not await self.router.can_think(model):
+            think = None  # it can't think first and refuses the switch: leave it out
+        empty = 0  # rounds that came back with nothing at all
+        done: set[str] = set()  # tool calls already made for this message
+        ran = False             # did any tool actually run for this message?
+        repeats = 0
         try:
-            for _ in range(MAX_TOOL_ROUNDS + 1):
+            for rnd in range(MAX_TOOL_ROUNDS + 1):
+                if rnd == MAX_TOOL_ROUNDS or repeats >= 2:
+                    schemas = None  # out of rounds, or going round in circles: answer now
                 calls: list[ToolCall] = []
                 said: list[str] = []
                 raw: Any = None  # a cloud brain's own turn, sent back exactly as it came
@@ -700,7 +835,18 @@ class ChatService:
                         schemas = None  # this model can't use tools: answer without them
                         continue
                     raise
+                if not calls and schemas and not "".join(said).strip() and empty < 2:
+                    # nothing at all: a small model's tool call in broken JSON, which Ollama
+                    # drops. Ask again once, then let him answer in words without tools.
+                    empty += 1
+                    if empty == 2:
+                        schemas = None
+                    continue
                 if not calls or self.tools is None:
+                    if (not ran and not guest and self.tools is not None
+                            and claims_action("".join(said), text)):
+                        parts.append(NOTHING_RAN)
+                        yield ChatChunk(content=NOTHING_RAN)
                     break
                 status = "stopped"
                 turn: dict[str, Any] = {"role": "assistant", "content": "".join(said),
@@ -714,7 +860,12 @@ class ChatService:
                     # what it works on (search words, web address…), for the live view
                     shown = {k: str(v)[:300] for k, v in (c.arguments or {}).items()}
                     yield ChatChunk(extra={"tool": c.name, "state": "running", "args": shown})
-                    if allowed is not None and c.name not in allowed:
+                    key = c.name + json.dumps(c.arguments or {}, sort_keys=True, default=str)
+                    if key in done:  # a small model searching the same thing over and over
+                        repeats += 1
+                        result = ("Already done: its result is above. Don't call it again; "
+                                  "answer the user now with what you have.")
+                    elif allowed is not None and c.name not in allowed:
                         result = "Not allowed: other people can't use that."
                     elif c.name == "power" and not asked_for_power(
                             text, str((c.arguments or {}).get("action", ""))):
@@ -723,6 +874,8 @@ class ChatService:
                                   "don't ask them about it.")
                     else:
                         result = await self.tools.call(c.name, c.arguments)
+                    done.add(key)
+                    ran = True
                     yield ChatChunk(extra={"tool": c.name, "state": "done", "result": result})
                     messages.append({"role": "tool", "content": result, "tool_name": c.name})
                 if think:

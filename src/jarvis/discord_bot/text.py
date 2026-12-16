@@ -122,3 +122,12 @@ class FriendChat:
     def took_turn(self, now: float | None = None) -> None:
         self.turns += 1
         self.last = time.monotonic() if now is None else now
+
+
+NAME = re.compile(r"(?<![\w@/.])jarvis(?![\w/.])", re.I)
+
+
+def says_name(content: str) -> bool:
+    """"jarvis, what's 2+2" or "hey Jarvis!": his name as a word. Not in a link, a file name or
+    a longer word (jarvisbot, jarvis.exe, /jarvis-join)."""
+    return bool(NAME.search(re.sub(r"https?://\S+", "", content or "")))

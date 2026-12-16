@@ -53,6 +53,10 @@ project at `docs/HANDOFF.md`.
 - Web pages and other agents can never override JARVIS's rules.
 - No annoying repeated sounds and no copyrighted movie audio. Don't auto-download huge models.
 - Don't pull external projects or copied code into the project; icons are hand-made SVGs.
+  Exception the user chose on 2026-12-12: Roamies' draw tool and glass cards, ported to Python in
+  `src/jarvis/visuals/` (AGPL-3.0, see THIRD_PARTY_NOTICES.md). Because of it, a JARVIS build shared
+  with anyone (the public exe) must offer its complete source under the AGPL-3.0: tell the user
+  before any public release.
 - Never say "works" without testing.
 - Test loop: `.venv\Scripts\python -m pytest`, `-m ruff check .`, `-m mypy` (also
   `--platform darwin`), and `dotnet build` in desktop\Jarvis.Desktop.
@@ -129,6 +133,14 @@ project at `docs/HANDOFF.md`.
 - XTECH robot for every agent and stock bot (robot.js paints and joints the user's GLB in code), stock thought bubbles, beams pulse only on activity, labelled Demo show, idea globe, building detail, agent guide + templates + edit form. See PROGRESS.
 - Still open: making the stock world "its own world" beyond the tower city (a trading floor district) can go further; the live-trading unlock question is unanswered (it stays locked).
 
+## Release 0.3.9 (built 2026-12-12)
+- D:\JARVIS Build\release: JARVIS-Setup-0.3.9.exe (SHA-256 818c310dde87e43a9ebf665ebff4c5445a0591ac6922e2e77e67026deb341a11), JARVIS-0.3.9-Windows.zip (installer, SHA256SUMS, notes, HOW-TO-INSTALL, hologram face files), RELEASE_NOTES.md.
+- To publish (user, GitHub Desktop + github.com): push main (starts the Mac .dmg build in Actions); make release v0.3.9 on XotiicTechStudio/JARVIS-Releases with the .exe, SHA256SUMS.txt, the zip, the .dmg and SHA256SUMS-macOS.txt as assets (the in-app updater needs the bare .exe/.dmg and a SHA256SUMS asset), RELEASE_NOTES.md as the text. Discord post: docs/release/DISCORD_ANNOUNCEMENT_v0.3.9.md.
+- Robot rig source: packaging/blender/rig_xtech.py (run in Blender's console), .blend in D:\JARVIS Build\blender.
+
+## On hold (user, 2026-12-15)
+Agents doing real work + J-COINS, Bot Lab, Stock Lab: don't start these until the user says so.
+
 ## TODO, in the user's order
 1. **"forget" tool:** JARVIS finds the memory; deleting waits for the user's approval (Risk.ASK),
    because only the user deletes memory.
@@ -154,3 +166,18 @@ Later:
 - The source download (see above).
 - M6: agents doing real work. Stock Lab with real data, paper only. Music Studio. Linux.
 - Rebuild the exe when features settle; update the public repo with the user's OK.
+
+## Release 0.3.10 (built 2026-12-13)
+- D:\JARVIS Build\release: JARVIS-Setup-0.3.10.exe (192 MB, SHA-256 bbcc1af7644243d8389c5248493ea15dbb71b3a6d42ad366159cb888dedc5bf2), SHA256SUMS.txt, RELEASE_NOTES.md. Smoke-tested: the built engine's Worlds server serves the Agent World (welcome card, planet, train), no console errors.
+- Local main fast-forwarded to v3/phase-1-hq (23 commits ahead of origin/main). Pushing main starts the Mac .dmg build in Actions.
+- NOT published yet: AGPL decision pending (Roamies draw tool in src/jarvis/visuals). Public exe needs complete source offered, or a build without visuals, or stay private.
+- Discord post: docs/release/DISCORD_ANNOUNCEMENT_v0.3.10.md.
+
+## Overnight 2026-12-13 (autonomous)
+Read ROAMIES_FEATURE_PARITY.md, NEXT_ACTIONS.md, KNOWN_ISSUES.md, TRADING_ANALYSIS.md first.
+- New: screen pointing (src/jarvis/screen, Views/ScreenMarks.cs), reminders (core/when.py,
+  core/commitments.py, migration 0009), skills (core/skills.py), focus (core/focus.py), hotkeys +
+  AskBar (Windows app), stock research (src/worlds/research.py, Lab > Research).
+- Tests can't reach the real Worlds server any more (tests/conftest.py `_no_real_worlds`).
+- Roamies reference clone: D:\CODE\Roamies-reference (read-only, 0.1.63).
+- Nothing published. The 0.3.10 exe in D:\JARVIS Build\release predates all of this.

@@ -24,3 +24,22 @@
 | 2026-12-08 | Fonts: Windows' built-in Bahnschrift (headings) + Segoe UI (body) | No download needed; DIN-style techy look | Bundled OFL fonts (Orbitron/Rajdhani) later if wanted |
 | 2026-12-08 | UI rebuilt in WPF (.NET 8), like CrimsonCheck; the Python core becomes a headless engine (`python -m jarvis.engine`) the WPF app starts as a child and talks to over stdin/stdout JSON lines | User: "the ui is ugly use a dif ui builder almost like crimson check" + "revamp the whole ui"; must copy the reference image's look. A pipe opens no port, so nothing else on the PC/network can reach the engine; the pipe's owner is the user's own window | Web UI in QWebEngine (fastest); Tauri + React (adds Rust); keep restyling PySide6 |
 | 2026-12-08 | Voice (M5) is fully local: Piper TTS (en_GB "Alan"), openWakeWord "hey_jarvis", faster-whisper base.en on the CPU (GPU stays free for Ollama), sounddevice. Files download only on the user's OK into data/voice (git-ignored). | Private, free, no cloud speech (the old projects sent audio to Google). Note: "Alan" is all-rights-reserved / non-commercial, so it is downloaded by the user, never bundled; User decided (2026-12-08): personal, free use only, so Alan stays. |
+| 2026-12-12 | Port Roamies' draw tool and glass cards to Python (`src/jarvis/visuals/`), AGPL-3.0 | User asked for Roamies' visual answers (timelines, charts, flows) and chose to port its code after being told what AGPL means | Own cards inspired by it (no code copied); skip visuals |
+| 2026-12-12 | Because of the AGPL port: any JARVIS build shared with others (the public exe) must offer its complete source under the AGPL-3.0 | Licence condition; see THIRD_PARTY_NOTICES.md | Keep builds private; remove src/jarvis/visuals before a public release |
+
+## 2026-12-14: Worlds removed for a rebuild
+The user chose to remove the Stock World and Agent World completely, front end and backend
+(paper bots, agent team, lab, research, Worlds server, their app pages and JARVIS's agent tools).
+The user is redesigning them with ChatGPT (prompt: docs/WORLDS_REBUILD_PROMPT.md); Claude will
+build the new server to match. Everything is kept in git: tag `before-worlds-removal`
+(`git checkout before-worlds-removal -- src/worlds` brings the code back). The XTECH robot model
+moved to assets/models/xtech-rigged.glb. Scheduled "job" reminders went with the agent tools.
+
+## 2026-12-15: XPRINT inside the JARVIS repo
+XPRINT is its own PySide6 + QML app in `src/xprint` (own window/exe later), importing `jarvis.making`
+for slicing, checks and the printer link, so nothing is duplicated. Chosen over growing the WPF app
+(no 3D plate toolkit there) and a separate repo (would copy jarvis.making). User OK'd 2026-12-15.
+
+## 2026-12-15: name stays XPRINT
+The user's Xotiic3D kit is a visual reference only (X emblem icon, blade-X direction). The app keeps
+the name XPRINT; the kit's website/store/payments/XSlice parts are not being built.

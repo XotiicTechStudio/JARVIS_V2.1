@@ -13,7 +13,7 @@ MAC = sys.platform == "darwin"
 datas, binaries, hidden = [], [], []
 pkgs = ["faster_whisper", "ctranslate2", "piper", "piper_tts", "openwakeword", "soundcard",
         "sounddevice", "onnxruntime", "tokenizers", "alembic", "jarvis", "discord", "davey",
-        "nacl", "aiohttp", "worlds"]
+        "nacl", "aiohttp"]
 for pkg in pkgs:
     try:
         d, b, h = collect_all(pkg)
@@ -24,6 +24,8 @@ for pkg in pkgs:
     binaries += b
     hidden += h
 datas += collect_data_files("jarvis", include_py_files=True, subdir="db/migrations")
+datas += collect_data_files("jarvis", include_py_files=True, subdir="making")  # Blender script + guide
+datas += collect_data_files("jarvis", subdir="visuals/fonts")  # Martian Mono for drawn cards (OFL)
 datas += collect_data_files("jarvis", subdir="assets/avatar")  # the built-in hologram face
 datas += collect_data_files("jarvis", subdir="web/static")
 datas = [x for x in datas if "__pycache__" not in x[0]]

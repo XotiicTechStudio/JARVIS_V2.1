@@ -163,6 +163,7 @@ class WebServer:
         for line in list(self.hub.replay):
             await ws.send_str(line)
         self.hub.clients.add(ws)
+        self._clients_changed()
         try:
             async for msg in ws:
                 if msg.type == WSMsgType.TEXT and self.engine is not None:
@@ -173,7 +174,16 @@ class WebServer:
                     break
         finally:
             self.hub.clients.discard(ws)
+            self._clients_changed()
         return ws
+
+    def _clients_changed(self) -> None:
+        """Tells the Windows app how many web pages are open: it hides its hologram and orb
+        while the web panel is in use and brings them back when the last page closes."""
+        if self.engine is not None and self.hub is not None:
+            n = sum(1 for w in self.hub.clients if not w.closed)
+            with contextlib.suppress(Exception):
+                self.engine.event("web.clients", {"count": n})
 
     # --- lifecycle -------------------------------------------------------------------------
     def app(self) -> web.Application:

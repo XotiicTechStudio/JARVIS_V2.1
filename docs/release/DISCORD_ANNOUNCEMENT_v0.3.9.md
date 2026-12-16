@@ -1,5 +1,7 @@
 # JARVIS 0.3.9: the robots update 🤖
 
+> **Update notice:** JARVIS 0.3.9 is out! Real rigged XTECH robots that sit, type, cheer and sleep, bedtime controls, real Pacific-time day and night, and more. Update from the Updates page in the app.
+
 **New**
 - **Real XTECH robots everywhere**: every agent and every stock bot is now the XTECH robot (white armour, black joints, glowing cyan visor), rigged in Blender with a real skeleton and 10 animations: walk, type, sit, sit and type, think, cheer, sad, wave, idle and sleep.
 - **Stock World**
@@ -17,5 +19,9 @@
 - **Bedtime** button in both worlds: choose Automatic, your own sleep and wake times (Pacific time), or Never sleep. Wake one robot or everyone up to work for 2 hours, or send them to bed early.
 - Paper trading only. Real-money trading stays locked.
 
-**Install**: run JARVIS-Setup-0.3.9.exe. If the Stock or Agent World is running, restart the PC first so the new Worlds server starts. Windows SmartScreen may warn because the app isn't signed: More info > Run anyway.
-SHA-256: (filled in after the build)
+**Update**: already on JARVIS? Open **Updates** in the app and press Download, or grab the new files below. Your settings, chats and memory stay.
+
+**Install (Windows)**: run JARVIS-Setup-0.3.9.exe (or unzip JARVIS-0.3.9-Windows.zip first). If the Stock or Agent World is running, restart the PC first so the new Worlds server starts. Windows SmartScreen may warn because the app isn't signed: More info > Run anyway. The blue hologram face comes built in.
+**Mac (Apple Silicon)**: open JARVIS-0.3.9-macOS-arm64.dmg, drag JARVIS onto Applications, then the first time right-click JARVIS > Open > Open.
+
+SHA-256 (JARVIS-Setup-0.3.9.exe): 818c310dde87e43a9ebf665ebff4c5445a0591ac6922e2e77e67026deb341a11

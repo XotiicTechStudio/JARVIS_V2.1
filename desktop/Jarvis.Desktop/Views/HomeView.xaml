@@ -52,8 +52,8 @@
         <c:HudPanel Grid.Row="1" Margin="0,0,10,10">
             <DockPanel>
                 <Grid DockPanel.Dock="Top">
-                    <TextBlock x:Name="AgentsTitle" Text="Active Agents (1)" Style="{StaticResource PanelTitle}"/>
-                    <Button Content="View All →" Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="OpenAgents"/>
+                    <TextBlock x:Name="AgentsTitle" Text="JARVIS status" Style="{StaticResource PanelTitle}"/>
+                    <Button Content="Tasks →" Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="OpenAgents"/>
                 </Grid>
                 <StackPanel Margin="0,14,0,0">
                     <Grid>
@@ -66,7 +66,7 @@
                     <TextBlock x:Name="JarvisReason" Style="{StaticResource Small}" Margin="20,4,0,0" Foreground="{StaticResource Muted}"/>
                     <Border Margin="0,16,0,0" BorderBrush="#332E6BC0" BorderThickness="0,1,0,0" Padding="0,12,0,0">
                         <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
-                                   Text="Your agent team (research, coding, trading and more) arrives with Agent HQ in M6. Each agent will show its live status here."/>
+                                   Text="The Agent World and Stock World are being rebuilt. They will show here again when they are back."/>
                     </Border>
                 </StackPanel>
             </DockPanel>

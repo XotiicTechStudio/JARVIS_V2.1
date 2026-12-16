@@ -12,7 +12,7 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QEvent, QObject, QTimer
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QWidget
 
 from jarvis.qtapp import theme
@@ -32,6 +32,9 @@ def main(argv: list[str] | None = None) -> int:
     assert isinstance(app, QApplication)
     app.setApplicationName("JARVIS")
     theme.apply(app)
+    from jarvis.qtapp import brand
+
+    names = brand.install(app)  # the assistant's name (J.A.R.V.I.S. unless the user chose another)
     bridge = EngineBridge()
     win = MainWindow(bridge)
     dock = Dock(bridge, win)
@@ -50,9 +53,34 @@ def main(argv: list[str] | None = None) -> int:
 
     bridge.ready.connect(lambda: bridge.call("avatar.info", done=got_face))
 
+    def got_persona(r: object, err: str | None) -> None:
+        if not err and isinstance(r, dict):
+            names.set(str((r.get("persona") or {}).get("name") or ""))
+
+    bridge.ready.connect(lambda: bridge.call("persona.get", done=got_persona))
+    web_state = {"open": 0, "dock_was": False}
+
+    def web_clients(count: int) -> None:
+        """While the web panel is open the hologram dock hides; it comes back 4 s after the
+        last web page closes (as in the Windows app)."""
+        if count > 0 and web_state["open"] == 0:
+            web_state["dock_was"] = dock.isVisible()
+            dock.hide()
+        web_state["open"] = count
+        if count == 0 and web_state["dock_was"]:
+            def back() -> None:
+                if web_state["open"] == 0 and web_state["dock_was"]:
+                    web_state["dock_was"] = False
+                    dock.show()
+            QTimer.singleShot(4000, back)
+
     def on_event(name: str, data: object) -> None:
         if name == "avatar.changed":  # his face arrived (from the other PC): show it now
             got_face(data, None)
+        elif name == "changed" and isinstance(data, dict) and data.get("method") == "persona.set":
+            bridge.call("persona.get", done=got_persona)
+        elif name == "web.clients" and isinstance(data, dict):
+            web_clients(int(data.get("count") or 0))
         elif name == "link.handoff" and isinstance(data, dict):
             win.toast(f"Chat from {data.get('from')} is in Chat: {data.get('title')}")
         elif name == "presence.left" and isinstance(data, dict):  # he went to your other PC
@@ -70,6 +98,10 @@ def main(argv: list[str] | None = None) -> int:
 
         live = LivePopup()
         bridge.got.connect(live.on_event)
+        from jarvis.qtapp.cardspop import CardsPopup
+
+        cards = CardsPopup()  # cards he draws beside his reply
+        bridge.got.connect(cards.on_event)
     from jarvis.qtapp.extras import OverviewWidget, SetupWindow, Tray, setting
 
     geo = app.primaryScreen().availableGeometry()
@@ -96,15 +128,23 @@ def main(argv: list[str] | None = None) -> int:
 
     tray = Tray(bridge, {"open": open_main, "dock": show_dock, "overview": show_overview,
                          "page": open_page, "setup": setup.show})
-    win.show()
+    # hub (window + dock), window, or web
+    style = str(theme.settings().value("app_style", "hub") or "hub")
+    if style != "web" or args.snapshot:
+        win.show()
     dock.move(geo.right() - dock.width() - 30, geo.bottom() - dock.height() - 30)
-    if not args.no_dock and setting("show_dock", True):
+    if not args.no_dock and style == "hub" and setting("show_dock", True):
         dock.show()
+    if style == "web" and not args.snapshot:  # one app with everything: the web panel
+        bridge.ready.connect(lambda: bridge.call("web.open"))
     if args.snapshot:
         return _snapshot(app, bridge, win, dock, args.snapshot, setup, overview)
+    keep = bool(setting("keep_in_tray", False))
     if QSystemTrayIcon.isSystemTrayAvailable():
         tray.show()
-        app.setQuitOnLastWindowClosed(False)  # closing the window leaves him in the menu bar
+        app.setQuitOnLastWindowClosed(False)
+    if not keep:  # closing the window quits JARVIS completely, so nothing runs in the background
+        win.installEventFilter(_QuitOnClose(app))
     if setting("overview", False):
         overview.show()
     if not setting("setup_done", False):
@@ -114,6 +154,19 @@ def main(argv: list[str] | None = None) -> int:
     dock.close()
     bridge.stop()
     return code
+
+
+class _QuitOnClose(QObject):
+    def eventFilter(self, obj: QObject, ev: QEvent) -> bool:  # noqa: N802 (Qt name)
+        if ev.type() == QEvent.Type.Close and not bool(_setting("keep_in_tray", False)):
+            QTimer.singleShot(0, QApplication.quit)
+        return False
+
+
+def _setting(key: str, default: bool) -> bool:
+    from jarvis.qtapp.extras import setting
+
+    return setting(key, default)
 
 
 def _snapshot(app: QApplication, bridge: EngineBridge, win: MainWindow, dock: Dock,

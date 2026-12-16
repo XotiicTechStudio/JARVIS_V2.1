@@ -32,7 +32,13 @@ from jarvis import MAKER, WEBSITE, __version__
 from jarvis.config.settings import load_settings
 from jarvis.core.actors import USER
 from jarvis.core.chat import DISCORD_MODEL_PREF
-from jarvis.core.events import ApprovalDecided, ApprovalRequested
+from jarvis.core.events import (
+    ApprovalDecided,
+    ApprovalRequested,
+    ScreenCleared,
+    ScreenMarked,
+    VisualDrawn,
+)
 from jarvis.core.notifications import NotificationPosted
 from jarvis.core.presence import PresenceChanged
 from jarvis.logging_setup import setup_logging
@@ -82,7 +88,9 @@ OLLAMA_DOWNLOAD = "https://ollama.com/download"
 OLLAMA_LINUX_INSTALL = "curl -fsSL https://ollama.com/install.sh | sh"
 IGNORE_PREF = "discord.ignored"  # user id -> name: people the bot never listens to
 TEST_PREF = "discord.test_mode"  # the bot hears you too (for testing alone)
+NAME_PREF = "discord.name_trigger"  # answer messages that just say "jarvis" (privileged intent)
 FRIEND_PREF = "discord.friend"  # {"id": int, "name": str}: the AI friend's bot
+SERVER_PREF = "discord.server_setup"  # the owner's server, channel rules and switches
 TEXT_PREF = "discord.text_conversations"  # the bot's live text chats (deleted when idle/asked)
 # "open (the) web view / webview / web command center / web app" - your own voice only
 OPEN_WEB = re.compile(r"\b(open|show|start|launch|pull up)\b.{0,20}"
@@ -165,6 +173,42 @@ CHANGES = frozenset({
 })
 
 
+_SAY_VERB = re.compile(r"\b(say|tell|ask|greet|roast|compliment|thank)\b", re.I)
+_TO_NAME = re.compile(r"\bto\s+@?([A-Za-z0-9_.]{2,32})\b", re.I)
+_NOT_NAMES = {"me", "us", "him", "her", "them", "everyone", "everybody", "the", "a", "my",
+              "your", "something", "jarvis", "you", "it", "this", "that", "do", "be", "go"}
+
+
+def say_target(text: str) -> str:
+    """'say something nice to Kaiden' / 'tell Kaiden he's late' -> 'Kaiden', else ''."""
+    v = _SAY_VERB.search(text)
+    if not v:
+        return ""
+    rest = text[v.end():]
+    m = _TO_NAME.search(rest)
+    if m and m.group(1).lower() not in _NOT_NAMES:
+        return m.group(1)
+    first = re.match(r"\s+@?([A-Za-z0-9_.]{2,32})\b", rest)   # "tell Kaiden ..."
+    if v.group(1).lower() in ("tell", "ask", "greet", "roast", "compliment", "thank") and first \
+            and first.group(1).lower() not in _NOT_NAMES:
+        return first.group(1)
+    return ""
+
+
+def speaker_note(name: str, owner: bool, text: str) -> str:
+    """Who is talking in the call, for this one message (small models lose track of the
+    "Name: words" prefix and think it's always the user)."""
+    who = (f"{name}, your owner (the user)" if owner
+           else f"{name}, someone in the call (NOT the user; don't call them sir)")
+    note = f"The person talking to you right now is {who}. Answer {name}."
+    target = say_target(text)
+    if target:
+        note += (f" They want you to speak to {target}: talk to {target} directly now, by "
+                 f"name, in your own voice (for example '{target}, ...'). Don't say you will "
+                 "or that you're passing it on: just say it.")
+    return note
+
+
 class Engine:
     def __init__(self, services: Services, out: IO[str]) -> None:
         self.s = services
@@ -197,6 +241,10 @@ class Engine:
             "ollama.start": self.ollama_start,
             "setup.get_ollama": self.setup_get_ollama,
             "activity.recent": self.activity,
+            "logs.recent": self.logs_recent,
+            "learn.status": self.learn_status, "learn.start": self.learn_start,
+            "learn.stop": self.learn_stop, "learn.notes": self.learn_notes,
+            "learn.delete": self.learn_delete,
             "notifications.recent": self.notifications,
             "notifications.read_all": self.read_all,
             "approvals.pending": self.approvals,
@@ -232,11 +280,16 @@ class Engine:
             "link.recall": self.link_recall,
             "avatar.import": self.avatar_import,
             "updates.check": self.updates_check,
+            "printer.screen": self.printer_screen, "printer.connect": self.printer_connect,
+            "printer.slice": self.printer_slice, "printer.print": self.printer_print,
+            "printer.settings": self.printer_settings,
+            "printer.settings_set": self.printer_settings_set,
             "discord.status": self.discord_status,
             "discord.configure": self.discord_configure,
             "discord.forget": self.discord_forget,
             "discord.activity": self.discord_activity,
             "discord.test_mode": self.discord_test_mode,
+            "discord.name_trigger": self.discord_name_trigger,
             "discord.ignore": self.discord_ignore,
             "discord.friend": self.discord_friend,
             "persona.get": self.persona_get,
@@ -244,12 +297,17 @@ class Engine:
             "voice.get_voice": self.voice_get_voice,
             "discord.leave": self.discord_leave,
             "discord.join": self.discord_join,
+            "discord.server": self.discord_server,
+            "discord.server_set": self.discord_server_set,
+            "discord.auto_setup": self.discord_auto_setup,
             "discord.stop": self.discord_stop,
             "discord.mode": self.discord_mode,
             "updates.download": self.updates_download,
             "updates.install": self.updates_install,
             "avatar.info": self.avatar_info,
             "web.open": self.web_open,
+            "nexora.status": self.nexora_status,
+            "app.whats_new": self.app_whats_new,
             "voice.download": self.voice_download,
             "game.status": self.game_status,
             "pc.full_control": self.full_control,
@@ -288,6 +346,9 @@ class Engine:
             bus.subscribe(NotificationPosted, self._on_notification),
             bus.subscribe(ApprovalRequested, self._on_approval),
             bus.subscribe(ApprovalDecided, self._on_approval),
+            bus.subscribe(VisualDrawn, self._on_visual),
+            bus.subscribe(ScreenMarked, self._on_mark),
+            bus.subscribe(ScreenCleared, self._on_mark),
         ]
 
     # --- wire ---------------------------------------------------------------------------
@@ -400,8 +461,28 @@ class Engine:
     async def _on_notification(self, e: NotificationPosted) -> None:
         if e.source == "tool:timer":  # timers ring out loud as well
             self.spawn(self._say(f"Sir, your timer is done: {e.body}."))
+        elif e.source == "tool:reminder":  # so do saved reminders
+            self.spawn(self._say(f"Sir, a reminder: {e.body}."))
+        elif e.source == "tool:focus":     # focus nudges and the end of a block
+            self.spawn(self._say(e.body))
         self.event("notification", {"id": e.notification_id, "level": e.level,
                                     "title": e.title, "body": e.body, "source": e.source})
+
+    def _on_visual(self, e: VisualDrawn) -> None:
+        """A card he drew (the draw tool): every window shows it beside the reply."""
+        self.event("visual.card", {"kind": e.kind, "title": e.title, "image": e.image, "w": e.w,
+                                   "h": e.h, "say": e.say, "secs": e.secs, "index": e.index,
+                                   "count": e.count, "keep": e.keep,
+                                   "base": e.base, "strokes": e.strokes})
+
+    def _on_mark(self, e: ScreenMarked | ScreenCleared) -> None:
+        """Pointing on the real screen: the Windows app draws it on its overlay."""
+        if isinstance(e, ScreenCleared):
+            self.event("screen.clear", {"id": e.id})
+            return
+        self.event("screen.mark", {"id": e.id, "x": e.x, "y": e.y, "w": e.w, "h": e.h,
+                                   "label": e.label, "shape": e.shape, "secs": e.secs,
+                                   "step": e.step, "steps": e.steps})
 
     async def _on_approval(self, e: ApprovalRequested | ApprovalDecided) -> None:
         self.event("approvals", {"pending": len(await self.s.approvals.pending())})
@@ -734,12 +815,34 @@ class Engine:
     async def new_chat(self, p: dict[str, Any]) -> int:
         return await self.s.chat.new_conversation()
 
+    async def _picture_note(self, jpeg: bytes) -> str:
+        """What the vision model sees in the user's picture, as a note on their message (the
+        picture is kept in JARVIS Files/Images/Chat)."""
+        folder = self.s.settings.files_dir / "Images" / "Chat"
+        await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
+        saved = folder / f"{datetime.now():%Y-%m-%d %H-%M-%S}.jpg"
+        await asyncio.to_thread(saved.write_bytes, jpeg)
+        if self.s.describe is None:
+            return ("\n\n[The user added a picture, but no vision model is set up, so you "
+                    "can't see it. Say so and ask them to describe it.]")
+        seen = (await self.s.describe(jpeg, PICTURE_LOOK)).strip()
+        if not seen or seen.startswith("(no vision model"):
+            return (f"\n\n[The user added a picture, but you couldn't look at it: "
+                    f"{seen or 'the vision model gave no answer'}. Say so honestly.]")
+        return (f"\n\n[The user added a picture (saved as {saved.name}). Your vision model "
+                f"sees: {seen[:3000]}\nUse this; if they want it as a 3D model, build it "
+                "with model_make from these shapes and sizes, and say which sizes are "
+                "guesses.]")
+
     async def send(self, p: dict[str, Any]) -> dict[str, Any]:
         """Starts the reply and returns at once; the text arrives as `chat.chunk` events tagged
         with this request's id, then one `chat.done` (or `chat.error`)."""
         cid = _int(p, "conversation_id")
         text = _str(p, "text", 8000).strip()
         rid = p.get("_id")
+        picture = _picture(p.get("image"))   # a photo the user added to the message
+        if picture is not None and not text:
+            text = "What is this?"
 
         if FORGET_DISCORD.search(text):  # "delete Discord data": done in code, not by the AI
             async def forget() -> None:
@@ -755,8 +858,13 @@ class Engine:
             if self.voice.prefs().speak_chat and self.voice.prefs().voice_enabled:
                 speak = asyncio.Queue()
                 self.spawn(self._speak_queue(speak))
+            ask = text
             try:
-                async for chunk in self.s.chat.send(cid, text):
+                if picture is not None:
+                    self.event("chat.tool", {"request": rid, "tool": "look",
+                                             "summary": "Looking at your picture"})
+                    ask = text + await self._picture_note(picture)
+                async for chunk in self.s.chat.send(cid, ask):
                     if chunk.extra.get("tool"):
                         self.event("chat.tool", {"request": rid, **chunk.extra})
                         self._live_shot(chunk.extra)
@@ -778,8 +886,8 @@ class Engine:
 
     # --- voice ----------------------------------------------------------------------------
     async def _voice_command(self, text: str, guest: str = "", bot_call: bool = False,
-                             on_tool: Callable[[dict[str, Any]], None] | None = None
-                             ) -> AsyncIterator[str]:
+                             on_tool: Callable[[dict[str, Any]], None] | None = None,
+                             context: str = "") -> AsyncIterator[str]:
         """A spoken request: answered in its own "Voice" conversation, shown live in the UI
         and spoken sentence by sentence while it is written. guest: heard through the PC's
         audio (a Discord call), so no tools and no memory."""
@@ -823,7 +931,8 @@ class Engine:
         # a Discord call may search the web (like Discord text chats), nothing else
         async for chunk in chat.send(cid, text, guest=guest, guest_tools=allow, voice=True,
                                      remember=not bot_call,
-                                     only_tools=RESEARCH_TOOLS if bot_call else None):
+                                     only_tools=RESEARCH_TOOLS if bot_call else None,
+                                     context=context):
             if chunk.extra.get("tool"):
                 self.event("voice.tool", {"conversation_id": cid, **chunk.extra})
                 self._live_shot(chunk.extra)
@@ -1577,7 +1686,7 @@ class Engine:
             owner = st.discord_owner_id is not None and uid == st.discord_owner_id
             who = f"{name} (your owner, the user)" if owner else name
             return self._voice_command(f"{who}: {text}", guest=BOT_GUEST, bot_call=True,
-                                       on_tool=on_tool)
+                                       on_tool=on_tool, context=speaker_note(name, owner, text))
 
         def emit(name: str, data: object) -> None:
             if name == "discord.bot" and isinstance(data, dict):
@@ -1591,16 +1700,213 @@ class Engine:
                              self.voice.speaker.synth, emit, on_left=self._forget_bot_call,
                              ask_text=self._bot_text, forget_all=self._forget_text_chats)
         self.bot.ask_friend = self._bot_friend
+        self.bot.see = self.s.describe  # pictures people post: his eyes look at them
+        if self.s.pictures is not None:   # "draw a fox": strict check, never waits in line
+            pics = self.s.pictures
+
+            async def make_picture(prompt: str) -> Path:
+                path, _, _ = await pics.make(prompt, strict=True, wait=False)
+                return path
+            self.bot.make_picture = make_picture
         self.bot.on_ignored = self._save_ignored
+        self.bot.web_picture = self._web_picture
+        self.bot.paint_picture = self._paint_picture
+        self.bot.on_ready_setup = self._discord_ready_setup
         self.bot.stats, self.bot.set_mode = self.bot_stats, self.bot_set_mode
         self.bot.set_model = self.bot_set_model
         self.spawn(self._load_friend())
         self._add_discord_tools()
-        self.spawn(self.bot.run())
+        bot = self.bot
+
+        async def go() -> None:   # the name setting decides the intents, so before connecting
+            bot.name_trigger = bool(await self.s.prefs.get(NAME_PREF, False))
+            await bot.run()
+        self.spawn(go())
+
+    # --- Discord server setup (the Discord page) -------------------------------------------
+    async def _discord_ready_setup(self) -> None:
+        """When the bot connects: the saved setup, or (first time) the owner's server found
+        by itself. No channel is chosen: he talks where the owner says."""
+        from jarvis.discord_bot import server_settings as ss
+
+        assert self.bot is not None
+        saved = await self.s.prefs.get(SERVER_PREF, None)
+        self.bot.settings = ss.clean(saved)
+        if not self.bot.settings["servers"]:
+            await self.s.prefs.set(SERVER_PREF, await self.bot.auto_setup())
+        self.event("discord.server", await self.discord_server({}))
+
+    async def discord_server(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Everything the setup page shows: servers, the chosen one's channels with where he
+        may talk, active calls and the switches."""
+        from jarvis.discord_bot import server_settings as ss
+
+        if self.bot is None:
+            return {"running": False, "settings": ss.clean(await self.s.prefs.get(SERVER_PREF,
+                                                                                 None)),
+                    "servers": [], "channels": [], "calls": [], "flags": _flags()}
+        return {"running": True, "settings": self.bot.settings,
+                "servers": self.bot.servers(),   # every server the bot was added to
+                "invite": self.bot.invite_url(),
+                "channels": self.bot.channel_list(), "calls": self.bot.active_calls(),
+                "flags": _flags()}
+
+    async def discord_server_set(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.discord_bot import server_settings as ss
+
+        cur = ss.clean(await self.s.prefs.get(SERVER_PREF, None))
+        try:
+            new = ss.patch(cur, p.get("settings"))
+        except ValueError as e:
+            raise BadRequest(str(e)) from e
+        if self.bot is not None and self.bot.client is not None:
+            # only servers the bot is really in (someone there added it)
+            new["servers"] = [g for g in new["servers"] if self.bot.client.get_guild(g)]
+        await self.s.prefs.set(SERVER_PREF, new)
+        if self.bot is not None:
+            self.bot.settings = new
+        await self.s.audit.record(USER, "discord.server_set", "ok", {"keys": sorted(
+            (p.get("settings") or {}).keys()) if isinstance(p.get("settings"), dict) else []})
+        return await self.discord_server(p)
+
+    async def discord_auto_setup(self, p: dict[str, Any]) -> dict[str, Any]:
+        if self.bot is None:
+            raise BadRequest("the Discord bot isn't set up or running")
+        try:
+            await self.s.prefs.set(SERVER_PREF, await self.bot.auto_setup())
+        except RuntimeError as e:
+            raise BadRequest(str(e)) from e
+        return await self.discord_server(p)
+
+    # --- pictures for Discord --------------------------------------------------------------
+    async def _web_picture(self, what: str) -> tuple[bytes, str]:
+        from jarvis.discord_bot.webimages import find_picture
+
+        pic = await find_picture(what)
+        return pic.data, pic.credit
+
+    async def _paint_picture(self, what: str) -> tuple[bytes | None, str]:
+        """Draws it in Paint on this PC (full PC control must be on), then a picture of just
+        the canvas."""
+        painter = self.s.painter
+        if painter is None or self.s.tools is None or "paint_draw" not in self.s.tools.tools:
+            return None, "drawing in Paint isn't available on this PC"
+        result = await self.s.tools.call("paint_draw", {"subject": what})
+        if not result.startswith("Drew"):
+            return None, result
+        await asyncio.sleep(0.4)
+        return await asyncio.to_thread(painter.canvas_png), "Drawn in Paint by JARVIS"
+
+    async def _discord_route(self, text: str) -> str | None:
+        """The owner's Discord requests, done in code: 'say hi to Kaiden' is said in the call
+        (or posted in the channel they name, pinging Kaiden), never typed from the owner's
+        account. Only a request that says DM is left for the PC helper."""
+        from jarvis.discord_bot import routing
+
+        bot = self.bot
+        if bot is None or bot.state not in ("online", "in-call") or routing.wants_dm(text):
+            return None
+        low = text.lower()
+        if re.search(r"\b(?:what|which|list|show)\b.{0,30}\bchannels?\b", low) and \
+                "discord" in low or re.search(r"\bchannels? (?:in|on) (?:my|the) (?:discord|"
+                                              r"server)\b", low):
+            return routing.channels_text(bot.channel_list())
+        m = re.match(r"^\s*(?:hey\s+)?(?:jarvis[,\s]+)?(?:please\s+)?(?:go\s+)?(?:join|hop in"
+                     r"(?:to)?|get in)\s+(?:the\s+|a\s+|an\s+|any\s+)?(?:active\s+)?"
+                     r"(?P<where>.*?)\s*(?:call|vc|voice(?:\s+(?:chat|channel))?)\s*[.!]?\s*$",
+                     text, re.I)
+        if m:
+            calls = bot.active_calls()
+            want = m.group("where").strip().lower()
+            if want in ("", "my", "our", "the"):
+                try:
+                    return f"Joined {await bot.join_owner()}."
+                except RuntimeError:
+                    pass
+            pick = next((c for c in calls if want and want in c["name"].lower()), None) or (
+                calls[0] if calls and want in ("", "my", "our", "the", "any", "a", "an")
+                else None)
+            if pick is None:
+                if not calls:
+                    return "Nobody is in a voice call in your server right now."
+                names = ", ".join(f"{c['name']} ({len(c['people'])})" for c in calls[:6])
+                return f"I don't see that call. Active calls: {names}."
+            return f"Joined {await bot.join_id(pick['id'])}."
+        share = routing.parse_share(text)
+        if share is not None:
+            return await self._share_picture(share)
+        job = routing.parse_say(text)
+        if job is None:
+            return None
+        words = job.words
+        if job.compose:
+            words = await self._compose_line(job.words, job.to)
+        if job.where:
+            ch = routing.best_channel(job.where, bot.channel_list(), bot.call_guild())
+            if ch is None:
+                return (f"I can't find a channel called {job.where} that I'm allowed to post in."
+                        " Check the Discord page (Where he talks).")
+            return await bot.say_in_channel(ch["id"], words, job.to)
+        if bot.vc is None or not bot.vc.is_connected():
+            return ("I'm not in a call. Tell me which channel (\"... in general\"), say \"join "
+                    "the call\" first, or say \"DM " + (job.to or "them") + "\" for a DM.")
+        return await bot.say_to_call(words, job.to)
+
+    async def _share_picture(self, share: Any) -> str:
+        from jarvis.discord_bot import routing
+
+        assert self.bot is not None
+        channel_id = None
+        if share.where:
+            ch = routing.best_channel(share.where, self.bot.channel_list(),
+                                    self.bot.call_guild())
+            if ch is None:
+                return f"I can't find a channel called {share.where} that I'm allowed to post in."
+            channel_id = ch["id"]
+        try:
+            if share.kind == "web":
+                data, note = await self._web_picture(share.what)
+                name = "jarvis-web.jpg"
+            elif share.kind == "paint":
+                got, note = await self._paint_picture(share.what)
+                if got is None:
+                    return note
+                data, name = got, "jarvis-paint.png"
+            else:
+                if self.s.pictures is None:
+                    return "Pictures aren't set up."
+                path, _, _ = await self.s.pictures.make(share.what, strict=True, wait=False)
+                data, note, name = path.read_bytes(), "", "jarvis-picture" + path.suffix
+        except ValueError as e:
+            return f"Couldn't get that picture: {e}."
+        caption = share.what[:200] + (f"\n-# {note[:300]}" if note else "")
+        return await self.bot.post_picture(channel_id, data, name, caption)
+
+    async def _compose_line(self, ask: str, to: str) -> str:
+        """'say something nice to Kaiden' -> one or two short sentences spoken to Kaiden."""
+        system = ("You write ONE short line (at most two sentences) that JARVIS will say out "
+                  "loud in a Discord call. Speak directly to the person, by name, in second "
+                  "person. Friendly and natural. Output only the line, no quotes.")
+        prompt = f"Line for {to or 'everyone in the call'}. What to get across: {ask}"
+        out: list[str] = []
+        try:
+            async for c in self.s.models.chat(
+                    [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+                    model=await self.s.chat.brain(), source="discord",
+                    options={"temperature": 0.7, "num_predict": 80}):
+                out.append(c.content)
+        except Exception:
+            log.exception("couldn't write the line")
+        line = re.sub(r"<think>.*?</think>", "", "".join(out), flags=re.S).strip().strip('"“”')
+        if not line:   # the plain words still go out
+            line = (f"{to}, " if to else "") + re.sub(r"^\w+\s+\w+:\s*", "", ask)
+        return line[:400]
 
     def _add_discord_tools(self) -> None:
         """Tools for the user only (guests never get tools): say something in the Discord call,
         and start a chat with the AI friend (e.g. Mochi) in the friend's channel."""
+        if not any(n == "discord" for n, _ in self.s.chat.routes):
+            self.s.chat.routes.append(("discord", self._discord_route))
         if self.s.tools is None or "say_in_call" in self.s.tools.tools:
             return
         from jarvis.tools.base import Param, Risk, Tool
@@ -1812,6 +2118,16 @@ class Engine:
         self._apply_test_mode(on)
         return await self.discord_status(p)
 
+    async def discord_name_trigger(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Answer server messages that say "jarvis" (user only). It needs Message Content Intent
+        on in the Discord Developer Portal; the bot reconnects with it."""
+        on = bool(p.get("on"))
+        await self.s.prefs.set(NAME_PREF, on)
+        await self.s.audit.record(USER, "discord.name_trigger", "ok", {"on": on})
+        if self.bot is not None:
+            await self.restart_discord_bot()
+        return await self.discord_status(p)
+
     def _apply_test_mode(self, on: bool) -> None:
         self.voice.mic_paused_in_call = on
         if self.bot is not None:
@@ -1925,26 +2241,237 @@ class Engine:
                 with contextlib.suppress(Exception):
                     await self._dchat.delete(c.id)
 
+    # ---- Learn mode: only the user starts it (from the Learn page). It adds notes, nothing else.
+
+    async def learn_status(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.core.learning import DURATIONS, TOPICS
+
+        st = await asyncio.to_thread(self.s.learner.status)
+        return {**st, "durations": list(DURATIONS), "suggested": list(TOPICS)}
+
+    async def learn_start(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.core.learning import DURATIONS
+
+        length = str(p.get("duration") or "")
+        if length not in DURATIONS:
+            raise BadRequest(f"'duration' must be one of {', '.join(DURATIONS)}")
+        topics = p.get("topics")
+        if not isinstance(topics, list) or not all(isinstance(t, str) for t in topics):
+            raise BadRequest("'topics' must be a list of text")
+        try:
+            self.s.learner.start(DURATIONS[length], [t[:150] for t in topics[:10]])
+        except ValueError as e:
+            raise BadRequest(str(e)) from None
+        await self.s.audit.record(USER, "learn.start", "ok", {"duration": length,
+                                                              "topics": len(topics)})
+        return await self.learn_status({})
+
+    async def learn_stop(self, p: dict[str, Any]) -> dict[str, Any]:
+        await self.s.learner.stop()
+        await self.s.audit.record(USER, "learn.stop", "ok", {})
+        return await self.learn_status({})
+
+    async def learn_notes(self, p: dict[str, Any]) -> dict[str, Any]:
+        notes = await asyncio.to_thread(self.s.learner.notes)
+        return {"notes": [{"path": str(n.path), "title": n.title, "topic": n.topic,
+                           "when": datetime.fromtimestamp(n.when).isoformat(timespec="minutes"),
+                           "size": n.size} for n in notes[:500]]}
+
+    async def learn_delete(self, p: dict[str, Any]) -> dict[str, Any]:
+        ok = await asyncio.to_thread(self.s.learner.delete, _str(p, "path", 600))
+        if ok:
+            await self.s.audit.record(USER, "learn.delete", "ok", {})
+        return {"deleted": ok}
+
+    def _log_file(self) -> Path | None:
+        """The file the engine's log really goes to (from the running logger)."""
+        from logging.handlers import RotatingFileHandler
+
+        files = [h for h in logging.getLogger().handlers if isinstance(h, RotatingFileHandler)]
+        return Path(files[-1].baseFilename) if files else None   # the newest setup wins
+
+    async def logs_recent(self, p: dict[str, Any]) -> dict[str, Any]:
+        """The newest log lines for the Logs page: level, search words, newest last."""
+        level = str(p.get("level") or "all").lower()
+        want = {"all": None, "info": {"INFO", "WARNING", "ERROR", "CRITICAL"},
+                "warnings": {"WARNING", "ERROR", "CRITICAL"},
+                "errors": {"ERROR", "CRITICAL"}}.get(level)
+        words = _str(p, "search", 100, required=False).lower().split()
+        limit = max(10, min(1000, int(p.get("limit") or 300)))
+        f = self._log_file()
+        if f is None or not f.is_file():
+            return {"file": str(f or ""), "lines": [], "size": 0}
+
+        def read() -> list[dict[str, str]]:
+            with f.open("rb") as fh:
+                fh.seek(max(0, f.stat().st_size - 3_000_000))   # the last ~3 MB is plenty
+                raw = fh.read().decode("utf-8", "replace").splitlines()
+            out: list[dict[str, str]] = []
+            for line in reversed(raw):
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(d, dict):
+                    continue
+                lv = str(d.get("level", ""))
+                text = str(d.get("msg", "")) + ("\n" + str(d["exc"]) if d.get("exc") else "")
+                if want is not None and lv not in want:
+                    continue
+                if words and not all(w in (text + " " + str(d.get("logger"))).lower()
+                                     for w in words):
+                    continue
+                out.append({"ts": str(d.get("ts", "")), "level": lv,
+                            "source": str(d.get("logger", "")), "text": text[:4000]})
+                if len(out) >= limit:
+                    break
+            return out[::-1]
+        lines = await asyncio.to_thread(read)
+        return {"file": str(f), "lines": lines, "size": f.stat().st_size}
+
+    # ---- Printer page: a companion screen on the PC. It never touches the printer's
+    # firmware or the eufyMake app's files, so Anker's updates and the printer's own AI
+    # features keep working. Slice and print go through the same tools (and checks) as chat.
+
+    def _models_dir(self) -> Path:
+        return self.s.settings.files_dir / "3D Models"
+
+    async def printer_screen(self, p: dict[str, Any]) -> dict[str, Any]:
+        from jarvis.making import printer, slicer
+        try:
+            state = await printer.status() if printer.installed() else (
+                "ankerctl isn't installed, so JARVIS can't reach the printer yet.")
+        except printer.PrinterError as e:
+            state = f"Can't read the printer: {e}."
+        models: list[dict[str, Any]] = []
+        d = self._models_dir()
+        if d.is_dir():
+            for m in sorted((x for x in d.iterdir() if (x / "model.stl").is_file()),
+                            reverse=True)[:40]:
+                g = m / "model.gcode"
+                info = await asyncio.to_thread(slicer.gcode_summary, g) if g.is_file() else None
+                pv = m / "preview.png"
+                models.append({"name": m.name, "preview": str(pv) if pv.is_file() else "",
+                               "sliced": info is not None,
+                               "time": (info or {}).get("time") or "",
+                               "grams": (info or {}).get("grams")})
+        presets: dict[str, list[str]] = {k: [] for k in slicer.KINDS}
+        selected: dict[str, str] = {}
+        engine = slicer.find_engine()
+        if engine is not None:
+            try:
+                prof = await asyncio.to_thread(slicer.Profiles.load, engine)
+                for k in slicer.KINDS:
+                    presets[k] = prof.names(k)[:200]
+                    selected[k] = prof.default(k)
+            except (OSError, slicer.SliceFailed) as e:
+                state += f" Slicer presets couldn't be read: {e}."
+        return {"status": state, "models": models, "presets": presets, "selected": selected,
+                "engine": engine.name if engine else "", "folder": str(d)}
+
+    async def _tool(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        if self.s.tools is None:
+            return {"text": "Tools aren't running."}
+        return {"text": await self.s.tools.call(name, args, actor=USER)}
+
+    async def printer_connect(self, p: dict[str, Any]) -> dict[str, Any]:
+        return await self._tool("model_printer", {"connect": "true"})
+
+    async def printer_slice(self, p: dict[str, Any]) -> dict[str, Any]:
+        args = {"model": _str(p, "model", 80)}
+        for k in ("printer", "print", "filament"):
+            v = _str(p, k, 120, required=False).strip()
+            if v:
+                args[k] = v
+        for k in ("supports", "brim"):   # "auto" (decided from the model), "on" or "off"
+            v = _str(p, k, 8, required=False).strip().lower()
+            if v in ("on", "off"):
+                args[k] = "true" if v == "on" else "false"
+        return await self._tool("model_slice", args)
+
+    async def _slicer_cfg(self, p: dict[str, Any]) -> dict[str, str]:
+        from jarvis.making import slicer
+
+        engine = slicer.find_engine()
+        if engine is None:
+            raise BadRequest("no slicer found: install eufyMake Studio")
+        prof = await asyncio.to_thread(slicer.Profiles.load, engine)
+        cfg, _ = slicer.config(prof, printer=_str(p, "printer", 120, required=False) or None,
+                               print_=_str(p, "print", 120, required=False) or None,
+                               filament=_str(p, "filament", 120, required=False) or None)
+        return cfg
+
+    async def printer_settings(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Every slicer setting of the chosen presets, grouped, with the user's own saved
+        values (Printer page > Slicer settings). G-code, hosts and keys aren't listed."""
+        from jarvis.making import printcheck, slicer
+        from jarvis.tools.modeling import saved_path
+
+        cfg = await self._slicer_cfg(p)
+        saved = await asyncio.to_thread(slicer.load_saved, saved_path(self._models_dir()))
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for k in sorted(cfg):
+            if slicer.LOCKED.search(k) or len(cfg[k]) > 120 or "\n" in cfg[k]:
+                continue
+            g = _setting_group(k)
+            groups.setdefault(g, []).append({
+                "key": k, "label": k.replace("_", " "), "preset": cfg[k],
+                "mine": saved.get(k, ""), "auto": printcheck.EASY_REMOVAL.get(k, ""),
+                "tip": _SETTING_TIPS.get(k, "")})
+        order = [g for g in _GROUP_ORDER if g in groups]
+        return {"groups": [{"name": g, "items": groups[g]} for g in order],
+                "saved": len(saved), "file": str(saved_path(self._models_dir()))}
+
+    async def printer_settings_set(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Saves the user's own slicer values: {"values": {key: value}}; "" removes one."""
+        from jarvis.making import slicer
+        from jarvis.tools.modeling import saved_path
+
+        values = p.get("values")
+        if not isinstance(values, dict) or len(values) > 400:
+            raise BadRequest("values must be an object of settings")
+        cfg = await self._slicer_cfg(p)
+        path = saved_path(self._models_dir())
+        merged = {**await asyncio.to_thread(slicer.load_saved, path),
+                  **{str(k): str(v) for k, v in values.items()}}
+        try:
+            await asyncio.to_thread(slicer.save_saved, path, merged, cfg)
+        except slicer.SliceFailed as e:
+            raise BadRequest(str(e)) from e
+        await self.s.audit.record(USER, "printer.settings_set", "ok",
+                                  {"keys": sorted(str(k) for k in values)[:40]})
+        return await self.printer_settings(p)
+
+    async def printer_print(self, p: dict[str, Any]) -> dict[str, Any]:
+        # The user pressed Print on the page and confirmed it there: the user's own act.
+        return await self._tool("model_print", {"model": _str(p, "model", 80)})
+
     async def discord_status(self, p: dict[str, Any]) -> dict[str, Any]:
         owner = str(self.s.settings.discord_owner_id or "")  # not secret; the token never leaves
         f = await self.s.prefs.get(FRIEND_PREF, None)
         friend = ({"id": str(f.get("id")), "name": f.get("name", "")}
                   if isinstance(f, dict) else None)
+        name = bool(await self.s.prefs.get(NAME_PREF, False))
         if self.bot is None:
             configured = self.s.settings.discord_token is not None
             return {"state": "off", "configured": configured, "owner_id": owner, "friend": friend,
                     "test_mode": bool(await self.s.prefs.get(TEST_PREF, False)),
                     "muted": bool(await self.s.prefs.get(DISCORD_MUTE_PREF, False)),
+                    "name_trigger": name,
                     "error": "" if configured else "No bot token saved yet"}
         return {**self.bot.status(), "configured": True, "owner_id": owner, "friend": friend,
-                "friend_chat": self.bot.friend.active}
+                "friend_chat": self.bot.friend.active, "name_trigger": name}
 
     async def discord_join(self, p: dict[str, Any]) -> dict[str, Any]:
-        """The bot joins the voice channel you are in (control panel)."""
+        """The bot joins the voice channel you are in, or the one picked on the Discord page
+        (channel_id: you don't have to be in it)."""
         if self.bot is None:
             raise BadRequest("the Discord bot isn't set up or running")
         try:
-            await self.bot.join_owner()
+            if p.get("channel_id") not in (None, ""):
+                await self.bot.join_id(_int(p, "channel_id"))
+            else:
+                await self.bot.join_owner()
         except RuntimeError as exc:
             raise BadRequest(str(exc)) from exc
         return await self.discord_status(p)
@@ -1981,6 +2508,43 @@ class Engine:
         if self.bot is not None:
             await self.bot.leave()
         return await self.discord_status(p)
+
+    async def nexora_status(self, p: dict[str, Any]) -> dict[str, Any]:
+        """NEXORA (the Stock World app), read-only: market hours in this PC's time, today's
+        watchlist and past days, read from NEXORA on 127.0.0.1. Nothing here can trade."""
+        import httpx
+
+        from jarvis.tools import worlds
+
+        out: dict[str, Any] = {"hours": worlds.market_hours(), "running": False,
+                               "installed": worlds.installed_exe() is not None,
+                               "today": None, "days": [], "charts": ""}
+        svc = worlds.service()
+        if svc is None:
+            return out
+        base, token = svc
+        try:
+            async with httpx.AsyncClient(timeout=8) as c:
+                wl = (await c.get(base + "/api/watchlist", headers={"X-Nexora": token})).json()
+                hist = (await c.get(base + "/api/history", headers={"X-Nexora": token})).json()
+        except (httpx.HTTPError, ValueError):
+            return out
+        out.update(running=True, today=wl, days=(hist or {}).get("days", [])[:30],
+                   charts=f"{base}/charts.html#{token}")
+        return out
+
+    async def app_whats_new(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Every version's what's-new list (the same text JARVIS knows), newest first."""
+        from jarvis import __version__
+        from jarvis.core.persona import WHATS_NEW
+
+        items = []
+        for line in WHATS_NEW.splitlines():
+            head, _, body = line.lstrip("- ").partition(": ")
+            ver = head.replace("New in", "").replace("In", "").strip()
+            parts = [x.strip() for x in re.split(r";\s*", body) if x.strip()]
+            items.append({"version": ver, "items": parts})
+        return {"version": __version__, "releases": items}
 
     async def web_open(self, p: dict[str, Any]) -> dict[str, Any]:
         return {"url": await self.open_command_center()}
@@ -2107,5 +2671,74 @@ def main() -> int:
     return 0
 
 
+_GROUP_ORDER = ("Supports", "Brim & skirt", "Layers & walls", "Infill", "Top & bottom",
+                "Speed", "Temperature & cooling", "Retraction", "Printer", "Other")
+_GROUPS = (("Brim & skirt", r"brim|skirt|draft_shield"), ("Supports", r"support|^raft|_raft"),
+           ("Infill", r"infill|fill_"), ("Top & bottom", r"top_|bottom_|ironing"),
+           ("Temperature & cooling", r"temperature|fan|cool|slowdown"),
+           ("Retraction", r"retract|wipe|travel|z_hop|lift"),
+           ("Speed", r"speed|accel|jerk"),
+           ("Layers & walls", r"layer|perimeter|wall|extrusion_width|seam|overhang|thin_|bridge"),
+           ("Printer", r"bed|nozzle|printer|max_print|machine|extruder|filament_"))
+_SETTING_TIPS = {
+    "support_material": "1 = supports on. JARVIS turns them on only when the model needs them.",
+    "support_material_contact_distance": "Gap between supports and the part above (mm). "
+                                         "Bigger = easier to remove, rougher underside.",
+    "support_material_bottom_contact_distance": "Gap where supports stand on the part (mm).",
+    "support_material_xy_spacing": "Gap between supports and the part's sides.",
+    "support_material_interface_layers": "Solid roof layers on supports: a smoother "
+                                         "underside that peels off in one piece.",
+    "support_material_threshold": "Overhang angle that gets supports (degrees).",
+    "brim_width": "Brim size (mm). 0 = no brim. JARVIS adds one only for small or tall bases.",
+    "brim_separation": "Gap between the brim and the part (mm). Bigger = brim snaps off "
+                       "easier, but holds a little less.",
+    "fill_density": "How solid the inside is (%).",
+    "layer_height": "Layer thickness (mm). Smaller = finer and slower.",
+    "perimeters": "Number of walls. More = stronger.",
+}
+
+
+def _setting_group(key: str) -> str:
+    for name, pat in _GROUPS:
+        if re.search(pat, key):
+            return name
+    return "Other"
+
+
+PICTURE_LOOK = (
+    "Describe what this picture shows so it can be rebuilt as a simple 3D-printable model. "
+    "Name the object, then its main parts as basic shapes (box, cylinder, sphere, cone, "
+    "rounded box, ring), how they sit together, and rough sizes in millimetres (say how you "
+    "judged the scale, e.g. from a hand or a known object). Mention holes, slots, text and "
+    "thin parts. Plain words, no more than 12 lines.")
+MAX_PICTURE_B64 = 14_000_000
+
+
+def _picture(raw: Any) -> bytes | None:
+    """The user's picture (base64) as a small JPEG; None when there isn't one. Bad input
+    raises ValueError."""
+    if not raw:
+        return None
+    if not isinstance(raw, str) or len(raw) > MAX_PICTURE_B64:
+        raise ValueError("picture too big (keep it under about 10 MB)")
+    import base64
+    import binascii
+
+    from jarvis.discord_bot.images import shrink
+
+    try:
+        data = base64.b64decode(raw.split(",", 1)[-1], validate=True)
+    except (binascii.Error, ValueError) as e:
+        raise ValueError("that picture couldn't be read") from e
+    return shrink(data)
+
+
+def _flags() -> list[dict[str, Any]]:
+    from jarvis.discord_bot.server_settings import FLAGS
+
+    return [{"key": k, "label": label} for k, (_, label) in FLAGS.items()]
+
+
 if __name__ == "__main__":
     sys.exit(main())
+

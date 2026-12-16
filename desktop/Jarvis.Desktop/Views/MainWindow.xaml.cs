@@ -13,12 +13,11 @@ public partial class MainWindow : Window
     public static readonly (string Key, string Title, string Glyph)[] Sections =
     {
         ("home", "Home", ""), ("chat", "Chat", ""), ("approvals", "Approvals", ""),
-        ("agents", "Agent HQ", ""), ("tasks", "Tasks", ""),
+        ("tasks", "Tasks", ""), ("stockworld", "NEXORA", "\uE9D2"), ("agentworld", "Agent World", "\uE909"),
         ("research", "Research", ""), ("discord", "Discord", ""),
-        ("stocks", "Stock Lab", "\uE9D2"),
         ("automations", "Automations", ""), ("system", "System Monitor", ""),
-        ("files", "File Manager", ""), ("memory", "Memory", ""),
-        ("activity", "Activity Log", ""), ("settings", "Settings", ""), ("updates", "Updates", ""),
+        ("files", "File Manager", ""), ("printer", "Printer", ""), ("memory", "Memory", ""), ("learn", "Learn", ""),
+        ("activity", "Activity Log", ""), ("logs", "Logs", ""), ("settings", "Settings", ""), ("updates", "Updates", ""),
     };
 
     private readonly Dictionary<string, RadioButton> _nav = new();
@@ -44,6 +43,13 @@ public partial class MainWindow : Window
         App.Engine.Exited += _ => SetOnline(false, "Engine stopped");
         Shell.OnlineChanged += SetOnline;
         Closed += (_, _) => Shell.OnlineChanged -= SetOnline;
+        // Closing the window quits JARVIS completely (engine, voice, hub, orb), so nothing keeps
+        // running in the background, unless "keep running in the tray" is on in Settings.
+        Closing += (_, _) =>
+        {
+            if (!Shell.Exiting && !PrefsStore.Bool("keep_in_tray", false))
+                Dispatcher.BeginInvoke(Shell.Exit);
+        };
         SetMode(false);
         App.Engine.EventReceived += OnModeEvent;
         Closed += (_, _) => App.Engine.EventReceived -= OnModeEvent;

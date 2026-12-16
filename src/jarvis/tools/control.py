@@ -174,6 +174,22 @@ class Desktop:
         self.check_abort()
         self._u.SetCursorPos(int(x), int(y))
 
+    def drag(self, points: list[tuple[int, int]], step_s: float = 0.003) -> None:
+        """Holds the left button down along the points (drawing in Paint)."""
+        if not points:
+            return
+        self.check_abort()
+        self._u.SetCursorPos(int(points[0][0]), int(points[0][1]))
+        time.sleep(0.02)
+        self._u.mouse_event(0x02, 0, 0, 0, 0)                # left down
+        try:
+            for x, y in points[1:]:
+                self._u.SetCursorPos(int(x), int(y))
+                self._u.mouse_event(0x01, 0, 0, 0, 0)        # a move event at the new spot
+                time.sleep(step_s)
+        finally:
+            self._u.mouse_event(0x04, 0, 0, 0, 0)            # left up, always
+
     def scroll(self, amount: int) -> None:
         self.check_abort()
         self._u.mouse_event(0x0800, 0, 0, int(amount) * 120, 0)

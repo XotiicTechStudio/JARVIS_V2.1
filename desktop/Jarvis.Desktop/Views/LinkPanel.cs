@@ -59,8 +59,8 @@ public sealed class LinkPanel : StackPanel
         help.Margin = new Thickness(0, 8, 0, 0);
         Children.Add(help);
 
-        // His face (the picture hologram) is personal art: it is never in the installer, so a new
-        // PC shows the wireframe face until the picture is copied over (from a linked PC or a file).
+        // His blue hologram face ships with every install (jarvis/assets/avatar, copied into the
+        // data folder on first start); a different face can be copied from a linked PC or a file.
         var faceTitle = Ui.Text("His face", "PanelTitle", 14);
         faceTitle.Margin = new Thickness(0, 14, 0, 2);
         Children.Add(faceTitle);

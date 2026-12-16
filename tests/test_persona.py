@@ -66,8 +66,43 @@ def test_he_knows_his_app_features_and_whats_new_in_this_version():
 
     t = system_prompt("m")
     for feature in ("Linked PCs", "Send JARVIS to another PC", "Call JARVIS back", "Live view",
-                    "Stock Market World", "Agent World", "Approvals", f"version {__version__}"):
+                    "Stock World", "Agent World", "NEXORA", "stock_world", "Approvals",
+                    f"version {__version__}"):
         assert feature in t, feature
     # bumping the version without telling him what's new fails here
     assert f"New in {__version__}:" in WHATS_NEW
     assert "only carry one out yourself if a tool above does it" in t
+
+
+def test_the_app_manual_comes_only_when_the_message_is_about_the_app():
+    """The manual (about 5,500 characters) pushed a small model's prompt past its context:
+    it's sent only for questions about JARVIS and his app."""
+    from jarvis.core.persona import ABOUT_APP
+
+    lean = system_prompt("m", about_app=False)
+    full = system_prompt("m")
+    assert "Linked PCs" in full and "Linked PCs" not in lean
+    assert len(full) - len(lean) > 4000 and "left out of this message" in lean
+    for s in ("how do I link my laptop", "what's new in this version", "where is the bot lab",
+              "can you open chrome", "what can you do", "send jarvis to my other pc"):
+        assert ABOUT_APP.search(s), s
+    for s in ("who wrote pride and prejudice", "what time is it", "hi jarvis",
+              "make a timeline of the apollo missions"):
+        assert not ABOUT_APP.search(s), s
+    # the rules that make him smarter are always there
+    for rule in ("Facts you know well", "usually one search", "use calculate",
+                 "language the user writes in"):
+        assert rule in lean, rule
+
+
+def test_whats_new_is_answered_from_the_real_list():
+    from jarvis.core.persona import ABOUT_APP, asks_whats_new, whats_new_reply
+
+    for t in ("What was added to you recently", "what's new",
+              "did you learn about the 3d printer update", "what's in the latest update"):
+        assert asks_whats_new(t), t
+    for t in ("what's new with you today?", "tell me something new"):
+        assert not asks_whats_new(t), t
+    r = whats_new_reply("0.3.17")
+    assert "0.3.17" in r and "name" in r and "Ollama" in r and "\n- " in r
+    assert ABOUT_APP.search("so you're not able to connect to my printer")

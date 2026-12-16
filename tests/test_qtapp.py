@@ -92,7 +92,7 @@ def test_mac_app_has_every_windows_page_and_themes(qtbot) -> None:
     b = EngineBridge()
     win = MainWindow(b)
     qtbot.addWidget(win)
-    windows_menu = ["home", "chat", "approvals", "agents", "tasks", "research", "discord",
+    windows_menu = ["home", "chat", "approvals", "tasks", "research", "discord",
                     "automations", "system", "files", "memory", "activity", "settings",
                     "updates"]
     assert all(k in win.pages for k in windows_menu)
@@ -172,41 +172,33 @@ def test_mac_live_stream_plays_a_search_like_windows(qtbot) -> None:
     assert live.now.text() == "Done"
 
 
-def test_agent_world_and_stock_lab_pages_show_the_server_honestly(qtbot, monkeypatch) -> None:
-    """With the Worlds server off, both pages say so and show dashes, never made-up numbers;
-    with it on they show its real answers."""
-    from jarvis.qtapp import worlds_pages as wp
-    from jarvis.qtapp.more import PAGES
+def test_mac_cards_stack_fade_and_close(qtbot) -> None:
+    """Cards he draws (visual.card) stack newest first, a kept one stays, × closes one."""
+    import os
 
-    keys = [k for k, _, _ in PAGES]
-    assert "agents" in keys and "stocks" in keys
+    from PySide6.QtWidgets import QPushButton
 
-    monkeypatch.setattr(wp, "up", lambda: False)
-    calls: list[str] = []
+    from jarvis.qtapp.cardspop import CardsPopup
+    from jarvis.visuals import draw as D
+    from jarvis.visuals import ink
 
-    def fake_get(path: str):
-        calls.append(path)
-        return {
-            "/api/agents": [{"name": "Planner", "role": "planner",
-                             "live": {"status": "thinking"}}],
-            "/api/factory": {"rows": [{"cards": [{"state": "needs_you"},
-                                                 {"state": "working"}]}]},
-            "/api/state": {"account": {"equity": 10_250.5}, "live_trading": False, "bots": [
-                {"config": {"name": "QQQ", "symbol": "QQQ"}, "status": "running",
-                 "today": {"pnl": 12.5}}]},
-        }[path]
-
-    monkeypatch.setattr(wp, "get", fake_get)
-    for cls in (wp.AgentWorldPage, wp.StockLabPage):
-        page = cls(EngineBridge())
-        qtbot.addWidget(page)
-        page.show()
-        page.reload()
-        assert all(t.value.text() == "—" for t in page.tiles.values())
-        assert "off" in page.status.text()
-        monkeypatch.setattr(wp, "up", lambda: True)
-        page.reload()
-        assert all(t.value.text() not in ("—", "…") for t in page.tiles.values())
-        page.close()
-        monkeypatch.setattr(wp, "up", lambda: False)
-    assert calls == ["/api/agents", "/api/factory", "/api/state"]
+    drawing, _ = D.validate({"beats": [{"say": "", "marks": [
+        {"kind": "note", "text": "Paper trading only."}]}]})
+    assert drawing is not None
+    pic = ink.render(drawing.marks()[0])
+    pop = CardsPopup()
+    qtbot.addWidget(pop)
+    pop.on_event("visual.card", {"image": "data:image/png;base64,bad", "say": "x"})
+    pop.on_event("visual.card", {"image": "https://example.com/a.png"})
+    assert not pop.cards and not pop.isVisible()  # only real PNG data is shown
+    for i in range(5):
+        pop.on_event("visual.card", {"image": pic.data_url(), "title": f"c{i}", "say": "Here.",
+                                     "secs": 3, "keep": i == 4})
+    assert pop.isVisible() and len(pop.cards) == 4  # at most four at once, newest on top
+    assert pop.cards[0].findChild(QPushButton).text() == "×"
+    out = os.environ.get("JARVIS_QT_SNAP")
+    if out:
+        pop.grab().save(os.path.join(out, "mac_cards.png"))
+    for c in list(pop.cards):
+        pop.remove(c)
+    assert not pop.cards and not pop.isVisible()

@@ -72,11 +72,57 @@ function show(name) {
   document.querySelectorAll("#nav button[data-page]").forEach((b) => b.classList.toggle("active", b.dataset.page === name));
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
   ({ projects: loadProjects, chat: loadConversations, approvals: loadApprovals, memory: loadMemory, discord: loadDiscord,
-     assistant: loadPersona, system: loadSystem, setup: loadSetup })[name]?.();
+     assistant: loadPersona, system: loadSystem, setup: loadSetup, nexora: loadNexora, whatsnew: loadWhatsNew })[name]?.();
 }
 
+// --- the assistant's name: J.A.R.V.I.S. unless the user chose another (Settings or first setup).
+// With another name, every "JARVIS" / "J.A.R.V.I.S." shown on the page uses it instead.
+const brand = { display: "J.A.R.V.I.S.", name: "JARVIS", observer: null };
+const BRAND_WORD = /(^|[^\w\\/.-])JARVIS(?![\w\\/]| Files| Build| Code|\.exe)/g;
+function brandSay(text) {
+  if (brand.display === "J.A.R.V.I.S." || !text || text.indexOf("J") < 0) return text;
+  if (text.indexOf("J.A.R.V.I.S. (") >= 0 || text.startsWith("Keep J.A.R.V.I.S.")) return text; // a choice label
+  return text.split("J.A.R.V.I.S.").join(brand.display).replace(BRAND_WORD, (_m, pre) => pre + brand.name);
+}
+function brandWalk(root) {
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const t = brandSay(n.nodeValue);
+    if (t !== n.nodeValue) n.nodeValue = t;
+  }
+  if (root.querySelectorAll) {
+    root.querySelectorAll("[placeholder],[title]").forEach((el) => {
+      for (const a of ["placeholder", "title"]) {
+        const v = el.getAttribute(a);
+        if (v && brandSay(v) !== v) el.setAttribute(a, brandSay(v));
+      }
+    });
+  }
+}
+function loadBrand() {
+  call("persona.get").then((r) => {
+    const d = String((r.persona && r.persona.name) || "J.A.R.V.I.S.");
+    brand.display = d;
+    brand.name = /^([A-Za-z]\.)+[A-Za-z]?\.?$/.test(d) ? d.replace(/\./g, "").toUpperCase() : d;
+    if (d === "J.A.R.V.I.S.") return;
+    document.title = brandSay(document.title);
+    brandWalk(document.body);
+    if (!brand.observer) {
+      brand.observer = new MutationObserver((list) => {
+        for (const m of list) {
+          if (m.type === "characterData") { const t = brandSay(m.target.nodeValue); if (t !== m.target.nodeValue) m.target.nodeValue = t; }
+          m.addedNodes.forEach((n) => { if (n.nodeType === 3) { const t = brandSay(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; } else if (n.nodeType === 1) brandWalk(n); });
+        }
+      });
+      brand.observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    }
+  }).catch(() => {});
+}
+on("changed", (d) => { if (d && d.method === "persona.set") location.reload(); });
+
 function refreshAll() {
-  call("hello").then((h) => { $("version").textContent = "v" + h.version; document.title = h.name; }).catch(() => {});
+  loadBrand();
+  call("hello").then((h) => { $("version").textContent = "v" + h.version; document.title = brandSay(h.name); }).catch(() => {});
   call("metrics").then(showMetrics).catch(() => {});
   call("avatar.info").then(loadPhotoFace).catch(() => {});
   call("voice.status").then((v) => { showVoiceState(v.state, v.error); showMute(!!v.muted, false); showSound(!!v.speaker_muted); }).catch(() => {});
@@ -414,7 +460,71 @@ on("discord.activity", (d) => { feed.push(d); if (feed.length > 300) feed.shift(
 on("discord.bot", (s) => { if (page === "discord") showBot(s); });
 on("changed", (d) => { if (page === "discord" && d && d.method === "chat.set_style") loadMode(); });
 
+async function loadDiscordServer() {
+  try { showServer(await call("discord.server")); } catch { /* engine offline */ }
+}
+function showServer(r) {
+  if (!r || typeof r !== "object") return;
+  const calls = $("d-calls"); calls.textContent = "";
+  if (!r.running) calls.appendChild(el("li", "muted", "The bot isn't running."));
+  else if (!(r.calls || []).length) calls.appendChild(el("li", "muted", "Nobody is in a voice channel."));
+  for (const c of r.calls || []) {
+    const li = el("li", "", `${c.guild} · ${c.name}: ${(c.people || []).join(", ")} `);
+    if (c.here) li.appendChild(el("b", "", "(he's here)"));
+    else {
+      const b = el("button", "mini", "Join");
+      b.addEventListener("click", () => botDo("discord.join", { channel_id: String(c.id) }, "Joining " + c.name + "…").then(loadDiscordServer));
+      li.appendChild(b);
+    }
+    calls.appendChild(li);
+  }
+  const sv = $("d-servers"); sv.textContent = "";
+  if (!(r.servers || []).length) sv.appendChild(el("li", "muted", r.running ? "The bot isn't in any server yet." : "Start the bot to see its servers."));
+  for (const g of r.servers || []) {
+    const li = el("li"), lab = el("label", "check"), box = el("input");
+    box.type = "checkbox"; box.checked = (r.settings.servers || []).map(String).includes(String(g.id));
+    box.addEventListener("change", () => {
+      const ids = new Set((r.settings.servers || []).map(String));
+      box.checked ? ids.add(String(g.id)) : ids.delete(String(g.id));
+      setServer({ servers: [...ids] });
+    });
+    lab.append(box, ` ${g.name} (${g.members} members${g.owner_here ? ", you're there" : ""})`);
+    li.appendChild(lab); sv.appendChild(li);
+  }
+  const inv = $("d-invite"); inv.hidden = !r.invite; if (r.invite) inv.href = r.invite;
+  const fl = $("d-flags"); fl.textContent = "";
+  for (const f of r.flags || []) {
+    const li = el("li"), lab = el("label", "check"), box = el("input");
+    box.type = "checkbox"; box.checked = r.settings[f.key] !== false;
+    box.addEventListener("change", () => setServer({ [f.key]: box.checked }));
+    lab.append(box, " " + f.label); li.appendChild(lab); fl.appendChild(li);
+  }
+  const ch = $("d-channels"); ch.textContent = "";
+  const text = (r.channels || []).filter((c) => !c.voice);
+  if (!text.length) ch.appendChild(el("p", "muted", r.running ? "No text channels he can see." : "Start the bot to pick channels."));
+  let group = "";
+  for (const c of text.sort((x, y) => (x.guild + x.category).localeCompare(y.guild + y.category) || x.position - y.position)) {
+    const g = `${c.guild}${c.category ? " · " + c.category : ""}`;
+    if (g !== group) { group = g; ch.appendChild(el("h4", "sub", g)); }
+    const row = el("div", "row"), seg = el("div", "seg small");
+    for (const [m, label] of [["talk", "Talk"], ["asked", "When asked"], ["never", "Never"]]) {
+      const b = el("button", c.mode === m ? "active" : "", label); b.type = "button";
+      b.addEventListener("click", () => setServer({ channels: { [String(c.id)]: m } }));
+      seg.appendChild(b);
+    }
+    row.append(el("span", "", "#" + c.name), seg); ch.appendChild(row);
+  }
+}
+async function setServer(change) {
+  try { showServer(await call("discord.server_set", { settings: change })); } catch (e) { toast(e.message); }
+}
+$("d-auto").addEventListener("click", async () => {
+  try { showServer(await call("discord.auto_setup")); toast("Set up: he talks in chat channels and stays out of rules/announcements."); } catch (e) { toast(e.message); }
+});
+$("d-name").addEventListener("change", (e) => botDo("discord.name_trigger", { on: e.target.checked }, e.target.checked ? "He reconnects and answers messages that say jarvis." : "Off."));
+
 async function loadDiscord() {
+  loadDiscordServer();
   try {
     const r = await call("discord.activity");
     feed.length = 0; feed.push(...(r.items || []));
@@ -487,6 +597,7 @@ function showBot(s) {
   $("d-mute").textContent = s.muted ? "Unmute in Discord" : "Mute in Discord";
   $("d-mute").classList.toggle("lit", !!s.muted);
   $("d-test").checked = !!s.test_mode;
+  $("d-name").checked = !!s.name_trigger;
   if (document.activeElement !== $("d-owner")) $("d-owner").value = s.owner_id || "";
   if (s.friend && document.activeElement !== $("d-friend-id")) { $("d-friend-id").value = s.friend.id || ""; $("d-friend-name").value = s.friend.name || ""; }
   $("d-friend-note").textContent = s.friend_chat ? "Chatting with your AI friend right now." :
@@ -983,6 +1094,25 @@ on("live.shot", (d) => {
   liveScreen(holder, d.url || "", false, label, d.image);
 });
 
+// cards he draws beside his reply (the draw tool): a picture the engine rendered, his line under
+// it; they stack top-right and fade once read (not while the mouse is on them), a kept one stays
+on("visual.card", (d) => {
+  if (!d || typeof d.image !== "string" || !d.image.startsWith("data:image/png;base64,")) return;
+  let box = $("cards");
+  if (!box) { box = el("div", "cards"); box.id = "cards"; box.setAttribute("aria-live", "polite"); document.body.appendChild(box); }
+  const card = el("figure", "vcard");
+  const img = liveCard(d, d.w > 0 ? Math.min(Number(d.w), 680) : 0);   // drawn out live
+  const x = el("button", "vcard-x", "×"); x.title = "Close"; x.setAttribute("aria-label", "Close card");
+  const gone = () => { card.classList.add("out"); setTimeout(() => card.remove(), 230); };
+  x.addEventListener("click", gone);
+  card.append(img, x);
+  if (d.say && String(d.say).trim()) card.appendChild(el("figcaption", "", String(d.say).trim()));
+  box.prepend(card);
+  while (box.children.length > 4) box.lastChild.remove();
+  if (d.keep) return;
+  const t = setInterval(() => { if (!card.matches(":hover")) { clearInterval(t); gone(); } },
+                        (Math.max(3, Number(d.secs) || 8) + 6) * 1000);
+});
 
 // ---------------------------------------------------------------- project planner
 let projOpen = null;
@@ -1070,3 +1200,40 @@ $("plan-form").addEventListener("submit", async (e) => {
   $("plan-go").disabled = false; $("plan-working").classList.add("hidden");
 });
 on("changed", (d) => { if (page === "projects" && d && String(d.method || "").startsWith("projects.")) loadProjects(); });
+
+// ---------------------------------------------------------------- NEXORA (read-only)
+const money = (v) => (v >= 0 ? "+$" : "-$") + Math.abs(Number(v) || 0).toFixed(2);
+async function loadNexora() {
+  let r;
+  try { r = await call("nexora.status"); } catch (e) { toast(e.message); return; }
+  $("nx-hours").textContent = r.hours;
+  $("nx-state").textContent = r.running ? "NEXORA is running. Its bots paper trade by themselves at the open." :
+    r.installed ? "NEXORA isn't running. Open JARVIS's Windows app (it starts NEXORA) or open NEXORA from the Start menu." : "NEXORA isn't installed on this PC.";
+  const c = $("nx-charts"); c.hidden = !r.charts; if (r.charts) c.href = r.charts;
+  const t = $("nx-today"); t.textContent = "";
+  const rows = (r.today && r.today.symbols) || [];
+  if (!rows.length) t.appendChild(el("p", "muted", r.running ? "No watchlist bots running." : "Nothing to show while NEXORA is off."));
+  else {
+    t.appendChild(el("p", "", "Total today: " + money(r.today.net)));
+    const ul = el("ul", "list");
+    for (const x of rows) ul.appendChild(el("li", "", `${x.symbol}: ${x.trades} trades, ${money(x.net)}${x.holding ? ", holding" : ""} · ${x.note || ""}`));
+    t.appendChild(ul);
+  }
+  const d = $("nx-days"); d.textContent = "";
+  if (!(r.days || []).length) d.appendChild(el("li", "muted", "No finished paper days yet."));
+  for (const x of r.days || []) d.appendChild(el("li", "", `${x.day}: ${money(x.net)}, ${x.trades} sells${x.open ? " (positions still open)" : ""}`));
+}
+
+// ---------------------------------------------------------------- what's new (every version)
+async function loadWhatsNew() {
+  let r;
+  try { r = await call("app.whats_new"); } catch (e) { toast(e.message); return; }
+  const box = $("wn-list"); box.textContent = "";
+  for (const rel of r.releases || []) {
+    const p = el("div", "panel");
+    p.appendChild(el("h3", "", "Version " + rel.version + (rel.version === r.version ? " (this one)" : "")));
+    const ul = el("ul", "list");
+    for (const i of rel.items) ul.appendChild(el("li", /discord/i.test(i) ? "lit" : "", i));
+    p.appendChild(ul); box.appendChild(p);
+  }
+}

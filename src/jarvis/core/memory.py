@@ -273,13 +273,36 @@ def install_tools(box: object, memory: MemoryService) -> None:
         found = await memory.search(str(a.get("query") or ""), limit=8)
         if not found:
             return "Nothing in memory about that."
-        return "\n".join(f"- ({m.kind}) {m.text}" for m in found)
+        return "\n".join(f"- #{m.id} ({m.kind}) {m.text}" for m in found)
 
     async def remember(a: dict[str, object]) -> str:
         kind = str(a.get("kind") or "fact")
         mid = await memory.learn(str(a["fact"]), kind if kind in KINDS else "fact")
         return "Saved to memory." if mid is not None else "I already knew that."
 
+    async def forget(a: dict[str, object]) -> str:
+        # runs only after the user approved it (Risk.ASK): the approval is the user's own act,
+        # so the delete is done as the user. The text must match, so a wrong id can't slip by.
+        mid, said = int(str(a["id"])), " ".join(str(a["text"]).split()).lower()
+        found = {m.id: m for m in await memory.search("", limit=100_000)}
+        m = found.get(mid)
+        if m is None:
+            return f"Not done: there's no memory #{mid}."
+        if " ".join(m.text.split()).lower() != said:
+            return (f"Not done: memory #{mid} says \"{m.text}\", not what was asked to forget. "
+                    "Use recall to get the right number.")
+        from jarvis.core.actors import USER
+
+        await memory.delete(USER, mid)
+        return f"Forgot #{mid}: {m.text}"
+
+    box.add(Tool("forget", "Delete one memory when the user asks you to forget it: first "
+                 "recall it to get its #number, then pass that number and its exact text. "
+                 "Waits for the user's approval.", Risk.ASK, forget,
+                 {"id": Param("integer", "The memory's #number from recall", minimum=1),
+                  "text": Param("string", "Its exact text, as recall showed it",
+                                max_len=300)},
+                 ("id", "text"), summary=lambda a: f"Forget memory: {a.get('text')}"))
     box.add(Tool("recall", "Search your long-term memory about the user (their life, likes, "
                  "people, projects, setup). Use it whenever the answer may depend on something "
                  "they told you before.", Risk.SAFE, recall,

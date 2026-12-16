@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -22,12 +23,14 @@ Runner = Callable[[dict[str, Any]], Awaitable[str]]
 
 @dataclass(frozen=True)
 class Param:
-    type: str                      # "string" | "integer" | "number"
+    type: str                      # "string" | "integer" | "number" | "array" | "object"
     description: str
     enum: tuple[str, ...] = ()
     minimum: float | None = None
     maximum: float | None = None
-    max_len: int = 300
+    max_len: int = 300             # characters; for an array or object, of its JSON
+    # an array's or object's own JSON schema (items, properties ...): the tool checks the rest
+    extra: dict[str, Any] | None = field(default=None, hash=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,8 @@ class Tool:
         props: dict[str, Any] = {}
         for k, p in self.params.items():
             d: dict[str, Any] = {"type": p.type, "description": p.description}
+            if p.extra and p.type in ("array", "object"):
+                d.update(p.extra)
             if p.enum:
                 d["enum"] = list(p.enum)
             props[k] = d
@@ -67,6 +72,15 @@ class Tool:
             if k not in args or args[k] in (None, ""):
                 continue
             v = args[k]
+            if p.type in ("array", "object"):
+                # models also send these as JSON text: the tool reads that itself
+                want = list if p.type == "array" else dict
+                if not isinstance(v, (want, str)):
+                    raise ValueError(f"'{k}' must be {'a list' if want is list else 'an object'}")
+                if len(v if isinstance(v, str) else json.dumps(v, default=str)) > p.max_len:
+                    raise ValueError(f"'{k}' is too long")
+                out[k] = v
+                continue
             if p.type == "string":
                 v = str(v).strip()
                 if len(v) > p.max_len:
@@ -111,19 +125,22 @@ class ToolBox:
                 and t.name not in ("propose_self_fix", "look_at_screen", "screenshot",
                                    "remember_person", "recall_person", "recall", "remember",
                                    "read_own_code", "list_own_code",
+                                   "screen_point", "screen_guide",
                                    "ask_linked_pc")}  # (also: no ping-pong between PCs)
 
     def abilities(self) -> str:
         """The persona's "what you can do" section, written from the real tool list."""
-        lines = [f"- {t.name}: {t.description}" for t in self.tools.values()]
+        # names only: each tool's description already comes with it (repeating them here
+        # doubled the prompt and pushed it past a small model's context window)
         return (
-            "You have these tools (call them only when the user asks for that action; never "
-            "for small talk):\n" + "\n".join(lines) + "\n"
+            "You have these tools (each comes with its own description; call one only when the "
+            "user asks for that action, never for small talk): " + ", ".join(self.tools) + ".\n"
             "- Tools marked 'needs approval' wait for the user's click in the Approvals page: "
             "tell the user it is waiting for their approval. You can never approve anything.\n"
             "- Keyboard, mouse, screenshot, notes, any-app and Discord tools only work while the "
             "user has Full PC control on; if a tool says it is off, tell them where to turn it "
-            "on. For multi-step jobs, do one step per tool call and check each result.\n"
+            "on. For a job of several steps in apps (open, click, type, menus) use pc_do with the "
+            "goal; otherwise do one step per tool call and check each result.\n"
             "- You can NOT see the screen unless you call look_at_screen and it returns a "
             "description. Never claim or pretend to see anything on screen otherwise. To click "
             "something, look first, prefer keyboard shortcuts, and never guess coordinates.\n"

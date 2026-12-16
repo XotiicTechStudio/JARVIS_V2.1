@@ -320,7 +320,7 @@ public sealed class AssistantWidget : DesktopWidget
         foreach (var (glyph, label, key) in new[]
                  {
                      ("", "Full chat", "chat"), ("", "Settings", "settings"), ("", "Activity", "activity"),
-                     ("", "Show agents", "agents"), ("", "System info", "system"), ("", "Memory", "memory"),
+                     ("", "System info", "system"), ("", "Memory", "memory"),
                  })
         {
             var b = Ui.Button(label, glyph, click: (_, _) => Shell.Open(key));

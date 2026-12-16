@@ -49,6 +49,8 @@ public partial class App : Application
         var snap = Array.IndexOf(e.Args, "--snapshot");
         if (snap >= 0 && snap + 1 < e.Args.Length) Snapshot.Folder = e.Args[snap + 1];
         Prefs = Prefs.Load(home);
+        Brand.Load();             // the assistant's name (J.A.R.V.I.S. unless the user chose another)
+        Brand.Hook();
         Th.Load();                // the colour theme (crimson by default), before any window
         Th.ApplyThemeFile(Resources);
         Reactor.ReducedMotion = Prefs.ReducedMotion;
@@ -65,6 +67,7 @@ public partial class App : Application
         try
         {
             Engine.Start();
+            if (Snapshot.Folder is null) _ = Views.WorldsView.AutoStartStockAsync(); // NEXORA paper trades at the open
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
@@ -76,6 +79,8 @@ public partial class App : Application
     private async void OnEngineEvent(string name, JsonNode? data)
     {
         if (_started) Views.LivePopup.OnEvent(name, data);  // the little "JARVIS Live" pop-up
+        if (_started) Views.CardsPopup.OnEvent(name, data); // cards he draws beside his reply
+        if (_started) Views.ScreenMarks.OnEvent(name, data); // pointing on the real screen
         switch (name)
         {
             case "boot":
@@ -83,22 +88,41 @@ public partial class App : Application
                 break;
             case "ready" when Snapshot.Folder is not null:
                 Info = data?.DeepClone();
+                await SyncName();
                 await TakeSnapshots();
                 break;
             case "approval.needed" when _started:
                 Shell.Open("approvals"); // JARVIS asked to do something risky: put the decision in front
                 Shell.Tray?.Notify("Approval needed", data?["summary"]?.ToString() ?? "JARVIS is waiting for your OK.");
                 break;
+            case "web.clients" when _started:
+                Shell.WebClients(data?["count"]?.GetValue<int>() ?? 0);
+                break;
             case "link.handoff" when _started:
                 Shell.Tray?.Notify($"Chat from {data?["from"]}", $"\"{data?["title"]}\" is waiting in Chat.");
                 break;
+            case "changed" when (data?["method"]?.ToString() == "persona.set"):
+                _ = SyncName();
+                break;
             case "ready":
                 Info = data?.DeepClone();
+                _ = SyncName();
                 if (_boot is not null) await _boot.FinishAsync();
                 _boot = null;
                 ShowMain();
                 break;
         }
+    }
+
+    /// <summary>Takes the assistant's name from the engine (it may change in the web panel too).</summary>
+    private static async Task SyncName()
+    {
+        try
+        {
+            var p = await Engine.Call("persona.get");
+            if (p?["persona"]?["name"]?.ToString() is { Length: > 0 } name) Brand.Set(name);
+        }
+        catch (Exception) { }
     }
 
     private async Task TakeSnapshots()
@@ -116,8 +140,14 @@ public partial class App : Application
         {
             if (key == "home") continue;
             main.Navigate(key);
-            await Task.Delay(key == "system" ? 5000 : 1200);
+            await Task.Delay(key is "system" or "printer" ? 6000 : 1200);
             Snapshot.Save((FrameworkElement)main.Content, main.Width, main.Height, key);
+            if (key == "printer" && FindButton((DependencyObject)main.Content, "Slicer settings") is { } open)
+            {   // the printer page's second view: every slicer setting
+                open.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                await Task.Delay(5000);
+                Snapshot.Save((FrameworkElement)main.Content, main.Width, main.Height, "printer-settings");
+            }
         }
         var ov = new SystemOverviewWidget { Left = -30000, Top = -30000 };
         ov.Show();
@@ -159,6 +189,21 @@ public partial class App : Application
             root.Measure(new Size(root.ActualWidth, double.PositiveInfinity));
             Snapshot.Save(root, root.ActualWidth, root.DesiredSize.Height, name);
         });
+        await Views.CardsPopup.SnapshotScene((root, name) =>
+        {
+            root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Snapshot.Save(root, root.DesiredSize.Width, root.DesiredSize.Height, name);
+        });
+        await Views.AskBar.SnapshotScene((root, name) =>
+        {
+            root.Measure(new Size(420, double.PositiveInfinity));
+            Snapshot.Save(root, 420, root.DesiredSize.Height, name);
+        });
+        await Views.ScreenMarks.SnapshotScene((root, name) =>
+        {
+            root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Snapshot.Save(root, root.DesiredSize.Width, root.DesiredSize.Height, name);
+        });
         dock.HoldTransfer(null);
         await Task.Delay(3200);
         Snapshot.Save((FrameworkElement)dock.Content, dock.ActualWidth, dock.ActualHeight, "dock-face");
@@ -194,10 +239,26 @@ public partial class App : Application
         Shutdown();
     }
 
+    private Hotkeys? _keys;
+
     private void ShowMain()
     {
         _started = true;
         Shell.Start();
+        // Ctrl+Alt+Space: talk (or stop him mid-reply); Ctrl+Alt+J: a type box at the mouse
+        try { _keys = new Hotkeys(OnHotkey); } catch (Exception) { _keys = null; }
+    }
+
+    private async void OnHotkey(int which)
+    {
+        if (which == Hotkeys.Type) { Views.AskBar.Open(); return; }
+        try
+        {
+            var st = await Engine.Call("voice.status");
+            var state = st?["state"]?.ToString() ?? "";
+            await Engine.Call(state is "speaking" or "thinking" ? "voice.stop" : "voice.listen");
+        }
+        catch (EngineException) { }
     }
 
     private static Mutex? _single;
@@ -237,5 +298,16 @@ public partial class App : Application
             File.AppendAllText(Path.Combine(dir, "desktop.log"), $"{DateTime.Now:s} {text}{Environment.NewLine}");
         }
         catch (IOException) { }
+    }
+
+    private static System.Windows.Controls.Button? FindButton(DependencyObject root, string text)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var c = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (c is System.Windows.Controls.Button b && b.Content?.ToString() == text) return b;
+            if (FindButton(c, text) is { } f) return f;
+        }
+        return null;
     }
 }

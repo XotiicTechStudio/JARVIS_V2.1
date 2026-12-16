@@ -639,3 +639,254 @@
 - Stock: a desk, chair, two monitors and a bed per bot; robots sit and type, stand to cheer, sleep when the market is closed (9:30 AM to 4 PM New York, weekdays) or the bot is off. The desk view uses the same robot in the original swivel chair and a bed in the corner (the camera glides to it).
 - Agent World: day/night follows Pacific time (12-hour clock on the button, manual switch lasts an hour); at night idle agents walk to their own bed and sleep. Stock times show in PT, 12-hour.
 - **Bedtime** (src/worlds/web/sleep.js, shared): Automatic / my times (Pacific) / never, plus wake or bed one robot or everyone for 2 hours; saved in the browser (localStorage), visual only (bots trade by their own rules either way). Buttons: Agent World "🌙 Bedtime" + Wake up/Go to bed on each agent; Stock World "🌙 Bedtime" panel.
+
+## 2026-12-12 (late): JARVIS V3, Phase 0 audit
+- The V3 pack (3D AI headquarters, 30 roles, content factory spec, diagrams, concept image) copied to `docs/v3-pack/`.
+- CI fix: ruff failed on `packaging/blender/rig_xtech.py` (long pose lines: per-file E501 ignore like theme.py/persona.py; unused loop variable removed). ruff clean.
+- `JARVIS_V3_MASTER_PLAN.md`: baseline, what works, what's broken and why (beds on the plaza in city3d.js `station()`, likely lag causes, old robot in factory.js, paper bots not resumed after a restart and no market data on weekends, no JARVIS -> Worlds client, 6 of 30 role templates), contradictions C1-C9, target architecture, HQ layout, phases 1-10, Track B (the ULTRON-style assistant features), acceptance gate. Waiting for the user's OK before Phase 1.
+
+## 2026-12-12 (night): Phase 1 branch `v3/phase-1-hq`: robot paint fixed, bot list in a side menu
+- **Robot "torn black patches" fixed** (your own XTECH_Complete.glb, same model and paint). Cause: its texture gives every
+  triangle its own tiny patch of the image; the old build decimated that mesh and shrank the image to 1024 px, which
+  scrambled the patches into black streaks. `packaging/blender/rig_xtech.py` now joins the loose triangles, decimates,
+  makes a fresh UV layout and bakes the source's colour (2048 px), glow, roughness and metalness onto it with Cycles.
+  Same skeleton and 10 animations. 8,000 triangles, 3,986 vertices (was 24,000), file 1.2 MB (was 1.8 MB). Runs without
+  a window: `blender -b --factory-startup -P packaging\blender\rig_xtech.py` (Store Blender: `blender-launcher.exe`).
+  Checked: Blender renders of the original and the rebuild side by side, and the Stock World desk view.
+  (A wrong turn on the way: for a few minutes the build used an older robot, Xtech.glb; reverted, user's model kept.)
+- **Stock World bot tags moved into a side menu**: a "🤖 Bots (16) ▸" button opens a list on the left; picking a bot
+  closes it and opens that bot's desk; open/closed is remembered in the browser. The 3D view is no longer covered.
+
+## 2026-12-12 (late night): JARVIS draws cards beside his reply (Roamies' draw tool, ported to Python)
+- **New `draw` tool** (`src/jarvis/visuals/`): JARVIS can show a timeline, bar chart, table, flow chart, mind map,
+  line graph, list, note, quote, sources or legend card next to his answer. Ported from Roamies (AGPL-3.0, user's
+  choice): `draw.py` checks and tidies the model's call (numbers sent as text, near-JSON, rows as objects, bad flow ids
+  with "did you mean"), `ink.py` draws the glass cards with Pillow (4x, out at 2x, glow) in the Martian Mono font.
+  Recoloured to JARVIS crimson (user: "make it crimson to lik the ui"); a price graph uses its own range, not 0.
+  Offered only when the talk could use a picture (topic gate), so the small model's prompt stays short.
+- **Cards on screen**: the engine sends each card as `visual.card`; Windows (`Views/CardsPopup.cs`), Mac
+  (`qtapp/cardspop.py`) and the web page stack them top-right with his line under each. They fade once read, never
+  while the mouse is on them; a kept card stays until its × is clicked; at most four at once.
+- Tool params can now be lists/objects (`Param("array"|"object", extra=...)`).
+- Licences: `THIRD_PARTY_NOTICES.md`, `LICENSES/Roamies-AGPL-3.0.txt`, the font's OFL; DECISIONS and HANDOFF say a
+  shared JARVIS build must now offer its full source under the AGPL-3.0.
+- Checked: 22 new tests + a Mac card-window test, Windows snapshot of the card window, web page in the browser pane
+  (timed card fades, kept card stays), all 12 card kinds rendered and looked at.
+- Not done yet: trying it end to end with a real Ollama model in a chat.
+
+## 2026-12-13: the draw tool tried in real chats with the local model (qwen2.5 7B), and fixed
+- **What went wrong at first**: the 7B model wrote Roamies' nested card JSON with unquoted keys
+  (`text: "..."`); Ollama silently drops a tool call it can't parse, so 2 of 4 chats came back
+  **completely empty**. Others were refused for lines over 60 characters, and the retries made the
+  model invent facts ("Turing Test passes, Jabberwacky 1974").
+- **Fixes**:
+  - The draw tool now takes kind, title and plain lines (`1956 | Dartmouth workshop`,
+    `Earth | 12756`, `Idea -> Research`, `Basics | syntax, loops`, markdown tables). They're turned
+    into the same Roamies card and checked by the same rules.
+  - Long lines are shortened at a word instead of refused, empty placeholders are dropped, and a card
+    with no title takes it from the line said with it. Words broken across lines get a hyphen; mind
+    map boxes widen so no word is split.
+  - Chat: a reply that comes back with nothing at all is asked again once, then answered in words
+    without tools, so the user never gets an empty reply.
+- **Result** (4 real prompts: AI timeline, planet sizes, paper-trade flow, ways to learn Python): **4 of
+  4 drawn on the first try**, 4–8 s each. Tests 514 passed, ruff and mypy (Windows and Mac) clean.
+- Seen on the way, for "make JARVIS smarter": qwen2.5 7B sometimes gets facts wrong in its words
+  even when the card is right (it called Venus bigger than Earth). JARVIS asks it to "think" on
+  "show me"/"explain" questions, which qwen2.5 can't do; Ollama says 400 and JARVIS asks again.
+
+
+## 2026-12-13: smarter JARVIS + Discord pictures (branch v3/phase-1-hq)
+- Prompt fit: his instructions were ~7,900 of 8,192 tokens, so small models lost the rules. Now
+  tools are listed by name only (base.py `abilities()`), and the app manual (APP_FEATURES +
+  WHATS_NEW) is sent only when the message is about the app (`persona.ABOUT_APP`).
+- New rules in PERSONA: answer well-known facts directly, web_search once for changing facts,
+  use calculate for sums, reply in the user's language.
+- Tool loop guard (chat.py): a repeated identical call isn't re-run; after 2 repeats or the last
+  round, tools are off so he answers. (qwen2.5 searched AlphaGo 8 times and never answered.)
+- `think` is only sent to models whose Ollama capabilities include "thinking"
+  (`OllamaClient.capabilities`, `ModelRouter.can_think`): no more 400 + retry on qwen2.5.
+- Discord: @mention JARVIS with a picture (or reply to one) and the vision model (gemma4)
+  looks at it: `discord_bot/images.py` (max 3, 10 MB, shrunk to 1280 px, marked untrusted,
+  nothing saved, no naming people from faces). `Services.describe` is the shared eyes.
+- Benchmark (18 questions through his real chat, old prompt): qwen2.5:7b 16/18 (2.0 s median),
+  qwen3-abliterated:8b no-think 17/18 (2.9 s), with think 16/18 (7.9 s), gemma4:e4b 6-9/18
+  (prompt overflow + broken tool JSON). Rerun on the new code: scratchpad bench2.txt.
+- NOT done yet: image generation, "say jarvis" without @mention on Discord, main-brain choice.
+
+## 2026-12-13: Stock World lag + beds indoors (branch v3/phase-1-hq)
+- Lag: no per-bot point/spot lights (were ~34 lights), window material MeshStandard instead of
+  clearcoat Physical, pixel ratio capped at 1.25, bloom at half size. 1080p: 31 -> 55-71 FPS.
+- Each tower's ground floor is now the bot's office (open glass front, neon, ceiling light); desk,
+  chair and bed are inside it (station scaled .6); the tower stands on top. The street lobby and
+  the two front cluster buildings are gone; City.visit looks in through the open front.
+- User asked next: remodel the buildings to look less blocky / more realistic with no lag (leave
+  the XTECH robot alone); warehouse XTECH robots; real working agents + research bots; JARVIS
+  starts agent jobs; bots resume after restart.
+- Apartments (src/worlds/web/apartment.js): each stock bot lives one floor up in its tower (lobby
+  below, tower above): framed multi-pane windows, bed, nightstand, desk, couch + coffee table,
+  kitchen with fridge, bookshelf, plants, lamp, rug; merged per material. makeRoamer walks the
+  robot between spots: desk when its bot runs in market hours (or in a trade), bed 10 PM-6 AM PT,
+  free time otherwise (couch, kitchen, window, shelf, plants). Rooms out of view / far away aren't
+  drawn or animated (a lit-window block stands in). 1080p: 75-105 FPS city, 143 close up.
+- Office view (click a tower): same furniture around the desk, the robot roams it, camera follows
+  (bed / desk / room); monitors re-spaced in an arc and clickable (big live view + link to tab).
+- Market badge: MARKET OPEN/CLOSED, hours 6:30 AM-1:00 PM PT, time until it closes/opens.
+- Emojis removed from the Worlds UI (buttons, panels, thought bubbles use plain words and colour
+  tags); arrows, close and tick marks kept.
+- Next (user asked): redo the UI so it doesn't look AI-made; warehouse XTECH robots; real agents +
+  research bots; JARVIS starts agent jobs; bots resume after restart.
+- UI redo (app.css "UI v2" layer): calm trading-terminal look in both Worlds. Neutral dark
+  surfaces, 1px borders, one crimson accent (primary button, active tab), green/red only for
+  money, monospaced numbers, no gradients/glows/pulsing. City overlay sits on a solid toolbar
+  strip; bot chips are neutral with a colour dot; Demo/Bedtime/Bots are plain buttons (only
+  Start team is red); bot cards' Start buttons are neutral.
+- Agent World planet restyled after the user's "my AI planet after dark" reference: gradient night
+  sky with clouds, bloom, gold ribbed-dome monument with a white spire and a glowing star + halo
+  (the job board; idea cards orbit the star), white bollards and a glowing trim ring, round trees,
+  tiered round Brain (agent orbs float over the dome) and Exam Hall, Idea Lab hologram cloud on a
+  pad, Film Studio screens. Life: cars on the ring and avenues, delivery drones, chimney smoke, the
+  port crane moving a container, and a data link from each building to the monument that lights up
+  and carries packets only while an agent there is really busy. 144 FPS at 1440x900.
+- Every agent has its own house on Agents' Street (south avenue): name sign, porch bench, garden,
+  bed, armchair, lamp. Off duty it goes home (porch, garden, armchair) or walks to the plaza; at
+  bedtime it sleeps in its bed. Robots walk in and out through the door. Street beds removed.
+- Agent minds (src/worlds/agents/mind.py): each agent's memory is filled from real events (jobs it
+  joins, the thought with each tool step, task results, what it says and hears). Agents talk to
+  each other through the local model (Ollama), in character, about their real recent work: lines
+  are saved, streamed, cleaned (no emojis/name prefixes). Small talk every N minutes (setting;
+  never while a job runs, never 23:00-07:00). APIs: /api/agents/{id}/mind, /api/agents/feed,
+  /api/agents/chat, /api/agents/chatter, /api/agents/team. Tested live: two agents held a real
+  conversation; on the planet they walk to each other and talk in speech bubbles.
+- Thoughts tab in Agent World: everyone's thinking/saying/jobs, filters, one agent's mind, start a
+  chat, small-talk setting. Clicking a robot shows its mind (doing, thinking, saying, memory).
+- Premade team: Atlas (manager), Nova (planner), Scout (researcher), Ticker (stock researcher,
+  paper only), Byte (coder), Echo (content), Ledger (numbers), Judge (reviewer).
+- First-run welcome (for release): each empty World asks "premade" or "make my own" (agents and
+  stock bots; premade stock bots are paper and stopped until Start). Existing setups never see it.
+- JARVIS knows his agent team (src/jarvis/tools/agents.py, worlds_link.py): agent_team (who and
+  what each is doing), agent_mind (doing/thinking/saying/memory from real records + a card beside
+  his reply + a live preview that flies the Agent World to that robot), agent_job, agent_chat,
+  agent_setup. Offered only when the talk is about the agents. Tested against a real test server.
+- Agent World people redesigned (web/buddy.js): small toy-like robot-folk with a face on the curved
+  visor (blink, happy, think, sad, talk, asleep), agent colour on boots/ears/band/antenna and a
+  role accessory. XTECH robots now work only in the warehouse and the Stock World.
+- Warehouse charging wall: a station that's working has its XTECH robot at the desk (seated,
+  typing); otherwise it walks the aisles to its dock on the left wall and charges (bar fills while
+  docked, drains while working). "Charging wall" button flies there. Checked live: walk + sit.
+- Fixed: planet tick used `saying` before it was declared (threw every frame while bubbles showed).
+- Agents' Tower replaces the street houses (web/tower.js): a lobby, then one furnished floor per
+  agent (bed, desk + screen, armchair, rug, shelf, plant, lamps, accent wall and blanket in its
+  colour) behind a glass front with a balcony and name plate. A glass elevator (doors open at the
+  car's floor) and an open stair tower; floors 1-2 walk the stairs, the rest ride. Rooms light up
+  when the owner is home, dim when it sleeps. "Look into its apartment" on each agent's panel.
+  Checked live: Scout walked the lobby, rode to floor 5 and fell asleep in its bed.
+- Fixed: every agent status update threw away the agent's route, so agents never reached bed.
+- New monorail (web/monorail.js): box-beam guideway on T-pillars (off the avenues), four-car
+  train with rounded noses, wrap-around windscreens, lit window band, stripe, doors, skirts,
+  head/tail lights. The tower moved behind the loop (the old track ran through it).
+- Warehouse matched to the reference video (watched all 2:44): booths stand on zones in their
+  line's colour with a bright edge, floating station badges (number + real card count), grey desk
+  tops with a yellow edge on coloured desks, yellow guard rails along the lines, ring light and
+  camera in the Media booths, warm orange light bars hanging low over the floor, tall window walls
+  that follow your clock (daylight with trees and palms 7 AM-7 PM, night city otherwise), a big
+  local-time panel (working / needs you / stuck counts) and a "finished today" panel (real cards).
+  135 fps. Note: lights hung low cost ~100x more; the point lights stay high.
+- Version 0.3.10 (release notes in docs/release/DISCORD_ANNOUNCEMENT_v0.3.10.md).
+
+## 2026-12-13 overnight (autonomous)
+- Agents: a failed task is retried (same agent told what went wrong, then another worker) before
+  it fails; jobs cut off by a restart resume once. (a188662)
+- Stock research: Lab > Research tests every bot x 1/5-min bars x (as is, can short, bigger
+  target) through the honest exam; Apply only takes a change that passed. Findings in
+  TRADING_ANALYSIS.md: 5-min + shorting cut the team's exam loss from -$79 to -$8; 5 bots pass;
+  evidence thin (7 exam days). Real bots not changed. (414cf97)
+- Roamies parity: ROAMIES_FEATURE_PARITY.md. Screen pointing: JARVIS finds the control (UI
+  Automation, vision fallback), rings it on the real screen via a click-through overlay in the
+  Windows app, follows it, guides step by step. (5e02659, 81d036e)
+- Reminders and commitments saved across restarts (repeats, snooze, missed ones ring once, list
+  card on screen); scheduled agent jobs (kind=job); forget a memory (approval); skills (SKILL.md);
+  focus mode; Ctrl+Alt+Space talk and Ctrl+Alt+J type box in the Windows app; Agent World shows
+  retries. Full suite 549 passed (at c1d9ab4); later parts tested on their own.
+- Discord name trigger (switch, off by default) and free pictures (make_image via Pollinations,
+  chat card + files/Images, Discord "draw a ..."). Full suite 565 passed. Main brain left as is
+  for the user to pick (see NEXT_ACTIONS.md).
+
+## 2026-12-14: Worlds removed; next: 3D models + Anker M5 printer
+- Removed src/worlds, Agent HQ and Stock Lab pages (Windows and Mac apps), agent tools, their
+  tests. Robot model kept in assets/models. ChatGPT prompt for the redesign:
+  docs/WORLDS_REBUILD_PROMPT.md. Full suite after removal: 437 passed + 2 fixed and rechecked.
+- 3D models via Blender 5.3.1 (making/, tools/modeling.py): phone-stand test built in 4.9 s,
+  watertight, preview OK. Printer: waits for the user's OK on a slicing engine + ankerctl.
+- Printing: PrusaSlicer 2.9.8 portable (signature valid, Prusa Research) + ankerctl 1.0.1 (own
+  venv) in D:\JARVIS Files\Tools. model_slice uses PrusaSlicer's Anker M5 profile (fixed its
+  bed_shape typo "235-0"); Benchy 44m36s / 12.7 g. model_print (needs approval) sends via
+  ankerctl. Not tested on the real printer: needs the user to sign in to the AnkerMake app once,
+  then "connect the printer".
+- Slicing now uses the user's eufyMake Studio 3D 1.5.27 engine + their own presets (printer M5 0.4 mm - Bed First, HS PLA presets; app selection is the default); PrusaSlicer is the fallback. eufyMake console leaves a finished .tmp: JARVIS renames it only when it ends with "_config = end".
+- HS PLA always slices at 200 C nozzle / 65 C bed (all layers), checked in the G-code (M190 S65, M109 S200).
+- Printer page (WPF): models with preview, your eufyMake presets (selection preselected), Slice, Print (confirm dialog), Connect. Companion screen on the PC only: no firmware, no changes to eufyMake files. Engine: printer.screen/connect/slice/print go through the same tools and checks as chat. 448 passed.
+- PC-use loop (pc_do): look (UI Automation controls, vision on request) -> decide (main brain, one JSON step from a fixed list) -> act (click control by number with a ring first, type, keys, scroll, open/focus app) -> check, repeated. Max 25 steps, Esc/top-left corner stop, risky steps (send/delete/buy/install/sign in...) wait in Approvals, never types into password/card fields, stops when stuck. Dry run on the real screen + qwen2.5:7b with a fake mouse: read 301 controls, chose open_app Notepad. 457 passed.
+- v0.3.11 built: D:\JARVIS Build\release\JARVIS-Setup-0.3.11.exe (191 MB, sha256 c63f88c6538e35e05203dcb2b85477987b0ba3b1a19cf6a95851c25cc7315f70). Full suite 459 passed. Not published.
+- 2026-12-15 (after 0.3.11): speed (JARVIS unloads only his own models on close; PC helper uses the loaded brain; fast path for "open X and type Y"), Paint drawing by edge tracing, better pictures (flux, enhance), what's-new answered from the real list, voice interrupt (barge 0.45) and half-heard names, Logs page, Learn mode (timed web study, 50 MB cap), Discord speaker notes.
+- Discord live panel: one embed in the call chat, edited ~1 s, colour per state, who was heard and what they said, who he talks to, people in the call, last 6 steps.
+- Discord for any owner: server setup on the Discord page (tick any servers the bot was added to, roles not needed; auto setup ticks the ones you're in; invite link opens/copies for other admins), per-channel Free / When told / Never, no main chat, switches (live panel, posts, pictures, web pictures, Paint, pings, text replies). "Say X to Kaiden" = said in the call or posted in the named channel with a ping, never from the owner's account; only "DM ..." uses the PC helper. "Join <name> call" / page Join for any active call. Pictures in calls (made / web via Openverse with credit / Paint for the owner) posted in the call chat. Discord bots can't screen share (Discord limit).
+- v0.3.12 built: D:\JARVIS Build\release\JARVIS-Setup-0.3.12.exe (191 MB, sha256 a5ec204b247023130c1f31b20bc31e71bc994271a12edd86aefd4a479339c97e). Full suite 484 passed. New Discord modules checked inside the engine. Not published.
+- 2026-12-15: smarter slicing (7f55f89, 0f372ef): model checked before slicing (fits the M5 bed incl. 2 mm edge, else refused with how much over and whether lying down/scaling fits; eufyMake crashed on too-wide models before), supports only for real overhangs (parts resting on other parts ignored), brim only for small/narrow/tall bases, easy removal (support gaps 0.25, xy 1 mm, 2 interface layers, brim gap 0.2), eufyMake warning keys translated (stability issue, empty layer = floating part, too tall). Printer page: Supports/Brim Auto-On-Off, Slicer settings screen (~320 settings of the user's presets, 10 groups, search; values saved to JARVIS Files/Slicer/my settings.json, G-code/hosts locked). Live: pillar -> brim, ledge -> supports + brim, plate -> neither, 300 mm box refused. Agents, Bot Lab, Stock Lab on hold.
+- v0.3.13 built: D:\JARVIS Build\release\JARVIS-Setup-0.3.13.exe (191 MB, sha256 16f159e9197a37bcb22de380a7f93bb87d812a577011d84191d80aad2851fc3b). Full suite 492 passed. Not published.
+- 2026-12-15 (while the user printed): full 235 x 235 bed counts (brim only as wide as the room left); real measurements from the web before 3D models of real things (Pi 4 85.6 x 56.5, iPhone 15 147.6 x 71.6 x 7.8, live); from the user's real history (204/299 replies by the bad-boy qwen3-abliterated model; 12x "[Ollama is not running]"; fake "I've taken control of Paint" claims): honesty check widened, "paint it" reuses the subject, JARVIS starts installed Ollama when down (never stops it).
+- v0.3.14 built: D:\JARVIS Build\release\JARVIS-Setup-0.3.14.exe (sha256 767ab861138872d9e4ca5b1233a3ba95b7b46a5f6928dcf7728d5e92bbb031e1). Full suite 497 passed. Not published.
+
+## 2026-12-15: XPRINT plan (waiting for the user's OK)
+- Inspected the existing printing code; plan in docs/xprint/PLAN.md (recommends src/xprint inside this repo, PySide6 + QML + Qt Quick 3D, reusing jarvis.making). No code yet.
+- ChatGPT prompt for a full UI redesign: docs/UI_UPGRADE_PROMPT.md.
+- Next: user approves the plan (and where XPRINT lives), then Phase 1 (shell + boot with real init checks).
+- 2026-12-15: JARVIS prints through the signed-in eufyMake app (dry run found Print, not pressed); pictures in chat for 3D modelling (vision check on a mug photo OK); new red X icon. Installer not rebuilt yet.
+
+## 2026-12-15: XPRINT Phase 1 (shell + boot) done
+- User OK'd the plan: XPRINT lives in src/xprint (PySide6 + QML), reuses jarvis.making. Data in D:\JARVIS Files\XPRINT.
+- Boot: power rail -> energy core -> beveled blade X assembles -> brand -> the 7 REAL start-up checks (data folder, SQLite DB, slicer, M5 profile + build volume, eufyMake Studio, ankerctl, printer sign-in) -> dashboard. Skip (Esc/Space/click), fast/skip/silent/reduced-motion (flags + saved settings; follows Windows' animation setting), cinematic shutdown on the power button or window close. Sounds made in code (core/sounds.py).
+- The user's Xotiic3D kit (Downloads\Xotiic3D_Development_Kit.zip): its X emblem .ico/.png are XPRINT's window icon (src/xprint/assets); the logo is redrawn as beveled blades after its direction. Website/store/Supabase/payments/XSlice-name parts NOT adopted: waiting for the user.
+- Dashboard shows only real check results; other pages say which phase builds them. Settings page saves boot/sound/motion.
+- Run: run_xprint.bat or `.venv\Scripts\python -m xprint [--fast|--skip-boot] [--silent] [--reduced-motion]`; visual check: `python -m xprint --snapshot DIR`.
+- Tests: 518 pass (19 new in tests/test_xprint.py), ruff + mypy clean. On this PC: 6 checks ok, printer "not signed in".
+- Not checked live: closing the window by its X button (the shutdown frames were checked by snapshot).
+- Next: Phase 2, Studio 1 (3D build plate, import STL/OBJ/3MF, transforms, undo/redo, fits-bed warnings).
+- v0.3.15 built: D:\JARVIS Build\release\JARVIS-Setup-0.3.15.exe (sha256 8a244b9050299adf82f3b6d2e81c82e8631d4e06e7e9864be8c2ba02bb15ddd5), 500 tests pass (XPRINT's own tests excluded). Not published.
+
+## 2026-12-15: XPRINT Phase 2 (Studio 1: the build plate) done
+- Name stays XPRINT (user); the Xotiic3D kit is a visual reference only.
+- core/meshio.py: STL (JARVIS's reader), OBJ (polygons, negative indices) and 3MF (build items, transforms, components; XML entities refused); size/triangle/NaN limits.
+- core/plate.py: add (finds a free spot), move, rotate (world axes), scale per axis, mirror, duplicate, delete, arrange (rows, centred), undo/redo (100 steps; a whole drag is one step), warnings: hangs off / bigger than the bed / too tall / overlaps.
+- Studio page (Qt Quick 3D): bed with 10 mm grid, build-volume box, front marker; drag a model to move it, drag empty space to orbit, right-drag to pan, wheel to zoom; inspector (position, rotate, scale, mirror, warnings); Import button, file drop, Ctrl+Z/Y, Del, Ctrl+D, R; `python -m xprint --open FILE...`.
+- Checked: a scripted real mouse drag moves the model and undo restores it; snapshot shows the plate with an STL, OBJ and 3MF.
+- Fixed on the way: the 3D view needs `camera: cam` set, or screen<->bed mapping returns zeros.
+- Next: Phase 3, Studio 2 (print settings from the user's presets, real slicing of the plate, layer/toolpath preview, G-code export).
+
+## 2026-12-15: the M5 is connected
+- eufyMake Studio 3D doesn't write login.json, and the original ankerctl (1.0.1, unmaintained) can only read that. Now JARVIS uses the eufyMake-aware fork (Django1982/ankermake-m5-protocol v1.13.0, GPL-3.0, reviewed: reads the sign-in locally, talks only to Anker's make-app*.ankermake.com) in D:\JARVIS Files\Tools\ankerctl-eufy (own venv). The original stays as fallback.
+- printer.connect() finds the eufyMake sign-in file itself (checks for the marker only) and passes it to ankerctl; nothing of it is shown or kept by JARVIS.
+- Live: imported 1 printer ("printer1"); `pppp lan-search` found it online on the LAN. XPRINT's start-up check now shows it set up.
+- Tests: tests/test_printer_signin.py (5).
+
+## 2026-12-16: v0.3.16 released and installed (NEXORA inside JARVIS, web panel as one app)
+- JARVIS reads NEXORA (read-only `stock_world` tool: today's bots, past days, market hours in your time, open NEXORA / All charts; it cannot trade). The Stock World page is now called NEXORA and shows past days.
+- Web panel caught up: NEXORA page, What's new page with every version, and the full Discord setup (servers, where he may talk, what he may do, join any call, answer messages that say jarvis).
+- How JARVIS shows up (Settings and tray): reactor hub, hologram face, just the orb, or one app with everything (the web panel). While the web panel is open, the hologram and orb hide and come back 4 s after the last page closes (engine event `web.clients`).
+- Release: `D:\JARVIS Build\release\JARVIS-Setup-0.3.16.exe` (191 MB), SHA-256 0d34c2daded0f9bfade1f1e9fb0bf28d51025bb5c85f8ca7bf2ddefebbfce61c. Installed over 0.3.15 (Windows lists 0.3.16); installed-app snapshot rendered all 40 screens.
+- Standalone NEXORA 1.4.1 release folder: `OneDrive\Documents\NEXORA-Releases\v1.4.1` (setup, portable zip, checksums, notes).
+- Note: the earlier "--snapshot hangs" was the test command splitting a path with a space; quote the folder.
+- Not pushed or published.
+
+## 2026-12-16: your own assistant name, X quits, Ollama start-up, NEXORA 1.4.2
+- The assistant's name is the user's choice: Settings → Assistant (already there) and a new "Name" step in the first setup (keep J.A.R.V.I.S., Nova, Atlas, Echo, or your own). With another name, every JARVIS / J.A.R.V.I.S. shown in the Windows app (titles, pages, tray, widgets) and the web panel uses it; program names and paths stay JARVIS. Default stays J.A.R.V.I.S. (Services/Brand.cs). Checked with a test copy named "Friday": all 40 snapshot screens.
+- Closing the main window now quits JARVIS completely (engine, voice, hub, orb), so nothing runs in the background; Settings has "Keep JARVIS running in the tray" for those who want it.
+- Start-up: if Ollama is installed but not running, JARVIS starts it and waits (about 4 s) before the window opens. Ollama is launched on its own (through `cmd /c start`), so closing or force-stopping JARVIS never closes Ollama.
+- NEXORA 1.4.2 (installed): each symbol trades only the bots that passed the 12-15 exam on it (others: the video ORB only), and an "Are the bots worth it?" scorecard (per bot, after fees, verdict after 20 market days) on All charts.
+- Tests: JARVIS 550 passed, ruff + mypy clean; NEXORA 157 run, 0 failures.
+
+## 2026-12-16: v0.3.17 released locally and installed (name, X quits, Ollama, blue hologram, Mac parity)
+- Blue hologram face is the default style for every install (it ships in jarvis/assets/avatar); the reactor hub stays a choice. A user who had turned the face off keeps the hub.
+- Name choice labels ("Keep J.A.R.V.I.S. (default)") are never renamed (Windows, Mac, web).
+- Mac/Linux app (qtapp): your own name everywhere (brand.py), NEXORA page, Name step in setup, How JARVIS shows up (window + dock, just the window, web panel), quit on close (option to keep in the menu bar), dock hides while the web panel is open. Checked with snapshots named "Friday".
+- Release: D:\JARVIS Build\release\JARVIS-Setup-0.3.17.exe, SHA-256 4349ddc34f21d8baefd75458d51f0eff5ddbaad9cff1b8e45b73d3fe00c7e2cc. Installed over 0.3.16. 554 tests pass, ruff + mypy clean.
+- Notices: docs/release/DISCORD_ANNOUNCEMENT_v0.3.17.md (3 posts) and GITHUB_RELEASE_v0.3.17.md. Public repo README updated (JARVIS-Releases); installer staged in its release-files. Not pushed or published; the Mac .dmg needs a push to main (GitHub Actions).

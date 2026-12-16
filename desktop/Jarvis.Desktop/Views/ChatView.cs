@@ -16,6 +16,12 @@ public sealed class ChatView : UserControl
     private readonly ScrollViewer _scroll;
     private readonly TextBox _input;
     private readonly Button _send;
+    private byte[]? _pic;                       // a picture added to the next message
+    private string _picName = "";
+    private readonly DockPanel _picChip = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 8) };
+    private readonly Image _picThumb = new() { Height = 48, Width = 48, Stretch = Stretch.UniformToFill };
+    private readonly TextBlock _picLabel = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap };
+    private const long MaxPictureBytes = 10_000_000;
     private readonly TextBlock _title = Ui.Text("New conversation", "PanelTitle", 16);
     private readonly TextBlock _brain = Ui.Text("", "Small");
     private readonly CheckBox _unfiltered = new() { Content = "Unfiltered" };
@@ -68,6 +74,18 @@ public sealed class ChatView : UserControl
         _send.Margin = new Thickness(10, 0, 0, 0);
         DockPanel.SetDock(_send, Dock.Right);
         composer.Children.Add(_send);
+        var picBtn = Ui.Button("Picture", "", click: (_, _) => PickPicture());
+        picBtn.Margin = new Thickness(10, 0, 0, 0);
+        picBtn.ToolTip = "Add a photo so JARVIS can see it (or paste / drop one into the box). Ask him to 3D model it.";
+        DockPanel.SetDock(picBtn, Dock.Right);
+        composer.Children.Add(picBtn);
+        var unpic = Ui.Button("Remove", "", click: (_, _) => ClearPicture());
+        DockPanel.SetDock(unpic, Dock.Right);
+        _picChip.Children.Add(unpic);
+        _picChip.Children.Add(_picThumb);
+        _picChip.Children.Add(_picLabel);
+        DockPanel.SetDock(_picChip, Dock.Top);
+        composer.Children.Add(_picChip);
         _input = Ui.Input("Message JARVIS… (Enter to send, Shift+Enter for a new line)", 8000);
         _input.AcceptsReturn = true;
         _input.TextWrapping = TextWrapping.Wrap;
@@ -75,6 +93,17 @@ public sealed class ChatView : UserControl
         _input.PreviewKeyDown += async (_, e) =>
         {
             if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0) { e.Handled = true; await Send(); }
+            else if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) != 0 && PastePicture()) e.Handled = true;
+        };
+        _input.AllowDrop = true;
+        _input.PreviewDragOver += (_, e) =>
+        {
+            if (DroppedFile(e.Data) is not null) { e.Effects = DragDropEffects.Copy; e.Handled = true; }
+        };
+        _input.PreviewDrop += (_, e) =>
+        {
+            var f = DroppedFile(e.Data);
+            if (f is not null) { LoadPicture(f); e.Handled = true; }
         };
         composer.Children.Add(_input);
         DockPanel.SetDock(composer, Dock.Bottom);
@@ -236,8 +265,11 @@ public sealed class ChatView : UserControl
     private async Task Send()
     {
         var text = _input.Text.Trim();
-        if (text.Length == 0 || _streaming is not null) return;
+        if ((text.Length == 0 && _pic is null) || _streaming is not null) return;
+        var image = _pic is null ? null : Convert.ToBase64String(_pic);
+        var shown = _pic is null ? text : (text.Length == 0 ? "" : text + "\n") + $"[picture: {_picName}]";
         _input.Clear();
+        ClearPicture();
         _send.IsEnabled = false;
         try
         {
@@ -248,10 +280,10 @@ public sealed class ChatView : UserControl
                 _title.Text = "New conversation";
                 _thread.Children.Clear();
             }
-            AddBubble(true, text);
+            AddBubble(true, shown);
             _streaming = AddBubble(false, "…");
             ScrollDown();
-            var (rid, reply) = App.Engine.Send("chat.send", new { conversation_id = _cid, text });
+            var (rid, reply) = App.Engine.Send("chat.send", new { conversation_id = _cid, text, image });
             _streamId = rid;
             await reply;
         }
@@ -260,6 +292,101 @@ public sealed class ChatView : UserControl
             if (_streaming is not null) _streaming.Text = "I couldn't answer: " + ex.Message;
             Finish();
         }
+    }
+
+    private static readonly string[] PictureTypes = { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif" };
+
+    private static string? DroppedFile(IDataObject data)
+    {
+        if (!data.GetDataPresent(DataFormats.FileDrop)) return null;
+        var files = data.GetData(DataFormats.FileDrop) as string[];
+        var f = files?.FirstOrDefault();
+        return f is not null && PictureTypes.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant()) ? f : null;
+    }
+
+    private void PickPicture()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Show JARVIS a picture",
+            Filter = "Pictures|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif",
+        };
+        if (dlg.ShowDialog() == true) LoadPicture(dlg.FileName);
+    }
+
+    private void LoadPicture(string path)
+    {
+        try
+        {
+            var info = new System.IO.FileInfo(path);
+            if (info.Length > MaxPictureBytes) { Toast("That picture is over 10 MB."); return; }
+            SetPicture(System.IO.File.ReadAllBytes(path), info.Name);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Toast("Couldn't open that picture: " + ex.Message);
+        }
+    }
+
+    private bool PastePicture()
+    {
+        if (Clipboard.ContainsFileDropList())
+        {
+            var f = Clipboard.GetFileDropList().Cast<string>().FirstOrDefault(
+                x => PictureTypes.Contains(System.IO.Path.GetExtension(x).ToLowerInvariant()));
+            if (f is not null) { LoadPicture(f); return true; }
+        }
+        if (!Clipboard.ContainsImage()) return false;
+        var bmp = Clipboard.GetImage();
+        if (bmp is null) return false;
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using var ms = new System.IO.MemoryStream();
+        enc.Save(ms);
+        if (ms.Length > MaxPictureBytes) { Toast("That picture is over 10 MB."); return true; }
+        SetPicture(ms.ToArray(), "pasted picture");
+        return true;
+    }
+
+    private void SetPicture(byte[] data, string name)
+    {
+        try
+        {
+            var img = new System.Windows.Media.Imaging.BitmapImage();
+            img.BeginInit();
+            img.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            img.DecodePixelWidth = 96;
+            img.StreamSource = new System.IO.MemoryStream(data);
+            img.EndInit();
+            img.Freeze();
+            _picThumb.Source = img;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or System.IO.IOException or ArgumentException)
+        {
+            Toast("That file isn't a picture JARVIS can read.");
+            return;
+        }
+        _pic = data;
+        _picName = name;
+        _picLabel.Text = $"{name} — JARVIS will look at it with your message";
+        _picChip.Visibility = Visibility.Visible;
+        _input.Focus();
+    }
+
+    private void ClearPicture()
+    {
+        _pic = null;
+        _picName = "";
+        _picThumb.Source = null;
+        _picLabel.Text = "";
+        _picChip.Visibility = Visibility.Collapsed;
+    }
+
+    private void Toast(string text)   // a problem with the picture, shown where the picture would be
+    {
+        ClearPicture();
+        _picLabel.Text = text;
+        _picChip.Visibility = Visibility.Visible;
     }
 
     private void Finish()
