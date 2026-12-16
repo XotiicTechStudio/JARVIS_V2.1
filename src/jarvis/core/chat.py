@@ -453,6 +453,8 @@ class ChatService:
         # told when the mode changes (by a switch, voice or chat), so every window updates
         self.style_listeners: list[Callable[[str, bool], None]] = []
         self.interview: Any = None  # core.getknow.Interview: first-install questions
+        # the webcam's read of the owner's face right now ("looks tired ..."), or ""
+        self.mood_note: Callable[[], str] | None = None
         self.people = people  # PeopleService: who JARVIS knows (call introductions)
         self.tools = tools
         self.memory = memory
@@ -690,6 +692,10 @@ class ChatService:
                     await iv.advance()
         if context:
             note = f"{context}\n{note}".strip()
+        if not guest and self.mood_note is not None:
+            mood = self.mood_note()
+            if mood:
+                note = f"{note}\n{mood}".strip()
         fact = None if guest or not remember else parse_remember(text)
         if fact and self.memory is not None:
             try:

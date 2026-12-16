@@ -248,6 +248,10 @@ class Engine:
             "notifications.recent": self.notifications,
             "notifications.read_all": self.read_all,
             "approvals.pending": self.approvals,
+            "camera.status": self.camera_status,
+            "camera.set": self.camera_set,
+            "camera.learn_face": self.camera_learn_face,
+            "camera.forget_face": self.camera_forget_face,
             "approvals.decide": self.decide,
             "chat.conversations": self.conversations,
             "chat.messages": self.messages,
@@ -321,6 +325,19 @@ class Engine:
         self._discord_feed: deque[dict[str, Any]] = deque(maxlen=300)
         self._discord_counts: dict[str, int] = {}
         self.voice = VoiceService(services.settings.data_dir, self.event, self._voice_command)
+        from jarvis.camera.hub import CameraHub
+        from jarvis.core.notifications import Level
+
+        async def camera_notify(level: str, title: str, body: str) -> Any:
+            return await services.notifications.notify(Level(level), title, body,
+                                                       source="camera")
+
+        # the webcam (off until the user turns it on) and the double-clap greeting
+        self.camera = CameraHub(services.settings.data_dir, services.prefs, self.voice,
+                                self.event, services.describe, camera_notify,
+                                services.approvals, USER, services.audit,
+                                lambda: services.notifications.recent(50))
+        services.chat.mood_note = self.camera.mood_note
         # While he is on another linked PC: {"to", "id", "paused_mic"}. Not saved: a restart
         # brings him home.
         self._away: dict[str, Any] | None = None
@@ -800,6 +817,37 @@ class Engine:
     async def approvals(self, p: dict[str, Any]) -> Any:
         return await self.s.approvals.pending()
 
+    async def camera_status(self, p: dict[str, Any]) -> Any:
+        return self.camera.view()
+
+    async def camera_set(self, p: dict[str, Any]) -> Any:
+        changes = {k: v for k, v in p.items() if not k.startswith("_")}
+        try:
+            view = await self.camera.set(changes)
+        except ValueError as e:
+            raise BadRequest(str(e)) from e
+        await self.s.audit.record(USER, "camera.set", "ok", changes)
+        return view
+
+    async def camera_learn_face(self, p: dict[str, Any]) -> Any:
+        """Learns the owner's face from ~6 s of the camera (face numbers only, no photo)."""
+        try:
+            got = await asyncio.to_thread(self.camera.camera.enroll)
+        except RuntimeError as e:
+            raise BadRequest("Turn the camera on first.") from e
+        await self.s.audit.record(USER, "camera.learn_face", "ok", {"looks": got})
+        if not got:
+            raise BadRequest("I couldn't see exactly one face. Sit in front of the camera, "
+                             "in good light, alone, and try again.")
+        self.event("camera.status", self.camera.view())
+        return {"looks": got}
+
+    async def camera_forget_face(self, p: dict[str, Any]) -> Any:
+        await asyncio.to_thread(self.camera.camera.forget_face)
+        await self.s.audit.record(USER, "camera.forget_face", "ok", {})
+        self.event("camera.status", self.camera.view())
+        return self.camera.view()
+
     async def decide(self, p: dict[str, Any]) -> Any:
         approve = p.get("approve")
         if not isinstance(approve, bool):
@@ -840,6 +888,7 @@ class Engine:
         cid = _int(p, "conversation_id")
         text = _str(p, "text", 8000).strip()
         rid = p.get("_id")
+        self.camera.talked()
         picture = _picture(p.get("image"))   # a photo the user added to the message
         if picture is not None and not text:
             text = "What is this?"
@@ -891,6 +940,8 @@ class Engine:
         """A spoken request: answered in its own "Voice" conversation, shown live in the UI
         and spoken sentence by sentence while it is written. guest: heard through the PC's
         audio (a Discord call), so no tools and no memory."""
+        if not guest:
+            self.camera.talked()
         if not guest and FORGET_DISCORD.search(text):  # only your own voice can do this
             yield await self._forget_discord()
             return
@@ -2567,6 +2618,8 @@ class Engine:
     async def close(self) -> None:
         with contextlib.suppress(ValueError):
             self.s.chat.style_listeners.remove(self._on_style)
+        with contextlib.suppress(Exception):
+            await self.camera.close()
         web, self._web = self._web, None
         if web is not None and not getattr(web, "_owns_engine", False):  # opened from the app
             with contextlib.suppress(Exception):
@@ -2626,6 +2679,11 @@ async def start_engine(out: IO[str]) -> Engine:
     engine.voice.speaker.muted = bool(await engine.s.prefs.get(SPEAKER_MUTE_PREF, False))
     if not os.environ.get("JARVIS_QUIET"):  # quiet runs (checks, snapshots) never open the mic
         await engine.voice.start()
+        await engine.camera.start()  # the camera itself stays off until the user turns it on
+    if services.tools is not None:
+        from jarvis.camera.hub import install_tools as camera_tools
+
+        camera_tools(services.tools, engine.camera, PICTURE_LOOK)
     engine.game.enabled = engine.voice.prefs().game_mode
     engine.game.start()
     engine.spawn(engine.warm_brain())
