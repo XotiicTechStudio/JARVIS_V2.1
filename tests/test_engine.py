@@ -410,9 +410,10 @@ async def test_people_in_a_discord_call_never_get_pc_tools(services):
         yield ChatChunk(content="ok")
 
     services.discord_chat.send = fake_send
+    services.chat.send = fake_send  # heard through the PC: the main brain (no Ollama here)
     _ = [c async for c in e._voice_command("Sam: open chrome", guest="Sam", bot_call=True)]
     _ = [c async for c in e._voice_command("open chrome", guest="someone in the call")]
-    assert seen and all(kw["guest_tools"] is False for kw in seen)
+    assert len(seen) == 2 and all(kw["guest_tools"] is False for kw in seen)
     await e.close()
 
 
