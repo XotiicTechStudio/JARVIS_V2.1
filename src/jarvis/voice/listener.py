@@ -45,6 +45,22 @@ JARVIS_SPELLINGS = ("jarvis", "jarvas", "javis", "jervis", "jarvi", "jarves", "j
                     "jarviz", "jarvice", "jarbis")
 
 
+# names Whisper doesn't know: said in the hint it reads first, and fixed after when misheard
+PROMPT = "Jarvis, NEXORA, AnkerMake M5, eufyMake, Agent World."
+_MISHEARD = [
+    (re.compile(r"\b(?:nick|next|necks|nex|knicks|nik|mix)[\s'-]*"
+                r"(?:s?[sz]ora|zorra|sorra|or a|ora)\b"
+                r"|\bnexor(?:a|ah)?\b|\bnixora\b|\bnexzora\b", re.I), "NEXORA"),
+    (re.compile(r"\banchor ?make\b|\banker make\b", re.I), "AnkerMake"),
+]
+
+
+def fix_words(text: str) -> str:
+    for pat, word in _MISHEARD:
+        text = pat.sub(word, text)
+    return text
+
+
 def name_pattern(call_name: str) -> re.Pattern[str]:
     """The regex that finds the assistant's name in what was heard (plus common mishearings
     of "Jarvis")."""
@@ -482,9 +498,9 @@ class Listener:
                 else:
                     self._whisper = model
             segments, _ = model.transcribe(
-                audio, language="en", beam_size=1, vad_filter=True, initial_prompt="Jarvis",
+                audio, language="en", beam_size=1, vad_filter=True, initial_prompt=PROMPT,
                 hotwords="Jarvis" if careful else None)
-            return " ".join(s.text.strip() for s in segments).strip()
+            return fix_words(" ".join(s.text.strip() for s in segments).strip())
 
     def _run(self) -> None:
         try:

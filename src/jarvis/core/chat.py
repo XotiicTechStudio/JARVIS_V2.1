@@ -12,6 +12,7 @@ import dataclasses
 import json
 import logging
 import re
+import time
 import unicodedata
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
@@ -121,7 +122,45 @@ VARIETY = {"repeat_penalty": 1.12, "presence_penalty": 0.5, "frequency_penalty":
 
 
 def wants_thinking(text: str, voice: bool) -> bool:
-    return not voice or len(text.split()) >= 14 or bool(HARD.search(text))
+    """Only hard questions think first (typed or spoken): thinking makes a one-line answer
+    5-10x slower and longer."""
+    return len(text.split()) >= 18 or bool(HARD.search(text))
+
+
+# How long an answer may run (tokens). Everyday questions get a short answer; asking for an
+# explanation, a plan or code lifts the cap. Spoken answers are kept shortest.
+_LONG_ASK = re.compile(r"\b(explain|in detail|step by step|steps|plan|write|code|script|essay|"
+                       r"story|list|compare|guide|tutorial|how (do|does|can|to)|why)\b", re.I)
+
+
+def answer_budget(text: str, voice: bool, think: bool | None) -> int | None:
+    if think:          # thinking tokens count too: a cap would cut the answer off
+        return None
+    if _LONG_ASK.search(text):
+        return 900
+    return 160 if voice else 260
+
+
+# Filler he tacks on (small models end every reply with an offer): dropped in code.
+FILLER = re.compile(
+    r"^\W*(?:(?:let me know|feel free|just (?:let me know|say|ask)|"
+    r"if you(?:'d| would)? (?:need|want|like|have)|(?:is there )?anything (?:else|specific)|"
+    r"what (?:would|do) you (?:like|want) (?:to do|me to do)|"
+    r"how (?:can|may) i (?:assist|help)|what(?:'s| is) next|"
+    r"i(?:'m| am) (?:here|always here|happy|glad) to help|hope (?:this|that) helps|"
+    r"what else (?:can|do)|shall i|would you like me to (?:do|help with) anything)\b.{0,110}"
+    r"|what(?:'s| is) (?:next|the plan|on your mind)(?:,? (?:sir|boss|partner))?\W*)$",
+    re.I)
+
+
+def is_glitch(sentence: str) -> bool:
+    """A lone code-like token a small model sometimes blurts first ("lpVtbl", "_InputIterator")."""
+    t = sentence.strip()
+    return bool(re.fullmatch(r"[_A-Za-z]*[a-z][A-Z_][A-Za-z_]*", t)) and " " not in t
+
+
+def is_filler(sentence: str) -> bool:
+    return bool(FILLER.match(sentence.strip()))
 
 
 def variety_note(history: list[Any]) -> str:
@@ -159,6 +198,17 @@ def said_before(messages: list[dict[str, Any]], last: int = 4) -> set[str]:
     return seen
 
 
+OLD_REPLY_CHARS = 280   # his older replies, as he sees them again in the history
+
+
+def shorten_old(content: str, role: str, i: int, n: int) -> str:
+    """His replies before the last two are cut short in the history: long old replies are
+    what a small model copies again and again in a long chat (and they slow every answer)."""
+    if role != "assistant" or i >= n - 3 or len(content) <= OLD_REPLY_CHARS:
+        return content
+    return content[:OLD_REPLY_CHARS].rsplit(" ", 1)[0] + " …"
+
+
 def is_repeat(sentence: str, seen: set[str]) -> bool:
     """A sentence he already said: the same words, or the same first 8 words."""
     w = _words(sentence)
@@ -176,7 +226,7 @@ async def drop_repeats(stream: AsyncIterator[ChatChunk],
     buf, dropped, shown = "", [], False
 
     def keep(sentence: str) -> bool:
-        if is_repeat(sentence, seen):
+        if is_repeat(sentence, seen) or is_filler(sentence) or is_glitch(sentence):
             dropped.append(sentence)
             return False
         return True
@@ -243,7 +293,7 @@ async def drop_speaker_lines(stream: AsyncIterator[ChatChunk],
 
 THINK_PREF = "chat.think"
 MAX_TOOL_ROUNDS = 8     # tool call -> result -> next step; enough for "open X, type Y, save"
-MAX_TURNS = 16          # messages of recent history sent with each question
+MAX_TURNS = 12          # messages of recent history sent with each question
 RECENT_CHARS = 7000     # ...and at most this much text (long prompts cost seconds per reply)
 
 _FOLLOW_START = re.compile(
@@ -287,6 +337,56 @@ def context_window(history: list[MessageView], text: str,
     if is_new_topic(text, earlier):
         return msgs[-1:], True
     return msgs, False
+
+
+# --- lessons: what the user corrected, kept so the same mistake isn't made twice --------------
+LESSONS_PREF = "memory.lessons"
+LESSONS_KEEP = 40
+_CORRECTION = re.compile(
+    r"\b(?:you didn'?t|you did not|you never|you aren'?t (?:doing|listening)|that'?s (?:wrong|not "
+    r"(?:it|right|what))|not what i (?:said|asked|meant|wanted)|i said\b|i meant\b|i asked (?:for|"
+    r"you)|wrong (?:one|app|thing|answer)|you got it wrong|stop (?:repeating|doing that|saying)|"
+    r"don'?t (?:do that|say that)|no,? (?:i|that|not|the)\b|why (?:did|do) you (?:keep|always|"
+    r"open|say)|you keep\b|didn'?t (?:work|do anything|open|send|type|press|search))", re.I)
+
+
+def is_correction(text: str) -> bool:
+    return bool(_CORRECTION.search(text)) and len(text) <= 400
+
+
+def make_lesson(history: list[MessageView], text: str) -> dict[str, Any] | None:
+    """From the chat so far (ending with the user's correction): what was asked, what he did,
+    and what the user said was wrong. Their own words, not a model's summary."""
+    from jarvis.core.decency import harmful
+
+    if not is_correction(text) or harmful(text):
+        return None
+    before = history[:-1] if history and history[-1].role == "user" else history
+    reply = next((m for m in reversed(before) if m.role == "assistant"), None)
+    asked = next((m for m in reversed(before) if m.role == "user"), None)
+    if reply is None or asked is None:
+        return None
+    def flat(t: str, n: int) -> str:
+        t = re.sub(r"\s+", " ", re.sub(r"```.*?```", " ", t, flags=re.S)).strip()
+        return t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + " …"
+
+    return {"asked": flat(asked.content, 160), "did": flat(reply.content, 140),
+            "fix": flat(text, 200), "ts": time.time()}
+
+
+def lessons_note(lessons: list[dict[str, Any]], text: str, show: int = 4) -> str:
+    """The lessons that fit this message (shared words), else the newest two."""
+    if not lessons:
+        return ""
+    want = _content(text)
+    fit = sorted(lessons, key=lambda d: (len(want & _content(
+        f"{d.get('asked', '')} {d.get('fix', '')}")), d.get("ts", 0)), reverse=True)
+    pick = [d for d in fit if want & _content(f"{d.get('asked', '')} {d.get('fix', '')}")]
+    pick = (pick or sorted(lessons, key=lambda d: d.get("ts", 0), reverse=True)[:2])[:show]
+    rows = [f'- Asked "{d["asked"]}" -> you said/did "{d["did"]}" -> the user corrected you: '
+            f'"{d["fix"]}"' for d in pick]
+    return ("Mistakes you made before that the user corrected (learn from them; don't repeat "
+            "them):\n" + "\n".join(rows))
 
 
 # --- short-term memory ------------------------------------------------------------------
@@ -365,6 +465,44 @@ def pc_job(text: str) -> bool:
 
 _ASKS_PC = re.compile(r"\b(open|type|click|close|save|delete|clear|launch|press|move|draw|"
                       r"paint|sketch|send)\b", re.I)
+
+
+# read-only tools whose answer is a fact the reply must use
+FACT_TOOLS = frozenset({"stock_world", "printer_now", "camera_status"})
+_STOCKS = re.compile(r"\b(nexora|stock ?bots?|stocks?|trading|trades?|paper (money|trades?)|"
+                     r"(the |my |our )?bots? (do|did|doing)|crypto)\b|\b(money|profits?|earn\w*|"
+                     r"lost|losing|loss(es)?)\b.*\b(today|yesterday|week|so far|make|made)\b",
+                     re.I)
+_MARKET = re.compile(r"\b(market|stock market)\b.*\b(open|close|closes|opens|closed)\b|"
+                     r"\bwhen (does|do) (the )?market", re.I)
+_PAST = re.compile(r"\b(yesterday|past days?|last (week|days?)|this week|previous)\b", re.I)
+_PRINTER = re.compile(r"\b(printing|printer|the print|my print|m5)\b", re.I)
+_PRINT_Q = re.compile(r"\b(what|how long|time|left|done|finish\w*|status|progress|going|"
+                      r"how far|percent)\b", re.I)
+_PRINT_JOB = re.compile(r"\b(make|model|design|slice|send|should|can you print|print (this|it|"
+                        r"that|a|an|me))\b", re.I)
+_NUMBERISH = re.compile(r"[$+-]?\d[\d,]*(?:\.\d+)?%?|\b[A-Z]{2,5}(?:/[A-Z]{3})?\b")
+
+
+def fact_lookups(text: str) -> list[tuple[str, dict[str, Any]]]:
+    """Read-only lookups a question plainly needs, done before the model answers."""
+    out: list[tuple[str, dict[str, Any]]] = []
+    if _MARKET.search(text):
+        out.append(("stock_world", {"what": "market_hours"}))
+    elif _STOCKS.search(text):
+        out.append(("stock_world", {"what": "past_days" if _PAST.search(text) else "today"}))
+    if _PRINTER.search(text) and _PRINT_Q.search(text) and not _PRINT_JOB.search(text):
+        out.append(("printer_now", {}))
+    return out
+
+
+def grounded(reply: str, fact: str) -> bool:
+    """Does the reply use the fact (one of its numbers or tickers), or is there nothing to use?"""
+    keys = {k.strip("$+-,%") for k in _NUMBERISH.findall(fact)} - {"", "0", "ET", "PM", "AM"}
+    if not keys:
+        return True
+    words = {k.strip("$+-,%") for k in _NUMBERISH.findall(reply)}
+    return bool(keys & words)
 
 
 def claims_action(reply: str, asked: str = "open it") -> bool:
@@ -597,6 +735,35 @@ class ChatService:
                 return own
         return self.router.model
 
+    async def lessons(self) -> list[dict[str, Any]]:
+        got = await self.router.prefs.get(LESSONS_PREF, None)
+        if got is None:  # first time: learn from the corrections in the chats so far
+            got = await self.backfill_lessons()
+        return [d for d in got if isinstance(d, dict)] if isinstance(got, list) else []
+
+    async def backfill_lessons(self) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = []
+        for conv in await self.conversations(limit=200):
+            msgs = await self.messages(conv.id)
+            for i, m in enumerate(msgs):
+                if m.role == "user" and (lesson := make_lesson(msgs[:i + 1], m.content)):
+                    lesson["ts"] = m.ts.timestamp()
+                    found.append(lesson)
+        found.sort(key=lambda d: d.get("ts", 0))
+        found = found[-LESSONS_KEEP:]
+        await self.router.prefs.set(LESSONS_PREF, found)
+        return found
+
+    async def _note_lesson(self, conversation_id: int, text: str) -> None:
+        """The user just corrected him: keep what went wrong, so it isn't done again."""
+        if not is_correction(text):
+            return
+        lesson = make_lesson(await self.messages(conversation_id), text)
+        if lesson is None:
+            return
+        kept = (await self.lessons() + [lesson])[-LESSONS_KEEP:]
+        await self.router.prefs.set(LESSONS_PREF, kept)
+
     async def build_messages(self, conversation_id: int, model: str | None = None,
                              query: str = "", note: str = "",
                              recall: bool = True) -> list[dict[str, Any]]:
@@ -615,7 +782,8 @@ class ChatService:
             short = "\n\n".join(x for x in (
                 earlier_note(everything, history),
                 recent_note(await self.short_term(), conversation_id)) if x)
-        parts = (prompt_block(remembered), known, short, variety_note(history), note)
+        lessons = lessons_note(await self.lessons(), query) if recall and query else ""
+        parts = (prompt_block(remembered), known, short, lessons, variety_note(history), note)
         extra = "\n\n".join(p for p in parts if p)
         from jarvis.core.persona import PERSONA_PREF, persona_from
 
@@ -626,7 +794,8 @@ class ChatService:
                 funny=style["funny"], persona=persona,
                 about_app=not query or bool(ABOUT_APP.search(query)),
                 abilities=self.tools.abilities() if self.tools and self.tools.tools else NO_TOOLS)}]
-        msgs += [{"role": m.role, "content": m.content} for m in history]
+        msgs += [{"role": m.role, "content": shorten_old(m.content, m.role, i, len(history))}
+                 for i, m in enumerate(history)]
         return msgs
 
     async def send(self, conversation_id: int, text: str,
@@ -652,6 +821,7 @@ class ChatService:
         await self._add(conversation_id, "user", text, retitle=first)
         if not guest and remember:  # short-term memory keeps only the user's own words
             await self._note_short_term(conversation_id, text, voice)
+            await self._note_lesson(conversation_id, text)
         switch = None if guest else style_switch(text)
         if switch is not None:  # only the user's own words can change how he talks
             await self.set_style(USER, "unfiltered", switch)
@@ -780,6 +950,20 @@ class ChatService:
                     "From your own learned notes (use if it helps, say it's from your notes):\n"
                     + best)
         model = await self.brain()
+        # questions about live things (the stock bots, the printer) get the facts looked up in
+        # code first: small brains often call the tool and then ignore what it said
+        facts: list[str] = []
+        if not guest and self.tools is not None:
+            for name, args in fact_lookups(text):
+                if name in self.tools.tools:
+                    got = await self.tools.call(name, args)
+                    facts.append(got)
+                    yield ChatChunk(extra={"tool": name, "state": "done", "result": got})
+            if facts:
+                note = (note + "\n" if note else "") + (
+                    "Live facts just looked up for this question (answer from these, with the "
+                    "real names and numbers; don't call the tool again for it):\n"
+                    + "\n".join(facts))
         messages = await self.build_messages(conversation_id, model, query=text, note=note,
                                              recall=remember and not guest)
         parts: list[str] = []
@@ -816,9 +1000,14 @@ class ChatService:
                 said: list[str] = []
                 raw: Any = None  # a cloud brain's own turn, sent back exactly as it came
                 try:
+                    budget = answer_budget(text, voice, think)
+                    opts: dict[str, Any] = {"num_ctx": self.num_ctx, **VARIETY}
+                    if budget and rnd == 0 and not schemas:
+                        opts["num_predict"] = budget
+                    elif budget:  # after a tool, room for the result plus a sentence
+                        opts["num_predict"] = budget + 200
                     stream = self.router.chat(messages, model=model, tools=schemas,
-                                              options={"num_ctx": self.num_ctx, **VARIETY},
-                                              think=think)
+                                              options=opts, think=think)
                     answer = drop_repeats(stream, said_before(messages))  # whole sentences
                     if guest:  # group chats ("Name: words"): no made-up turns
                         answer = drop_speaker_lines(answer, speakers(
@@ -849,6 +1038,12 @@ class ChatService:
                         schemas = None
                     continue
                 if not calls or self.tools is None:
+                    missed = [f for f in facts if not grounded("".join(said), f)]
+                    if missed:  # he answered without the facts he was given: show them
+                        add = "\n\n" + "\n\n".join(missed)
+                        parts.append(add)
+                        yield ChatChunk(content=add)
+                        ran = True
                     if (not ran and not guest and self.tools is not None
                             and claims_action("".join(said), text)):
                         parts.append(NOTHING_RAN)
@@ -880,6 +1075,8 @@ class ChatService:
                                   "don't ask them about it.")
                     else:
                         result = await self.tools.call(c.name, c.arguments)
+                        if c.name in FACT_TOOLS:
+                            facts.append(result)
                     done.add(key)
                     ran = True
                     yield ChatChunk(extra={"tool": c.name, "state": "done", "result": result})

@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 
 PREFS = {"camera_on": False, "camera_index": 0, "camera_mood": True, "camera_signs": True,
          "camera_presence": True, "camera_printer_watch": False, "clap_welcome": True}
-QUIET_FOR_CLAP = 10 * 60      # no camera: a clap after this long without talking to him
+CLAP_COOLDOWN = 20.0          # seconds: one briefing per double clap
 PRINTER_EVERY = 90.0
 NO_CAMERA = ("The camera is off or there's no webcam. Turn it on in Settings > Camera "
              "(a webcam has to be plugged in).")
@@ -178,24 +178,28 @@ class CameraHub:
         if not self.settings["clap_welcome"]:
             return
         now = time.time()
-        since: float | None
+        if now - self.last_brief < CLAP_COOLDOWN:
+            return
+        # any time: it covers the time since you left (the camera saw it), else since you last
+        # talked to him or the last briefing, and at least the last hour
+        since = None
+        away = now - max(self.last_talk, self.last_brief)
         if self.camera.running and self.camera.faceid.enrolled and self.settings[
                 "camera_presence"]:
-            since = self.camera.presence.clap()  # only right after he saw you come back
-        else:  # no camera: a clap after a quiet while counts as coming back
-            quiet_from = max(self.last_talk, self.last_brief)
-            since = quiet_from if now - quiet_from >= QUIET_FOR_CLAP else None
+            since = self.camera.presence.clap()
+            if since is not None:
+                away = now - since
         if since is None:
-            return
+            since = min(max(self.last_talk, self.last_brief), now - 3600)
         self.last_brief = now
-        text = await self.welcome_text(since, now)
+        text = await self.welcome_text(since, now, away)
         await self.audit.record(self.user, "camera.welcome_back", "ok",
                                 {"away_minutes": int((now - since) // 60)})
         self.emit("camera.welcome", {"text": text})
         await self.notify("info", "Welcome back", text)
         await self.voice.say(text)
 
-    async def welcome_text(self, since: float, now: float) -> str:
+    async def welcome_text(self, since: float, now: float, away: float | None = None) -> str:
         from jarvis.tools import worlds
 
         nexora: str | None = None
@@ -220,8 +224,9 @@ class CameraHub:
         acts = [(e.action, e.outcome) for e in entries if e.ts >= cutoff
                 and str(e.actor).startswith("system:jarvis")]
         notes = await self._notes_since(cutoff)
-        return briefing.compose("boss", now - since, nexora, briefing.agents_text(agents),
-                                briefing.own_text(acts, notes))
+        return briefing.compose("boss", now - since if away is None else away, nexora,
+                                briefing.agents_text(agents), briefing.own_text(acts, notes),
+                                period_s=now - since)
 
     async def _notes_since(self, cutoff: dt.datetime) -> list[str]:
         if self.recent_notes is None:

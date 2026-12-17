@@ -45,7 +45,7 @@ def test_double_clap_heard() -> None:
 def test_single_clap_and_slow_claps_ignored() -> None:
     d = DoubleClap()
     assert _feed(d, np.concatenate([_room(1.0), _clap(), _room(2.0)])) == 0
-    assert _feed(d, np.concatenate([_clap(), _room(1.5), _clap(), _room(1.0)])) == 0
+    assert _feed(d, np.concatenate([_clap(), _room(2.2), _clap(), _room(1.0)])) == 0
 
 
 def test_speech_is_not_a_clap() -> None:
@@ -59,8 +59,24 @@ def test_speech_is_not_a_clap() -> None:
 
 def test_quiet_taps_are_not_claps() -> None:
     d = DoubleClap()
-    tap = (_clap() // 8).astype(np.int16)
+    tap = (_clap() // 25).astype(np.int16)
     assert _feed(d, np.concatenate([_room(1.0), tap, _room(0.3), tap, _room(1.0)])) == 0
+
+
+def test_soft_headset_claps_heard() -> None:
+    d = DoubleClap()
+    soft = (_clap() // 4).astype(np.int16)  # ~2000 peak: a clap heard by a headset mic
+    assert _feed(d, np.concatenate([_room(1.0, 30), soft, _room(0.4, 30), soft,
+                                    _room(1.0, 30)])) == 1
+
+
+def test_short_syllables_in_talk_arent_claps() -> None:
+    d = DoubleClap()
+    t = np.arange(int(0.06 * RATE)) / RATE
+    syl = (5000 * np.sin(2 * np.pi * 220 * t)).astype(np.int16)  # short loud syllables
+    murmur = _room(0.25, 1200)   # talking in between: never quiet
+    audio = np.concatenate([_room(1.0, 30), syl, murmur, syl, murmur, syl, _room(1.0, 30)])
+    assert _feed(d, audio) == 0
 
 
 class Clock:

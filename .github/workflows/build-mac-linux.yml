@@ -28,9 +28,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux waits: built only when started by hand (Actions > Run workflow > linux)
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.linux
-              && '["macos-15", "ubuntu-22.04"]' || '["macos-15"]') }}
+        # tests run on Linux: GitHub's Mac machines are often all busy ("job was not acquired
+        # by Runner"), and the Mac build below still checks the Mac app starts and draws
+        os: ["ubuntu-22.04"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -63,7 +63,7 @@ jobs:
 
   build-mac:
     needs: test
-    runs-on: macos-15  # Apple Silicon (M1+); GitHub retired the macos-14 machines
+    runs-on: macos-latest  # Apple Silicon (M1+); whichever Mac GitHub has free
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5

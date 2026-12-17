@@ -1040,9 +1040,13 @@ class JarvisBot:
         from the owner's account), @mentioning that person."""
         import discord
 
+        from jarvis.core.decency import harmful
+
         words = words.strip()[:1800]
         if not words:
             return "Nothing to say."
+        if harmful(words):
+            return "Not saying that one: no slurs or telling people to hurt themselves."
         ch = await self._channel(channel_id)
         mention, member = (await self._mention(getattr(ch, "guild", None), to)
                            if to and self.settings["ping_people"] else ("", None))
@@ -1078,9 +1082,13 @@ class JarvisBot:
         """The owner (at the PC) asked him to say something in the call."""
         if self.vc is None or not self.vc.is_connected():
             return "I'm not in a Discord call right now."
+        from jarvis.core.decency import harmful
+
         words = words.strip()[:1500]
         if not words:
             return "Nothing to say."
+        if harmful(words):
+            return "Not saying that one: no slurs or telling people to hurt themselves."
         self.act("call", "out", "JARVIS", words, "")
         self._show("speaking", to)
         try:
@@ -1122,9 +1130,14 @@ class JarvisBot:
         import discord
 
         for s in sentences:
+            from jarvis.core.decency import REFUSED, harmful
             from jarvis.voice.tts import speakable
 
             t = speakable(s)
+            if harmful(t):   # said once, not for every bad sentence of one answer
+                if time.monotonic() - getattr(self, "_refused_at", -99.0) < 15:
+                    continue
+                self._refused_at, t = time.monotonic(), REFUSED
             if not t or self.muted or self.vc is None or not self.vc.is_connected():
                 continue
             audio, rate = await asyncio.to_thread(self.synth, t)

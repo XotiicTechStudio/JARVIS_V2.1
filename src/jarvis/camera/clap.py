@@ -1,23 +1,27 @@
 """Two claps in a row, heard in the mic stream (16 kHz int16 blocks), with numpy only.
 
-A clap is a sharp burst: loud against the room's level, it starts within a few ms and is
-gone within ~120 ms. Speech, music and keyboard taps fail one of those tests. Two claps
-0.15-0.9 s apart make a double clap; more claps right after are ignored for 2 s.
+A clap has a sharp start (many times louder than 20 ms before, within 5 ms) and has mostly
+died away 80-120 ms later. Talking fails one of those: words build up over tens of ms and
+vowels keep sounding. Measured on a noise-cancelling headset mic, where claps peak at
+2,000-25,000 and their tails ring a while, so only the start and the fade are judged, not
+how long it stays above some level. Two claps 0.12-1.6 s apart make a double clap.
 """
 
 from __future__ import annotations
 
 import time
+from collections import deque
 from collections.abc import Callable
 
 import numpy as np
 
 RATE = 16_000
 FRAME = 80                  # 5 ms
-MIN_LEVEL = 6000.0          # a clap's 5 ms peak (int16): louder than talking or a desk tap
-RISE = 6.0                  # how many times louder than the room just before it
-MAX_LONG = 24               # frames (120 ms) a clap may stay loud
-GAP = (0.15, 0.9)           # seconds between the two claps
+MIN_LEVEL = 1500.0          # a clap's 5 ms peak (int16)
+RISE = 6.0                  # how many times louder than the 20 ms just before it
+FADE_AT = (16, 24)          # frames after the start where it must have faded (80-120 ms)
+FADE = 0.35                 # ...to below this share of its peak
+GAP = (0.12, 1.6)           # seconds between the two claps
 COOLDOWN = 2.0
 
 
@@ -26,63 +30,54 @@ class DoubleClap:
                  clock: Callable[[], float] = time.monotonic) -> None:
         self.on_double = on_double
         self.clock = clock
-        self.floor = 300.0          # the room's level (slow average of quiet frames)
-        self._loud = 0              # frames the current burst has been loud
-        self._burst_peak = 0.0
-        self._in_burst = False
-        self._t = 0.0               # stream time in seconds
+        self._recent: deque[float] = deque(maxlen=4)   # the 20 ms before each frame
+        self._cand: list[float] = []   # a possible clap being watched: [start time, peak]
+        self._n = 0                    # frames since the candidate started
+        self._fade = 0.0
+        self._t = 0.0                  # stream time in seconds
         self._claps: list[float] = []
         self._fired_at = -99.0
-        self.count = 0              # double claps heard (for the tests / status)
+        self.count = 0                 # double claps heard (tests / status)
 
     def feed(self, block: np.ndarray) -> bool:
         """Takes one block of int16 samples; True when a double clap just completed."""
         x = np.abs(block.astype(np.float32))
         n = len(x) // FRAME
-        fired = False
         if n == 0:
             return False
-        peaks = x[: n * FRAME].reshape(n, FRAME).max(axis=1)
-        for p in peaks:
+        fired = False
+        for p in x[: n * FRAME].reshape(n, FRAME).max(axis=1):
             self._t += FRAME / RATE
             if self._frame(float(p)):
                 fired = True
         return fired
 
     def _frame(self, p: float) -> bool:
-        if not self._in_burst:
-            if p >= MIN_LEVEL and p >= self.floor * RISE:
-                self._in_burst, self._loud, self._burst_peak = True, 1, p
-                return False
-            # the room level follows quiet sound quickly and loud sound slowly
-            k = 0.05 if p < self.floor else 0.01
-            self.floor = max(50.0, self.floor + k * (p - self.floor))
-            return False
-        if p >= max(self._burst_peak * 0.25, self.floor * 3):
-            self._loud += 1
-            self._burst_peak = max(self._burst_peak, p)
-            if self._loud > MAX_LONG * 4:  # long noise: count it as the room's level
-                self._in_burst = False
-                self.floor = max(self.floor, p / 2)
-            return False
-        # the burst ended
-        self._in_burst = False
-        if self._loud > MAX_LONG:
-            self._claps.clear()  # a shout or a bang, not a clap
-            return False
-        return self._clap(self._t)
+        fired = False
+        if self._cand:
+            self._n += 1
+            if self._n < 4:
+                self._cand[1] = max(self._cand[1], p)
+            elif FADE_AT[0] <= self._n < FADE_AT[1]:
+                self._fade = max(self._fade, p)
+            elif self._n >= FADE_AT[1]:
+                start, peak = self._cand[0], self._cand[1]
+                self._cand = []
+                if self._fade <= peak * FADE:
+                    fired = self._clap(start)
+        elif self._recent and p >= MIN_LEVEL and p >= RISE * max(max(self._recent), 30.0):
+            self._cand, self._n, self._fade = [self._t, p], 0, 0.0
+        self._recent.append(p)
+        return fired
 
     def _clap(self, at: float) -> bool:
         self._claps = [c for c in self._claps if at - c <= GAP[1]]
         self._claps.append(at)
-        if len(self._claps) >= 3:  # applause / a drum beat
-            self._claps = [at]
-            return False
-        if len(self._claps) == 2 and self._claps[1] - self._claps[0] >= GAP[0]:
+        if len(self._claps) >= 2 and self._claps[-1] - self._claps[-2] >= GAP[0]:
+            self._claps.clear()
             if at - self._fired_at < COOLDOWN:
                 return False
             self._fired_at = at
-            self._claps.clear()
             self.count += 1
             if self.on_double is not None:
                 self.on_double()

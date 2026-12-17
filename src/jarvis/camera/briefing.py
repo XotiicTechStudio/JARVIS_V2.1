@@ -124,8 +124,11 @@ def own_text(actions: Iterable[tuple[str, str]], notes: Iterable[str]) -> str:
     return " ".join(parts)
 
 
-def compose(address: str, away_s: float, nexora: str | None, agents: str, own: str) -> str:
-    lines = [f"Welcome back, {address}. You were gone {away_text(away_s)}."]
+def compose(address: str, away_s: float, nexora: str | None, agents: str, own: str,
+            period_s: float | None = None) -> str:
+    """away_s: how long you were gone; period_s: the time the news covers (default the same)."""
+    lines = [f"Welcome back, {address}. You were gone {away_text(away_s)}." if away_s >= 600
+             else f"Here, {address}. In the last {away_text(period_s or away_s)}:"]
     if nexora:
         lines.append(nexora)
     if agents:

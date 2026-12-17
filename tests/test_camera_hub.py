@@ -100,16 +100,16 @@ async def test_clap_without_camera_after_quiet_time(tmp_path: Path,
     monkeypatch.setattr(hubmod.briefing, "is_market_day", lambda: False)
     monkeypatch.setattr(hubmod.briefing, "agent_world_db", lambda: tmp_path / "none.sqlite")
     hub.talked()
-    await hub.on_double_clap()
-    assert voice.said == []  # just talked to him: not "back"
-    hub.last_talk = time.time() - 45 * 60
-    await hub.on_double_clap()
-    assert len(voice.said) == 1
-    assert voice.said[0].startswith("Welcome back, boss. You were gone 45 minutes.")
+    await hub.on_double_clap()  # any time: right after talking too
+    assert len(voice.said) == 1 and voice.said[0].startswith("Here, boss. In the last 1 hour:")
     assert "NEXORA" not in voice.said[0]  # weekend: no trading part
     assert ("camera.welcome_back", "ok") in audit.rows
     await hub.on_double_clap()
-    assert len(voice.said) == 1  # once per return
+    assert len(voice.said) == 1  # one briefing per double clap (20 s apart)
+    hub.last_brief = 0.0
+    hub.last_talk = time.time() - 45 * 60
+    await hub.on_double_clap()
+    assert voice.said[1].startswith("Welcome back, boss. You were gone 45 minutes.")
     await hub.close()
 
 
