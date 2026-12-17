@@ -12,7 +12,9 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from jarvis.making.slicer import tools_dir
 
@@ -90,6 +92,93 @@ def last_error(text: str) -> str:
     bad = [ln.split("]", 1)[1].strip() for ln in text.splitlines()
            if re.match(r"\s*\[[E!]\]", ln)]
     return bad[-1] if bad else ""
+
+
+_MSG = re.compile(r"\[\s*(\d+)\]\s+\S+\s+(\{.*?\})", re.S)
+LIVE_S = 15.0  # the M5 reports every few seconds while it prints
+
+
+def parse_monitor(text: str) -> dict[int, dict[str, Any]]:
+    """The newest message of each kind from `ankerctl mqtt monitor` output (wrapped lines OK)."""
+    import ast
+
+    out: dict[int, dict[str, Any]] = {}
+    for kind, body in _MSG.findall(ANSI.sub("", text)):
+        try:
+            d = ast.literal_eval(" ".join(body.split()))
+        except (ValueError, SyntaxError):
+            continue
+        if isinstance(d, dict):
+            out[int(kind)] = d
+    return out
+
+
+def _clock(seconds: int) -> str:
+    h, m = divmod(max(0, seconds) // 60, 60)
+    return f"{h} h {m} min" if h else f"{m} min"
+
+
+def live_text(msgs: dict[int, dict[str, Any]], now: datetime | None = None) -> str:
+    """What the M5 is doing, in plain words, from its own status messages."""
+    job = msgs.get(1001)
+    temps = []
+    for kind, what in ((1003, "nozzle"), (1004, "bed")):
+        t = msgs.get(kind) or {}
+        if isinstance(t.get("currentTemp"), int):
+            cur, tgt = t["currentTemp"] / 100, (t.get("targetTemp") or 0) / 100
+            temps.append(f"{what} {cur:.0f} °C" + (f" (target {tgt:.0f})" if tgt else ""))
+    heat = ("; " + ", ".join(temps)) if temps else ""
+    if not job:
+        return ("The M5 is online but not printing anything right now" + heat + "."
+                if msgs else "The M5 didn't report anything (it may be off or asleep).")
+    raw = int(job.get("progress") or 0)
+    pct = raw / 100 if raw > 100 else float(raw)
+    left = int(job.get("time") or 0)
+    name = str(job.get("name") or "a file").removesuffix(".gcode")
+    done_at = (now or datetime.now()) + timedelta(seconds=left)
+    used = job.get("filamentUsed")
+    unit = job.get("filamentUnit") or "g"
+    parts = [f"The M5 is printing \"{name}\": {pct:.1f}% done, about {_clock(left)} left "
+             f"(done around {done_at.strftime('%I:%M %p').lstrip('0')})"]
+    if isinstance(used, (int, float)) and used:
+        parts.append(f"{used} {unit} of filament so far")
+    return ", ".join(parts) + heat + "."
+
+
+async def live_status(seconds: float = LIVE_S) -> str:
+    """Listens to the printer's own status messages for a few seconds (read-only)."""
+    d = ankerctl_dir()
+    if not installed():
+        raise PrinterError("ankerctl isn't installed in JARVIS Files/Tools/ankerctl")
+    proc = await asyncio.create_subprocess_exec(
+        str(_python(d)), "ankerctl.py", "mqtt", "monitor", cwd=str(d),
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        env={**os.environ, "NO_COLOR": "1"})
+    text = ""
+    loop = asyncio.get_running_loop()
+    end = loop.time() + seconds
+    try:
+        assert proc.stdout is not None
+        while (left := end - loop.time()) > 0:
+            try:
+                chunk = await asyncio.wait_for(proc.stdout.read(4096), left)
+            except TimeoutError:
+                break
+            if not chunk:
+                break
+            text += chunk.decode("utf-8", "replace")
+            got = parse_monitor(text)
+            if 1001 in got and 1003 in got and 1004 in got:
+                break
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+    err = last_error(ANSI.sub("", text))
+    msgs = parse_monitor(text)
+    if not msgs and err:
+        raise PrinterError(err)
+    return live_text(msgs)
 
 
 async def status() -> str:

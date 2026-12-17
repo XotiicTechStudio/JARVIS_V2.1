@@ -5,7 +5,7 @@ from jarvis.ui.main_window import WINDOW_TITLE, MainWindow
 
 
 def test_version() -> None:
-    assert __version__ == "0.3.17"
+    assert __version__ == "0.3.18"
 
 
 def test_main_window_shows(qtbot) -> None:

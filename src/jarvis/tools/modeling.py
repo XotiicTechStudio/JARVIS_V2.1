@@ -179,6 +179,12 @@ def install(box: ToolBox, folder: Path, publish: Publish, desk: Any = None) -> N
         except printer.PrinterError as e:
             return f"Printer: {e}."
 
+    async def printing_now(a: dict[str, Any]) -> str:
+        try:
+            return await printer.live_status()
+        except printer.PrinterError as e:
+            return f"Couldn't reach the M5: {e}. If it isn't connected yet, use model_printer."
+
     async def listing(a: dict[str, Any]) -> str:
         if not folder.is_dir():
             return "No models saved yet."
@@ -238,5 +244,11 @@ def install(box: ToolBox, folder: Path, publish: Publish, desk: Any = None) -> N
         Risk.SAFE, printer_info,
         {"connect": Param("string", "true to connect", enum=("true", "false"))},
         (), summary=lambda a: "Printer setup"))
+    box.add(Tool("printer_now",
+                 "What the AnkerMake M5 is printing right now: file name, percent done, time "
+                 "left and when it will finish, filament used, nozzle and bed temperatures "
+                 "(read live from the printer, takes up to 15 s). Use for 'what's printing?', "
+                 "'how long is left?', 'is my print done?'.", Risk.SAFE, printing_now,
+                 summary=lambda a: "Check the 3D printer"))
     box.add(Tool("model_list", "List the 3D models JARVIS made (newest first).", Risk.SAFE,
                  listing, {}, (), summary=lambda a: "List 3D models"))
