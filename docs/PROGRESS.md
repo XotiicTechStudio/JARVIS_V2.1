@@ -903,3 +903,10 @@
 - Not tested with a real webcam (none on this PC). Next: test when the user plugs one in; release as 0.3.18.
 - 2026-12-16: "what's printing?" (printer_now): reads the M5's own status messages (ankerctl mqtt monitor, read-only, up to 15 s): file, % done, time left, finish time, filament, nozzle/bed temps. Checked live on the user's real print ("lids", 2.9%, 2 h 15 min left).
 - v0.3.18 built and installed: D:\JARVIS Build\release\JARVIS-Setup-0.3.18.exe (259 MB), SHA-256 946a8f2fb9a8b3b6e881475e3f8caf8fd729515449bd795ee7a98949364dbf90. Ships mediapipe + cv2. 578 tests pass; snapshot 41 screens. Notes in docs/release/*_v0.3.18.md; staged in JARVIS-Releases/release-files. Not published. Camera still untested on a real webcam.
+
+## 2026-12-16: smarter JARVIS (0.3.19)
+- From his real chat log (46 corrections found): he claimed actions he never did, ignored tool results (stocks, printer), explained too much, ended every reply with an offer, repeated himself in long chats, and in Discord said slurs / "kill yourself" lines to people when told to.
+- Fixes (2390db8): live facts (stock bots, printer) looked up in code before he answers and added when he ignores them; thinks only on hard questions; answer length caps (160 spoken / 260 typed / 900 when asked to explain); filler, repeat and glitch-token sentences dropped in code; older long replies shortened in the history (12 turns); lessons: every correction is kept (asked / what he did / the fix) and the fitting ones go into the prompt (35 backfilled from old chats).
+- Discord: "call Rover a clown" is said to Rover in the call; a hard floor in code (core/decency.py) stops slurs and self-harm lines in everything the bot says or posts, whatever the style.
+- Voice: NEXORA no longer heard as "Nick Sora". Claps: new detector (sharp start, faded 80-120 ms later), heard at headset levels, talking ignored; double clap answers any time (20 s cooldown).
+- Live check on a copy of the real data: answers in 2.6-8 s, real printer and P&L numbers. Mac CI: tests moved to Linux (GitHub had no free macOS-15 machines), Mac build on macos-latest.
