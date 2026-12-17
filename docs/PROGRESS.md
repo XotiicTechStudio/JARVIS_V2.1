@@ -901,3 +901,5 @@
 - Settings > Camera on Windows, the web panel and the Mac app, with a red CAMERA ON light (and a tray notice on Windows).
 - Installer ships mediapipe + cv2 (matplotlib no longer excluded: mediapipe imports it). 575 tests pass, ruff + mypy clean.
 - Not tested with a real webcam (none on this PC). Next: test when the user plugs one in; release as 0.3.18.
+- 2026-12-16: "what's printing?" (printer_now): reads the M5's own status messages (ankerctl mqtt monitor, read-only, up to 15 s): file, % done, time left, finish time, filament, nozzle/bed temps. Checked live on the user's real print ("lids", 2.9%, 2 h 15 min left).
+- v0.3.18 built and installed: D:\JARVIS Build\release\JARVIS-Setup-0.3.18.exe (259 MB), SHA-256 946a8f2fb9a8b3b6e881475e3f8caf8fd729515449bd795ee7a98949364dbf90. Ships mediapipe + cv2. 578 tests pass; snapshot 41 screens. Notes in docs/release/*_v0.3.18.md; staged in JARVIS-Releases/release-files. Not published. Camera still untested on a real webcam.
