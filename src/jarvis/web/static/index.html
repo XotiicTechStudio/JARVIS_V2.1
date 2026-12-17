@@ -294,6 +294,19 @@
         macOS: allow JARVIS under Privacy &amp; Security &gt; Accessibility and Screen Recording.
         Linux: needs an X11 session with xdotool, plus a screenshot tool (gnome-screenshot, spectacle, scrot or grim).</p>
     </div>
+    <div class="panel"><h3>Camera <span id="cam-light" style="color:#ff4d4d"></span></h3>
+      <label class="check"><input type="checkbox" class="cam" data-k="camera_on"> Use the webcam</label>
+      <p class="small-text" id="cam-state"></p>
+      <label class="check"><input type="checkbox" class="cam" data-k="camera_mood"> Read my expressions (tired, stressed, focused, happy...)</label>
+      <label class="check"><input type="checkbox" class="cam" data-k="camera_signs"> Hand signs: thumbs up = yes, down = no, palm = stop</label>
+      <label class="check"><input type="checkbox" class="cam" data-k="camera_presence"> Notice when I leave and come back</label>
+      <label class="check"><input type="checkbox" class="cam" data-k="clap_welcome"> Double clap when I'm back: "Welcome back, boss" + news</label>
+      <label class="check"><input type="checkbox" class="cam" data-k="camera_printer_watch"> Watch my 3D printer: warn me if a print fails</label>
+      <p><button id="cam-learn">Learn my face</button> <button id="cam-forget">Forget my face</button> <span class="small-text" id="cam-face"></span></p>
+      <p class="small-text">Everything stays on this computer: pictures are never saved or sent anywhere, only your face's numbers (so he knows you in any outfit).
+        The double clap tells you what NEXORA (weekdays), the agents and JARVIS did while you were gone, and also works without a webcam after 10 quiet minutes.
+        Thumbs up never okays a risky action. macOS: allow JARVIS under Privacy &amp; Security &gt; Camera.</p>
+    </div>
     <div class="panel"><h3>Activity log</h3><ul id="activity" class="list small-text"></ul></div>
   </section>
   <!-- SETUP GUIDE (first run): everything JARVIS needs, each download only on your click -->

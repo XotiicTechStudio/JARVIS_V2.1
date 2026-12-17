@@ -17,6 +17,7 @@ public partial class App : Application
 
     private BootWindow? _boot;
     private bool _started;
+    private bool _cameraOn;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -95,6 +96,14 @@ public partial class App : Application
                 Shell.Open("approvals"); // JARVIS asked to do something risky: put the decision in front
                 Shell.Tray?.Notify("Approval needed", data?["summary"]?.ToString() ?? "JARVIS is waiting for your OK.");
                 break;
+            case "camera.status" when _started:
+                var camOn = data?["on"]?.GetValue<bool>() == true;
+                if (camOn != _cameraOn) Shell.Tray?.Notify(camOn ? "Camera on" : "Camera off", camOn ? "JARVIS is using the webcam (Settings > Camera)." : "JARVIS stopped using the webcam.");
+                _cameraOn = camOn;
+                break;
+            case "camera.welcome" when _started:
+                Shell.Tray?.Notify("Welcome back", data?["text"]?.ToString() ?? "");
+                break;
             case "web.clients" when _started:
                 Shell.WebClients(data?["count"]?.GetValue<int>() ?? 0);
                 break;
@@ -142,6 +151,12 @@ public partial class App : Application
             main.Navigate(key);
             await Task.Delay(key is "system" or "printer" ? 6000 : 1200);
             Snapshot.Save((FrameworkElement)main.Content, main.Width, main.Height, key);
+            if (key == "settings" && FindChild<Views.CameraPanel>((DependencyObject)main.Content) is { } cam)
+            {   // the camera settings, lower down the page
+                cam.BringIntoView();
+                await Task.Delay(1500);
+                Snapshot.Save((FrameworkElement)main.Content, main.Width, main.Height, "settings-camera");
+            }
             if (key == "printer" && FindButton((DependencyObject)main.Content, "Slicer settings") is { } open)
             {   // the printer page's second view: every slicer setting
                 open.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
@@ -298,6 +313,17 @@ public partial class App : Application
             File.AppendAllText(Path.Combine(dir, "desktop.log"), $"{DateTime.Now:s} {text}{Environment.NewLine}");
         }
         catch (IOException) { }
+    }
+
+    private static T? FindChild<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var c = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (c is T hit) return hit;
+            if (FindChild<T>(c) is { } f) return f;
+        }
+        return null;
     }
 
     private static System.Windows.Controls.Button? FindButton(DependencyObject root, string text)

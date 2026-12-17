@@ -295,7 +295,7 @@ def test_power_only_when_the_user_says_it() -> None:
 
 async def test_chat_never_asks_to_shut_down_unasked(tmp_path, services) -> None:
     """The model reads "kill yourself" as a shutdown: no approval is even requested. He thinks
-    before choosing a tool, then answers the tool result without thinking again (faster)."""
+    only on hard questions; a short message is answered without thinking (fast)."""
     calls = {"n": 0}
     thinks: list[object] = []
 
@@ -326,7 +326,7 @@ async def test_chat_never_asks_to_shut_down_unasked(tmp_path, services) -> None:
     text = "".join([c.content async for c in chat.send(cid, "kill yourself")])
     assert text == "Not today, sir." and fake.did == []
     assert await services.approvals.pending() == []
-    assert thinks == [True, False]  # never "left out": qwen3 would think silently
+    assert thinks == [False, False]  # short: no thinking; never "left out" (qwen3 thinks)
     await router.stop()
     db.close()
 

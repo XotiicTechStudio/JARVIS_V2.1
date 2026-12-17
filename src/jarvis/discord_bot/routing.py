@@ -28,6 +28,10 @@ SAY_TO = re.compile(_LEAD + r"(?:say|tell|yell)\s+(?P<words>.+?)\s+to\s+@?(?P<wh
 TELL = re.compile(_LEAD + r"(?:tell|ask|remind|greet|roast|thank|compliment)\s+@?"
                   r"(?P<who>[\w.]{2,32})(?:\s+(?:that\s+|to\s+)?(?P<words>.+?))?" + _WHERE
                   + r"\s*[.!]?\s*$", re.I | re.S)
+# "call Rover a clown" / "call Kai stupid": a name for someone, said to them in the call
+CALL_NAME = re.compile(_LEAD + r"(?:call|name)\s+@?(?P<who>[\w.]{2,32})\s+(?:an?\s+|the\s+)?"
+                       r"(?P<words>(?!on\b|at\b|back\b|now\b|later\b|me\b|in\b)[^.!?]{2,120}?)"
+                       + _WHERE + r"\s*[.!]?\s*$", re.I | re.S)
 NOT_PEOPLE = {"me", "us", "you", "yourself", "it", "this", "that", "them", "him", "her",
               "jarvis", "the", "a", "my", "your", "what", "how", "why", "when", "where", "who",
               "something", "anything", "about", "if", "is", "are"}
@@ -68,6 +72,14 @@ def parse_say(text: str) -> SayJob | None:
         return None
     first = re.match(_LEAD + r"(\w+)", t, re.I)
     verb = first.group(1).lower() if first else ""
+    if verb in ("call", "name"):
+        c = CALL_NAME.match(t)
+        if c is None or c.group("who").lower() in NOT_PEOPLE | {"everyone", "everybody", "all"}:
+            return None
+        art = re.match(_LEAD + r"(?:call|name)\s+@?[\w.]+\s+(an?|the)\s", t, re.I)
+        said = c.group("words").strip(" ,:\"'“”")
+        return SayJob(f"{c.group('who')}, you're {art.group(1) + ' ' if art else ''}{said}.",
+                      c.group("who"), _where(c))
     m = SAY_TO.match(t) if verb in ("say", "tell", "yell") else None
     if m is None or m.group("who").lower() in NOT_PEOPLE:
         m = TELL.match(t)

@@ -45,6 +45,22 @@ JARVIS_SPELLINGS = ("jarvis", "jarvas", "javis", "jervis", "jarvi", "jarves", "j
                     "jarviz", "jarvice", "jarbis")
 
 
+# names Whisper doesn't know: said in the hint it reads first, and fixed after when misheard
+PROMPT = "Jarvis, NEXORA, AnkerMake M5, eufyMake, Agent World."
+_MISHEARD = [
+    (re.compile(r"\b(?:nick|next|necks|nex|knicks|nik|mix)[\s'-]*"
+                r"(?:s?[sz]ora|zorra|sorra|or a|ora)\b"
+                r"|\bnexor(?:a|ah)?\b|\bnixora\b|\bnexzora\b", re.I), "NEXORA"),
+    (re.compile(r"\banchor ?make\b|\banker make\b", re.I), "AnkerMake"),
+]
+
+
+def fix_words(text: str) -> str:
+    for pat, word in _MISHEARD:
+        text = pat.sub(word, text)
+    return text
+
+
 def name_pattern(call_name: str) -> re.Pattern[str]:
     """The regex that finds the assistant's name in what was heard (plus common mishearings
     of "Jarvis")."""
@@ -401,6 +417,8 @@ class Listener:
         self.on_heard_pc = on_heard_pc
         self.on_barge_pc: Callable[[str], None] | None = None  # a request that cut him off
         self.on_pc_level = on_pc_level  # (ear on?, loudness 0-1) about twice a second
+        # every raw mic block (int16), for the double-clap detector; never kept
+        self.on_block: Callable[[np.ndarray], None] | None = None
         self.hear_pc = threading.Event()  # also listen to what the PC plays (opt-in)
         self.mic_muted = threading.Event()  # muted: mic audio is read and thrown away
         self._follow_pc = threading.Event()
@@ -480,9 +498,9 @@ class Listener:
                 else:
                     self._whisper = model
             segments, _ = model.transcribe(
-                audio, language="en", beam_size=1, vad_filter=True, initial_prompt="Jarvis",
+                audio, language="en", beam_size=1, vad_filter=True, initial_prompt=PROMPT,
                 hotwords="Jarvis" if careful else None)
-            return " ".join(s.text.strip() for s in segments).strip()
+            return fix_words(" ".join(s.text.strip() for s in segments).strip())
 
     def _run(self) -> None:
         try:
@@ -510,7 +528,13 @@ class Listener:
                         while not self._stop.is_set():
                             data, _ = mic.read(BLOCK)  # still read: it paces this loop
                             if not self.mic_muted.is_set():  # muted: never processed or kept
-                                self._step(mic_ch, self.gain(data[:, 0].copy()))
+                                raw = data[:, 0].copy()
+                                if self.on_block is not None:
+                                    try:
+                                        self.on_block(raw)
+                                    except Exception:  # a clap check must never stop hearing
+                                        log.exception("mic block hook failed")
+                                self._step(mic_ch, self.gain(raw))
                             now = time.monotonic()
                             if self.hear_pc.is_set() and pc is None and now >= pc_retry_at:
                                 pc = PcAudio()

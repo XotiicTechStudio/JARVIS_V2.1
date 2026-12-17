@@ -890,3 +890,23 @@
 - Mac/Linux app (qtapp): your own name everywhere (brand.py), NEXORA page, Name step in setup, How JARVIS shows up (window + dock, just the window, web panel), quit on close (option to keep in the menu bar), dock hides while the web panel is open. Checked with snapshots named "Friday".
 - Release: D:\JARVIS Build\release\JARVIS-Setup-0.3.17.exe, SHA-256 4349ddc34f21d8baefd75458d51f0eff5ddbaad9cff1b8e45b73d3fe00c7e2cc. Installed over 0.3.16. 554 tests pass, ruff + mypy clean.
 - Notices: docs/release/DISCORD_ANNOUNCEMENT_v0.3.17.md (3 posts) and GITHUB_RELEASE_v0.3.17.md. Public repo README updated (JARVIS-Releases); installer staged in its release-files. Not pushed or published; the Mac .dmg needs a push to main (GitHub Actions).
+
+## 2026-12-16: webcam features (for 0.3.18; the user has no webcam yet)
+- src/jarvis/camera: off by default, all local, frames never saved; only face numbers (data/camera/owner.npy). Models download once into data/camera/models and are checked by SHA-256 (MediaPipe face landmarker + gestures, OpenCV YuNet + SFace).
+- Knows the owner in any outfit (SFace face numbers, learns new looks while sure; checked on photos: same face 0.88-1.00 through light/colour/hat changes, other person 0.13).
+- Advanced expressions: 52 face muscle scores vs the owner's own resting face (happy, sad, angry, surprised, scared, disgusted, confused) plus tired (eyes closing share, yawns), stressed (brows down + pressed lips over a minute) and focused; a mood note goes into chat so he adapts.
+- Away/back + double clap (mic, numpy): "Welcome back, boss", how long you were gone, NEXORA paper results (weekdays), what the agents did (Agent World's jobs.sqlite, read-only), what JARVIS did (audit log) and notices. Without a webcam: a double clap after 10 quiet minutes.
+- Hand signs: thumbs up/down answer a single safe approval (never a risky one, never guesses between two), open palm stops him talking.
+- Tools: camera_look (what's this, labels, receipt), camera_measure (coin/card/ruler scale), camera_model (for model_make), camera_status. Printer watch: warns after two failing looks 3 min apart (can't pause the printer).
+- Settings > Camera on Windows, the web panel and the Mac app, with a red CAMERA ON light (and a tray notice on Windows).
+- Installer ships mediapipe + cv2 (matplotlib no longer excluded: mediapipe imports it). 575 tests pass, ruff + mypy clean.
+- Not tested with a real webcam (none on this PC). Next: test when the user plugs one in; release as 0.3.18.
+- 2026-12-16: "what's printing?" (printer_now): reads the M5's own status messages (ankerctl mqtt monitor, read-only, up to 15 s): file, % done, time left, finish time, filament, nozzle/bed temps. Checked live on the user's real print ("lids", 2.9%, 2 h 15 min left).
+- v0.3.18 built and installed: D:\JARVIS Build\release\JARVIS-Setup-0.3.18.exe (259 MB), SHA-256 946a8f2fb9a8b3b6e881475e3f8caf8fd729515449bd795ee7a98949364dbf90. Ships mediapipe + cv2. 578 tests pass; snapshot 41 screens. Notes in docs/release/*_v0.3.18.md; staged in JARVIS-Releases/release-files. Not published. Camera still untested on a real webcam.
+
+## 2026-12-16: smarter JARVIS (0.3.19)
+- From his real chat log (46 corrections found): he claimed actions he never did, ignored tool results (stocks, printer), explained too much, ended every reply with an offer, repeated himself in long chats, and in Discord said slurs / "kill yourself" lines to people when told to.
+- Fixes (2390db8): live facts (stock bots, printer) looked up in code before he answers and added when he ignores them; thinks only on hard questions; answer length caps (160 spoken / 260 typed / 900 when asked to explain); filler, repeat and glitch-token sentences dropped in code; older long replies shortened in the history (12 turns); lessons: every correction is kept (asked / what he did / the fix) and the fitting ones go into the prompt (35 backfilled from old chats).
+- Discord: "call Rover a clown" is said to Rover in the call; a hard floor in code (core/decency.py) stops slurs and self-harm lines in everything the bot says or posts, whatever the style.
+- Voice: NEXORA no longer heard as "Nick Sora". Claps: new detector (sharp start, faded 80-120 ms later), heard at headset levels, talking ignored; double clap answers any time (20 s cooldown).
+- Live check on a copy of the real data: answers in 2.6-8 s, real printer and P&L numbers. Mac CI: tests moved to Linux (GitHub had no free macOS-15 machines), Mac build on macos-latest.

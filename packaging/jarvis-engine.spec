@@ -8,7 +8,7 @@ datas, binaries, hidden = [], [], []
 # folder must ship, or the first spoken word kills the engine
 for pkg in ("faster_whisper", "ctranslate2", "piper", "piper_tts", "openwakeword", "soundcard",
             "sounddevice", "onnxruntime", "tokenizers", "alembic", "jarvis",
-            "discord", "davey", "nacl"):
+            "discord", "davey", "nacl", "mediapipe", "cv2"):  # webcam: face, hands, expressions
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b
@@ -26,7 +26,7 @@ a = Analysis(
     datas=datas,
     binaries=binaries,
     hiddenimports=hidden + ["sqlalchemy.dialects.sqlite"],
-    excludes=["PySide6", "shiboken6", "pyqtgraph", "qasync", "tkinter", "matplotlib",
+    excludes=["PySide6", "shiboken6", "pyqtgraph", "qasync", "tkinter",
               "IPython", "pytest", "mypy", "ruff", "jarvis.ui.main_window", "jarvis.app"],
     noarchive=False,
 )

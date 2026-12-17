@@ -31,8 +31,10 @@ def clean_prompt(content: str, bot_id: int) -> str:
 
 def split_message(text: str, limit: int = MAX_DISCORD - 10) -> list[str]:
     """Splits a long answer into Discord-sized parts at paragraph, line or sentence breaks,
-    keeping ``` code blocks closed in every part."""
-    text = text.strip()
+    keeping ``` code blocks closed in every part. Slurs and self-harm lines never go out."""
+    from jarvis.core.decency import clean_text
+
+    text = clean_text(text).strip()
     parts: list[str] = []
     while len(text) > limit:
         cut = max(text.rfind("\n\n", 0, limit), text.rfind("\n", 0, limit))

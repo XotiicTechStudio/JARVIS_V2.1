@@ -834,12 +834,38 @@ async function loadSystem() {
       ["Hear PC audio (calls)", v.hear_pc_audio ? "On" : "Off"], ["Volume", v.voice_volume + "%"]]);
   } catch (e) { kv($("voice-info"), [["Error", e.message]]); }
   try { $("full-control").checked = !!(await call("pc.full_control")).on; } catch (e) { toast(e.message); }
+  await loadCamera();
   try {
     const a = await call("activity.recent");
     const ul = $("activity"); ul.textContent = "";
     for (const r of a) ul.appendChild(el("li", "", `${(r.ts || "").replace("T", " ").slice(0, 19)}  ${r.actor}  ${r.action}  ${r.outcome}`));
   } catch (e) { toast(e.message); }
 }
+function showCamera(v) {
+  if (!v) return;
+  const st = v.settings || {};
+  document.querySelectorAll("input.cam").forEach((b) => { b.checked = !!st[b.dataset.k]; });
+  $("cam-light").textContent = v.on ? "\u25CF CAMERA ON" : "";
+  const mood = v.mood && v.mood !== "neutral" ? ` and look ${v.mood}.` : ".";
+  $("cam-state").textContent = v.error ? v.error : !v.on ? (st.camera_on ? "Starting the camera..." : "Off.")
+    : v.owner_here ? "You're in view" + mood : v.faces ? "Someone is in view (not you)." : "Nobody in view.";
+  if (!$("cam-face").dataset.busy) $("cam-face").textContent = v.enrolled ? "Knows your face." : "Not learned yet.";
+}
+async function loadCamera() { try { showCamera(await call("camera.status")); } catch (e) { toast(e.message); } }
+document.querySelectorAll("input.cam").forEach((b) => b.addEventListener("change", async () => {
+  try { showCamera(await call("camera.set", { [b.dataset.k]: b.checked })); }
+  catch (e) { b.checked = !b.checked; toast(e.message); }
+}));
+$("cam-learn").addEventListener("click", async () => {
+  const f = $("cam-face"); f.dataset.busy = "1"; f.textContent = "Look at the camera... (about 6 seconds)";
+  try { const r = await call("camera.learn_face"); f.textContent = `Got it: learned ${r.looks} looks of your face.`; }
+  catch (e) { f.textContent = e.message; }
+});
+$("cam-forget").addEventListener("click", async () => {
+  try { showCamera(await call("camera.forget_face")); $("cam-face").textContent = "Your face numbers are deleted."; }
+  catch (e) { toast(e.message); }
+});
+on("camera.status", (v) => showCamera(v));
 $("full-control").addEventListener("change", async (ev) => {
   const box = ev.target;
   try { box.checked = !!(await call("pc.full_control", { on: box.checked })).on; }
