@@ -213,7 +213,9 @@ def scan(launchable: Callable[[], dict[str, str]] | None = None,
         launchable = installed_apps
     apps: dict[str, App] = {}
     for low, path in launchable().items():
-        apps[low] = App(name=Path(path).stem if path else low, path=path)
+        # either slash: a Windows path read on Mac/Linux (tests) is split right too
+        name = re.split(r"[\\/]", path)[-1].rsplit(".", 1)[0] if path else low
+        apps[low] = App(name=name or low, path=path)
     for a in registry():
         low = a.name.lower()
         match = apps.get(low) or next((v for k, v in apps.items()
